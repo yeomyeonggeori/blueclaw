@@ -50,7 +50,7 @@ go build ./...
 @standalone
 OPENROUTER_API_KEY
 BLUECLAW_MODEL_ENDPOINT=https://openrouter.ai/api/v1
-BLUECLAW_MODEL=z-ai/glm-5.3-flash
+BLUECLAW_MODEL=meta/muse-ember
 BLUECLAW_EMBEDDING_ENDPOINT=http://127.0.0.1:18095/v1
 BLUECLAW_EMBEDDING_MODEL=google/embeddinggemma-2
 BLUECLAW_DECISION_ENDPOINT=https://openrouter.ai/api/alpha/decisions
