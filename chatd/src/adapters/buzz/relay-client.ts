@@ -1,4 +1,5 @@
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
+import { heldUntilTheAgentsFilesAreKept } from "./agent-files-kept.ts";
 import { createRelayConnection, type RelayClientTiming, type RelayConnection } from "./relay-connection.ts";
 import type { BuzzEvent } from "./types.ts";
 
@@ -15,7 +16,7 @@ export function createBuzzRelayClient(
 	const pubkeyHex = getPublicKey(secretKey);
 	const signEvent = (kind: number, content: string, tags: string[][]): BuzzEvent =>
 		finalizeEvent({ kind, content, tags, created_at: Math.floor(Date.now() / 1000) }, secretKey) as BuzzEvent;
-	return createRelayConnection(relayURL, { pubkeyHex, signEvent }, authTagJSON, timing);
+	return heldUntilTheAgentsFilesAreKept(createRelayConnection(relayURL, { pubkeyHex, signEvent }, authTagJSON, timing));
 }
 
 function hexToBytes(hex: string): Uint8Array {

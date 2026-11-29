@@ -146,7 +146,7 @@ function chatdServingBuzzAs(agentSecretHex: string) {
 		listenPort: 0,
 		listenHostname: "127.0.0.1",
 		mattermost: undefined,
-		buzz: { relayURL, privateKeyHex: agentSecretHex, accountLinksPath: undefined, authTagJSON: undefined },
+		buzz: { relayURL, privateKeyHex: agentSecretHex, accountLinksPath: undefined, authTagJSON: undefined, fileJournalSocketPath: undefined },
 	};
 	const handle = createOutboundHandler({ buzz: adapter }, configuration);
 	const ask = async (capability: string, body: unknown): Promise<number> => {

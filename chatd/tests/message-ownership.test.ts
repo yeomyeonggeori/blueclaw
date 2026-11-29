@@ -134,6 +134,7 @@ function configurationNaming(admindBaseURL: string | undefined): ChatdConfigurat
 			privateKeyHex: BOT_SECRET,
 			accountLinksPath: undefined,
 			authTagJSON: undefined,
+			fileJournalSocketPath: undefined,
 		},
 	};
 }
