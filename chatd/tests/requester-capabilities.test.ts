@@ -79,7 +79,7 @@ function configuration(): ChatdConfiguration {
 		listenPort: 18090,
 		listenHostname: "127.0.0.1",
 		mattermost: undefined,
-		buzz: { relayURL: "ws://localhost:3000", privateKeyHex: BOT_SECRET, accountLinksPath: undefined, authTagJSON: undefined },
+		buzz: { relayURL: "ws://localhost:3000", privateKeyHex: BOT_SECRET, accountLinksPath: undefined, authTagJSON: undefined, fileJournalSocketPath: undefined },
 	};
 }
 

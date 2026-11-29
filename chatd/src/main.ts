@@ -1,6 +1,9 @@
 import { Chat, type Adapter } from 'chat';
 import { createMemoryState } from '@chat-adapter/state-memory';
 import { createBuzzAdapter } from './adapters/buzz/index.ts';
+import { holdTheAgentUntilItsFilesAreKept } from './adapters/buzz/agent-files-kept.ts';
+import { askingTheFileJournalAt } from './adapters/buzz/file-journal.ts';
+import { pubkeyFromSecret } from './adapters/buzz/user-session.ts';
 import { createMattermostAdapter } from './adapters/mattermost/index.ts';
 import { loadConfiguration } from './configuration.ts';
 import { clockSeconds, deliveredMessagesAt, deliveredMessagesInMemory } from './delivered-messages.ts';
@@ -47,6 +50,13 @@ if (configuration.mattermost) {
     mirror: mirror?.mattermost,
   });
   personalGateways.mattermost = createMattermostPersonalGateway(configuration.mattermost.baseURL);
+}
+if (configuration.buzz?.fileJournalSocketPath) {
+  holdTheAgentUntilItsFilesAreKept(
+    pubkeyFromSecret(configuration.buzz.privateKeyHex),
+    askingTheFileJournalAt(configuration.buzz.fileJournalSocketPath),
+  );
+  console.log(`[file-journal] the agent's messages wait for ${configuration.buzz.fileJournalSocketPath} to keep the files written before them`);
 }
 if (configuration.buzz) {
   const buzzAdapter = createBuzzAdapter({

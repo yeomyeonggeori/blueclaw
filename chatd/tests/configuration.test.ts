@@ -48,3 +48,12 @@ test("chatd keeps the connectors route when no relay door is named", () => {
 
 	expect(configuration.relayInboundURL).toBeUndefined();
 });
+
+test("chatd holds the agent's messages for the file journal at the socket it is given, and for none when given none", () => {
+  const buzz = { CHATD_BOT_USER_NAME: "internkim", CHATD_BUZZ_RELAY_URL: "ws://127.0.0.1:3000", CHATD_BUZZ_PRIVATE_KEY: "1".repeat(64) };
+
+  expect(loadConfiguration({ ...buzz, CHATD_FILE_JOURNAL_SOCKET: "/run/internkim-file-follow/barrier.sock" }).buzz?.fileJournalSocketPath).toBe(
+    "/run/internkim-file-follow/barrier.sock",
+  );
+  expect(loadConfiguration(buzz).buzz?.fileJournalSocketPath).toBeUndefined();
+});

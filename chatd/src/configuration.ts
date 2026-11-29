@@ -10,6 +10,7 @@ export type BuzzConfiguration = {
   privateKeyHex: string;
   accountLinksPath: string | undefined;
   authTagJSON: string | undefined;
+  fileJournalSocketPath: string | undefined;
 };
 
 export type ChatdConfiguration = {
@@ -74,6 +75,7 @@ function loadBuzzConfiguration(environment: Record<string, string | undefined>):
     privateKeyHex,
     accountLinksPath: environment['CHATD_BUZZ_ACCOUNT_LINKS_PATH']?.trim() || undefined,
     authTagJSON: environment['CHATD_BUZZ_AUTH_TAG']?.trim() || undefined,
+    fileJournalSocketPath: environment['CHATD_FILE_JOURNAL_SOCKET']?.trim() || undefined,
   };
 }
 
