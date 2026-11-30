@@ -150,3 +150,18 @@ describe("revealing a hidden direct conversation", () => {
 		await expect(revealDirectMessageAsUser(request())).rejects.toThrow("answered dm-2");
 	});
 });
+
+describe("a channel its owner archived", () => {
+	test("leaves the conversation list of everyone in it, and a live channel stays", async () => {
+		stored.push(
+			relaySigned(GROUP_METADATA_KIND, [["d", "channel-archived"], ["name", "finished"], ["archived", "true"]], 1),
+			relaySigned(GROUP_MEMBERS_KIND, [["d", "channel-archived"], ["p", viewerPubkey]], 1),
+			relaySigned(GROUP_METADATA_KIND, [["d", "channel-live"], ["name", "ongoing"]], 1),
+			relaySigned(GROUP_MEMBERS_KIND, [["d", "channel-live"], ["p", viewerPubkey]], 1),
+		);
+
+		const conversations = await listUserConversations(relayURL, viewerSecretHex, { withProfiles: false });
+
+		expect(conversations.map((conversation) => conversation.channelID).sort()).toEqual(["channel-live", "dm-1"]);
+	});
+});

@@ -157,6 +157,7 @@ export async function listUserConversations(
 						avatarURL: profile.picture,
 					});
 				} else {
+					if (metadata && firstTagValue(metadata, "archived") === "true") continue;
 					conversations.push({
 						channelID,
 						name: metadata ? (firstTagValue(metadata, "name") ?? "") : "",
