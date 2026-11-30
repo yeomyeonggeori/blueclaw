@@ -377,6 +377,7 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 	launchRecords = append(launchRecords, record)
 	if request.ExistingTaskRunID != "" {
 		taskLauncher.taskRunService.AppendTaskEvent(request.ExistingTaskRunID, agentcontract.TaskEventAgentTaskLaunched, marshalTaskLaunchEvent(request, normalizedProfileName, toolNames, registryAudit, len(memoryResult.Facts)))
+		taskLauncher.appendStoreMemoryLaunchEvents(request.ExistingTaskRunID, request, memoryResult)
 	}
 	turnResult, record := runLaunchStep(ctx, execution, runTurnLaunchStep{
 		MemoryFacts:       memoryResult.Facts,
@@ -407,8 +408,6 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 		taskLauncher.appendLaunchStepRecords(turnResult.TaskRun.TaskRunID, launchRecords)
 		if turnResult.TaskRun.TaskRunID != request.ExistingTaskRunID {
 			taskLauncher.taskRunService.AppendTaskEvent(turnResult.TaskRun.TaskRunID, agentcontract.TaskEventAgentTaskLaunched, marshalTaskLaunchEvent(request, normalizedProfileName, launchedToolNames, registryAudit, len(memoryResult.Facts)))
-		}
-		if taskLauncher.toolCatalogBuilder.memoryStores != nil {
 			taskLauncher.appendStoreMemoryLaunchEvents(turnResult.TaskRun.TaskRunID, request, memoryResult)
 		}
 		taskLauncher.appendAmbientDutyLaunchEvent(turnResult.TaskRun.TaskRunID, request)
@@ -560,6 +559,9 @@ func recallLaunchMemory(ctx context.Context, execution *taskLaunchExecution) lau
 }
 
 func (taskLauncher *TaskLauncher) appendStoreMemoryLaunchEvents(taskRunID string, request TaskLaunchRequest, memoryResult launchMemoryResult) {
+	if taskLauncher.toolCatalogBuilder.memoryStores == nil {
+		return
+	}
 	if memoryResult.Error != "" {
 		taskLauncher.taskRunService.AppendTaskEvent(taskRunID, "memory.recall_failed", memoryResult.Error)
 	} else {
