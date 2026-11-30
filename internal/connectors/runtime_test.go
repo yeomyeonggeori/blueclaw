@@ -2180,10 +2180,9 @@ func TestConnectorRuntimeFetchesInitialVisibleContextFromHistoryCursor(t *testin
 	}
 }
 
-func TestConnectorRuntimeDeniesTheHiddenHistoryToolAndSendsOneFinishMessage(t *testing.T) {
+func TestConnectorRuntimeKeepsTheHistoryToolFromTheModelAndSendsOneFinishMessage(t *testing.T) {
 	languageModel := agenttest.NewScriptedLanguageModel(agenttest.ScriptedLanguageModelOptions{
 		ActionResponses: []string{
-			`{"action":"continue","toolName":"conversation_history","toolInput":{"limit":20}}`,
 			connectorNoToolFallbackFinishMessage("이전 대화를 확인했습니다"),
 		},
 		DefaultResponsesBySchema: map[string]string{
@@ -2211,6 +2210,11 @@ func TestConnectorRuntimeDeniesTheHiddenHistoryToolAndSendsOneFinishMessage(t *t
 	}
 	if adapter.sentReplies[0].message != "이전 대화를 확인했습니다" {
 		t.Fatalf("expected final reply, got %q", adapter.sentReplies[0].message)
+	}
+	for _, request := range languageModel.Requests() {
+		if request.StructuredOutputSchema.Name == "bluecollar_agent_turn_action" && strings.Contains(request.StructuredOutputSchema.Document, "conversation_history") {
+			t.Fatalf("the runtime fetches history itself, so the model must not be offered conversation_history: %s", request.StructuredOutputSchema.Document)
+		}
 	}
 }
 

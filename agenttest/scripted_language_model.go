@@ -51,7 +51,7 @@ func NewScriptedLanguageModel(options ScriptedLanguageModelOptions) *ScriptedLan
 func (languageModel *ScriptedLanguageModel) TextChatCompleter() (model.ChatCompleter, bool) {
 	languageModel.mutex.Lock()
 	defer languageModel.mutex.Unlock()
-	if len(languageModel.chatResponsesBySchema) == 0 {
+	if len(languageModel.chatResponsesBySchema) == 0 && len(languageModel.actionResponses) == 0 {
 		return nil, false
 	}
 	return scriptedChatCompleter{languageModel: languageModel}, true
@@ -171,10 +171,12 @@ func structuredRequestFromChat(request model.ChatCompletionRequest) model.Struct
 	for _, message := range request.Messages {
 		messages = append(messages, model.Message{Role: message.Role, Content: message.Content})
 	}
+	toolsDocument, _ := json.Marshal(request.Tools)
 	return model.StructuredResponseRequest{
 		Messages: messages,
 		StructuredOutputSchema: model.StructuredOutputSchema{
-			Name: request.SchemaName,
+			Name:     request.SchemaName,
+			Document: string(toolsDocument),
 		},
 		GenerationOptions: request.GenerationOptions,
 	}
