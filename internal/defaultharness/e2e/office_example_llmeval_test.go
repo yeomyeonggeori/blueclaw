@@ -32,7 +32,7 @@ import (
 const (
 	officeExampleModelEndpoint      = "https://openrouter.ai/api/v1"
 	officeExampleDecisionsEndpoint  = "https://openrouter.ai/api/alpha/decisions"
-	officeExamplePrimaryModel       = "z-ai/glm-5.3-flash"
+	officeExamplePrimaryModel       = "meta/muse-ember"
 	officeExampleDecisionModel      = "~typesafe/jev-latest"
 	officeExampleVisualReviewModel  = "cloudflare/clef"
 	officeExampleProviderSort       = "throughput"
