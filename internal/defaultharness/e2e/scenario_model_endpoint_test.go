@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yeomyeonggeori/bluecollar/llmcalls"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
@@ -29,8 +30,29 @@ type wireCompletionRequest struct {
 }
 
 type wireMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type wireContentPart struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+func (message wireMessage) text() string {
+	var content string
+	if json.Unmarshal(message.Content, &content) == nil {
+		return content
+	}
+	var parts []wireContentPart
+	_ = json.Unmarshal(message.Content, &parts)
+	texts := []string{}
+	for _, part := range parts {
+		if part.Type == "text" {
+			texts = append(texts, part.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
 }
 
 func (endpoint scenarioModelEndpoint) serveCompletion(writer http.ResponseWriter, request *http.Request) {
@@ -41,7 +63,7 @@ func (endpoint scenarioModelEndpoint) serveCompletion(writer http.ResponseWriter
 	}
 	schemaName := forcedSchemaName(wireRequest.ToolChoice)
 	if schemaName == "" && len(wireRequest.Tools) > 0 {
-		http.Error(writer, "the scripted model answers structured requests and plain prompts, and this request is a native tool-calling chat", http.StatusUnprocessableEntity)
+		endpoint.serveAgentAction(writer, request, wireRequest)
 		return
 	}
 	if schemaName == "" {
@@ -62,10 +84,29 @@ func (endpoint scenarioModelEndpoint) serveCompletion(writer http.ResponseWriter
 	writeWireJSON(writer, structuredCompletion(schemaName, response))
 }
 
+func (endpoint scenarioModelEndpoint) serveAgentAction(writer http.ResponseWriter, request *http.Request, wireRequest wireCompletionRequest) {
+	completer, isAvailable := model.ResolveTextChatCompleter(endpoint.languageModel)
+	if !isAvailable {
+		http.Error(writer, "the scripted model offers no chat completion", http.StatusUnprocessableEntity)
+		return
+	}
+	response, errorValue := completer.GenerateChatCompletion(request.Context(), model.ChatCompletionRequest{
+		SchemaName: llmcalls.AgentActionSchemaName,
+		Messages:   chatMessages(wireRequest.Messages),
+		Tools:      wireRequest.Tools,
+		ToolChoice: wireRequest.ToolChoice,
+	})
+	if errorValue != nil {
+		http.Error(writer, errorValue.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	writeWireJSON(writer, toolCallCompletion(response.Message.ToolCalls))
+}
+
 func (endpoint scenarioModelEndpoint) serveText(writer http.ResponseWriter, request *http.Request, wireRequest wireCompletionRequest) {
 	prompt := ""
 	if len(wireRequest.Messages) > 0 {
-		prompt = wireRequest.Messages[len(wireRequest.Messages)-1].Content
+		prompt = wireRequest.Messages[len(wireRequest.Messages)-1].text()
 	}
 	reply, errorValue := endpoint.languageModel.GenerateResponse(request.Context(), prompt)
 	if errorValue != nil {
@@ -144,9 +185,34 @@ func offeredSchema(tools []model.ChatCompletionTool, toolName string) json.RawMe
 func modelMessages(messages []wireMessage) []model.Message {
 	converted := make([]model.Message, 0, len(messages))
 	for _, message := range messages {
-		converted = append(converted, model.Message{Role: message.Role, Content: message.Content})
+		converted = append(converted, model.Message{Role: message.Role, Content: message.text()})
 	}
 	return converted
+}
+
+func chatMessages(messages []wireMessage) []model.ChatCompletionMessage {
+	converted := make([]model.ChatCompletionMessage, 0, len(messages))
+	for _, message := range messages {
+		converted = append(converted, model.ChatCompletionMessage{Role: message.Role, Content: message.text()})
+	}
+	return converted
+}
+
+func toolCallCompletion(toolCalls []model.ChatCompletionToolCall) map[string]any {
+	wireCalls := make([]map[string]any, 0, len(toolCalls))
+	for _, toolCall := range toolCalls {
+		wireCalls = append(wireCalls, map[string]any{
+			"id":       toolCall.ID,
+			"type":     "function",
+			"function": map[string]any{"name": toolCall.Function.Name, "arguments": toolCall.Function.Arguments},
+		})
+	}
+	return map[string]any{
+		"choices": []map[string]any{{
+			"message":       map[string]any{"role": "assistant", "tool_calls": wireCalls},
+			"finish_reason": "tool_calls",
+		}},
+	}
 }
 
 func structuredCompletion(schemaName string, response model.StructuredResponse) map[string]any {

@@ -188,7 +188,7 @@ func externalProcessFactory(t *testing.T, binaryPath string) harnessdriver.Facto
 		t.Cleanup(server.Close)
 		return acpharness.AgentCommand{
 			Path:        binaryPath,
-			Arguments:   []string{"-endpoint", server.URL + "/v1", "-model", scriptedModelName, "-structured-output-only"},
+			Arguments:   []string{"-endpoint", server.URL + "/v1", "-model", scriptedModelName},
 			Environment: append(os.Environ(), decisionEnvironment(server.URL, dependencies)...),
 		}
 	}
