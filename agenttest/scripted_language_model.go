@@ -169,7 +169,7 @@ func removeActionDiscriminator(document json.RawMessage) json.RawMessage {
 func structuredRequestFromChat(request model.ChatCompletionRequest) model.StructuredResponseRequest {
 	messages := make([]model.Message, 0, len(request.Messages))
 	for _, message := range request.Messages {
-		messages = append(messages, model.Message{Role: message.Role, Content: message.Content})
+		messages = append(messages, model.Message{Role: message.Role, Content: message.Content, Parts: message.Parts})
 	}
 	toolsDocument, _ := json.Marshal(request.Tools)
 	return model.StructuredResponseRequest{

@@ -501,7 +501,7 @@ func (completer virtualObservedChatCompleter) GenerateChatCompletion(ctx context
 func virtualStructuredRequestFromChat(request llm.ChatCompletionRequest) llm.StructuredResponseRequest {
 	messages := make([]llm.Message, 0, len(request.Messages))
 	for _, message := range request.Messages {
-		messages = append(messages, llm.Message{Role: message.Role, Content: message.Content})
+		messages = append(messages, llm.Message{Role: message.Role, Content: message.Content, Parts: message.Parts})
 	}
 	tools, _ := json.Marshal(request.Tools)
 	return llm.StructuredResponseRequest{
