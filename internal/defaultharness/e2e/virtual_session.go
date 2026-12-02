@@ -127,6 +127,8 @@ var virtualGeneratedDescriptorToolNames = []string{
 	"browser_wait",
 	"browser_handoff",
 	"task_vocabulary_set",
+	virtualChannelArchiveToolName,
+	virtualChannelRestoreToolName,
 }
 
 var virtualGeneratedResultContractToolNames = []string{
@@ -811,6 +813,9 @@ var builtinScenarioFactories = map[string]func(string) VirtualSessionScenario{
 	"crm_import_from_attachment_acceptance":          CRMImportFromAttachmentAcceptanceScenario,
 	"crm_import_from_unreadable_file":                CRMImportFromUnreadableFileScenario,
 	"channel_post_acceptance":                        ChannelPostAcceptanceScenario,
+	"channel_archive_acceptance":                     ChannelArchiveAcceptanceScenario,
+	"channel_archive_refused_for_a_non_owner":        ChannelArchiveRefusedForANonOwnerScenario,
+	"channel_restore_acceptance":                     ChannelRestoreAcceptanceScenario,
 	"platform_message_edit_acceptance":               PlatformMessageEditAcceptanceScenario,
 	"attachment_material_read":                       AttachmentMaterialReadScenario,
 	"attachment_html_preview_recovery":               AttachmentHTMLPreviewRecoveryScenario,
@@ -1730,6 +1735,8 @@ func (service *virtualCapabilityService) response(toolName string, requestBody [
 		return virtualBrowserClickResponse(requestBody)
 	case "browser_handoff":
 		return virtualBrowserHandoffResponse(requestBody)
+	case virtualChannelArchiveToolName, virtualChannelRestoreToolName:
+		return virtualChannelArchiveResponse(toolName, requestBody)
 	case "message_context":
 		return virtualCapabilitySuccess(toolName, virtualMessageContextResult())
 	case "message_search":
