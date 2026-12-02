@@ -93,14 +93,45 @@ export function imetaTag(blob: BlossomBlob, filename?: string): string[] {
 	return tag;
 }
 
+const defaultRetryDelaysMilliseconds: readonly number[] = [1000, 2000, 4000];
+
 export async function uploadBlob(
 	relayURL: string,
 	userSecretHex: string,
 	content: Uint8Array,
 	mimeType: string,
+	retryDelaysMilliseconds: readonly number[] = defaultRetryDelaysMilliseconds,
 ): Promise<BlossomBlob> {
 	const digestHex = new Bun.CryptoHasher("sha256").update(content).digest("hex");
-	return putBlob(relayURL, userSecretHex, { body: streamOf(content), digestHex, sizeBytes: content.byteLength }, mimeType);
+	const bodyOf = (): BlobBody => ({ body: streamOf(content), digestHex, sizeBytes: content.byteLength });
+	return putBlobUntilKept(relayURL, userSecretHex, bodyOf, mimeType, retryDelaysMilliseconds);
+}
+
+export async function putBlobUntilKept(
+	relayURL: string,
+	userSecretHex: string,
+	bodyOf: () => BlobBody,
+	mimeType: string,
+	retryDelaysMilliseconds: readonly number[] = defaultRetryDelaysMilliseconds,
+): Promise<BlossomBlob> {
+	for (let attempt = 1; ; attempt += 1) {
+		const blob = bodyOf();
+		const startedAt = performance.now();
+		try {
+			return await putBlob(relayURL, userSecretHex, blob, mimeType);
+		} catch (error: unknown) {
+			const delayMilliseconds = retryDelaysMilliseconds[attempt - 1];
+			if (!(error instanceof BlobRefused) || error.willRefuseAgain || delayMilliseconds === undefined) throw error;
+			console.warn("a file upload was refused and is sent again", {
+				status: error.status,
+				reason: error.reason,
+				attempt,
+				elapsedMilliseconds: Math.round(performance.now() - startedAt),
+				digest: blob.digestHex,
+			});
+			await Bun.sleep(delayMilliseconds);
+		}
+	}
 }
 
 function streamOf(content: Uint8Array): ReadableStream<Uint8Array> {

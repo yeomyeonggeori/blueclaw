@@ -134,5 +134,5 @@ describe("a file the store will not take", () => {
 
 		expect(failure).not.toBeInstanceOf(AttachmentRefused);
 		expect((failure as Error).message).toContain("429");
-	});
+	}, 15_000);
 });
