@@ -2,7 +2,7 @@ import type { BuzzAdapter } from "../adapters/buzz/adapter.ts";
 import { deleteThread } from "../adapters/buzz/thread-deletion.ts";
 import type { BuzzEvent } from "../adapters/buzz/types.ts";
 import { isElevatedIn, signingKeyring } from "../message-ownership.ts";
-import { BlobRefused, isServedByTheRelay, putBlob, readAuthorizationHeader } from "../adapters/buzz/blossom.ts";
+import { type BlobBody, BlobRefused, isServedByTheRelay, putBlobUntilKept, readAuthorizationHeader } from "../adapters/buzz/blossom.ts";
 import { fetchFromRelay } from "../adapters/buzz/relay-trust.ts";
 import type { AttachmentAlreadyKept } from "../outgoing-attachment.ts";
 import { withSpooledMedia } from "./media-spool.ts";
@@ -676,8 +676,8 @@ class BuzzPersonalGateway implements PersonalGateway {
 		this.require(actor);
 		const ranges = rangesOf((rangeHeader) => fetch(source.url, { headers: { Range: rangeHeader } }));
 		return withSpooledMedia(ranges, (spooled) => withCanonicalMedia(spooled, source.contentType, async (media) => {
-			const body = { body: Bun.file(media.path).stream(), digestHex: media.digestHex, sizeBytes: media.sizeBytes };
-			const blob = await putBlob(this.settings.relayURL, actor.secret, body, media.contentType).catch((error: unknown) => {
+			const bodyOf = (): BlobBody => ({ body: Bun.file(media.path).stream(), digestHex: media.digestHex, sizeBytes: media.sizeBytes });
+			const blob = await putBlobUntilKept(this.settings.relayURL, actor.secret, bodyOf, media.contentType).catch((error: unknown) => {
 				if (error instanceof BlobRefused && error.willRefuseAgain) {
 					throw new MediaRefused(error.status, error.reason, media.digestHex, media.sizeBytes);
 				}

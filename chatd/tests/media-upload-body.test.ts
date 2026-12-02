@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { uploadBlob } from "../src/adapters/buzz/blossom.ts";
+import { BlobRefused, uploadBlob } from "../src/adapters/buzz/blossom.ts";
 import { createBuzzPersonalGateway } from "../src/personal/buzz.ts";
 
 const actor = { kind: "buzz-secret", secret: "1".repeat(64) };
@@ -133,4 +133,101 @@ describe("a file chatd puts into the messenger's store", () => {
 			expect(blob.sha256).toBe(digestOf(content));
 		});
 	}
+});
+
+type BusyRelay = {
+	relayURL: string;
+	putBodies: Uint8Array[];
+	stop: () => void;
+};
+
+function busyRelay(answer: (attempt: number) => Response): BusyRelay {
+	const putBodies: Uint8Array[] = [];
+	const relay = Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		async fetch(request) {
+			const path = new URL(request.url).pathname;
+			if (path !== "/upload" || request.method !== "PUT") return new Response("not here", { status: 404 });
+			putBodies.push(new Uint8Array(await request.arrayBuffer()));
+			return answer(putBodies.length);
+		},
+	});
+	return { relayURL: `ws://127.0.0.1:${relay.port}`, putBodies, stop: () => relay.stop(true) };
+}
+
+function unavailable(): Response {
+	return Response.json({ error: "media service temporarily unavailable" }, { status: 503 });
+}
+
+async function refusalOf(upload: Promise<unknown>): Promise<unknown> {
+	try {
+		await upload;
+	} catch (error: unknown) {
+		return error;
+	}
+	throw new Error("the upload was expected to be refused, and it was kept");
+}
+
+describe("a file the messenger's store is too busy to take", () => {
+	test("is sent again in full and kept once the store takes it", async () => {
+		const content = patterned(25_367, 3);
+		const relay = busyRelay((attempt) => {
+			if (attempt === 1) return unavailable();
+			return Response.json({ url: `http://127.0.0.1/${digestOf(content)}`, sha256: digestOf(content), size: content.byteLength, type: "application/pdf" });
+		});
+		try {
+			const blob = await uploadBlob(relay.relayURL, actor.secret, content, "application/pdf", [1, 1, 1]);
+
+			expect(blob.sha256).toBe(digestOf(content));
+			expect(relay.putBodies).toHaveLength(2);
+			expect(relay.putBodies[1]).toEqual(content);
+		} finally {
+			relay.stop();
+		}
+	});
+
+	test("from a spooled copy is read from its start again and kept once the store takes it", async () => {
+		served = patterned(300_000, 11);
+		const relay = busyRelay((attempt) => {
+			if (attempt === 1) return unavailable();
+			return Response.json({ url: `http://127.0.0.1/${digestOf(served)}`, sha256: digestOf(served), size: served.byteLength, type: "application/pdf" });
+		});
+		const gateway = createBuzzPersonalGateway({} as never, { relayURL: relay.relayURL });
+		try {
+			const kept = await gateway.uploadMedia(actor, { url: `http://127.0.0.1:${server.port}/source`, contentType: "application/pdf" });
+
+			expect(kept.digest).toBe(digestOf(served));
+			expect(relay.putBodies).toHaveLength(2);
+			expect(relay.putBodies[1]).toEqual(served);
+		} finally {
+			relay.stop();
+		}
+	});
+
+	test("is refused after three more attempts when the store stays busy", async () => {
+		const relay = busyRelay(() => unavailable());
+		try {
+			const refusal = await refusalOf(uploadBlob(relay.relayURL, actor.secret, patterned(1_465, 5), "application/pdf", [1, 1, 1]));
+
+			expect(refusal).toBeInstanceOf(BlobRefused);
+			expect(refusal instanceof BlobRefused ? refusal.status : 0).toBe(503);
+			expect(relay.putBodies).toHaveLength(4);
+		} finally {
+			relay.stop();
+		}
+	});
+
+	test("is not sent again when the store will refuse it again", async () => {
+		const relay = busyRelay(() => new Response("unsupported media type", { status: 415 }));
+		try {
+			const refusal = await refusalOf(uploadBlob(relay.relayURL, actor.secret, patterned(1_465, 9), "application/pdf", [1, 1, 1]));
+
+			expect(refusal).toBeInstanceOf(BlobRefused);
+			expect(refusal instanceof BlobRefused ? refusal.status : 0).toBe(415);
+			expect(relay.putBodies).toHaveLength(1);
+		} finally {
+			relay.stop();
+		}
+	});
 });
