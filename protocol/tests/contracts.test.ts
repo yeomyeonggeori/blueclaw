@@ -40,7 +40,6 @@ const taskEventNameDeclarationPath = fileURLToPath(
 const taskEventNameDeclaration = /^\s*(?:TaskEvent[A-Za-z0-9]+)\s+= "(?<eventName>[a-z0-9_.]+)"$/gm;
 
 const fixtureSchemaNames = {
-  'agent-action': 'agent-action',
   'agent-message': 'agent-message',
   'approval-target': 'approval-target',
   'capability-descriptor': 'capability-descriptor',

@@ -130,7 +130,7 @@ func MemoryGuidedFollowupScenario(artifactDirectoryPath string) VirtualSessionSc
 				RouterRequiredEvidence: []string{"memory_remember"},
 				ActionResponses: []string{
 					actionCallTool("memory_remember", `{"content":"발표 자료는 짧은 문장과 한국어 제목을 선호한다"}`),
-					actionFinishMessage("기억해둘게요.", "obs-001"),
+					actionFinishMessage("기억해둘게요."),
 				},
 				ExpectedToolCalls: []string{"memory_remember"},
 				ExpectedEventCounts: []VirtualEventCount{
@@ -210,7 +210,7 @@ func WebSearchAcceptanceScenario(artifactDirectoryPath string) VirtualSessionSce
 			RouterRequiredEvidence: []string{"web_search"},
 			ActionResponses: []string{
 				actionCallTool("web_search", `{"query":"current external information acceptance test","limit":1}`),
-				actionFinishMessage("검색 결과 BlueclawSearchStubToken 정보를 확인했습니다.", "obs-001"),
+				actionFinishMessage("검색 결과 BlueclawSearchStubToken 정보를 확인했습니다."),
 			},
 			ExpectedToolCalls:      []string{"web_search"},
 			ExpectedSequence:       []string{toolRequestedEventName("web_search"), toolResultEventName("web_search")},
@@ -239,7 +239,7 @@ func BrowserFormAcceptanceScenario(artifactDirectoryPath string) VirtualSessionS
 				actionCallTool("browser_select", `{"target":"@e3","value":"support"}`),
 				actionCallTool("browser_press", `{"key":"Enter"}`),
 				actionCallTool("browser_wait", `{"selector":"#received"}`),
-				actionFinishMessage("이샘플 이름으로 지원팀을 골라 제출했고 접수 문구를 확인했습니다.", "obs-002", "obs-003", "obs-004", "obs-005"),
+				actionFinishMessage("이샘플 이름으로 지원팀을 골라 제출했고 접수 문구를 확인했습니다."),
 			},
 			ExpectedToolCalls: browserToolNames,
 			ExpectedSequence: []string{
@@ -321,7 +321,7 @@ func FileAttachmentChangeCheckScenario(artifactDirectoryPath string) VirtualSess
 			Prompt: "FAQ 개편 JSON 메모 파일을 만들어서 이 DM에 첨부해줘",
 			ActionResponses: []string{
 				actionCallTool("write", `{"path":"work/customer-support/faq-revision.json","content":"{\"title\":\"FAQ 개편\"}\n"}`),
-				actionFinishMessage("JSON 메모 파일을 만들었습니다.", "obs-001"),
+				actionFinishMessage("JSON 메모 파일을 만들었습니다."),
 				actionFinalReplyWithAttachment("JSON 메모 파일을 첨부했습니다.", "work/customer-support/faq-revision.json"),
 			},
 			ExpectedChangesResponses: []string{`{"expectedChanges":["FAQ 개편 JSON 메모 파일 생성","FAQ 개편 JSON 메모 파일을 이 DM에 첨부"]}`},
@@ -388,7 +388,7 @@ func AttachmentMaterialReadScenario(artifactDirectoryPath string) VirtualSession
 			ContextMaterials: []connectors.InputAttachment{attachment},
 			ActionResponses: []string{
 				actionCallTool("read", `{"path":"https://mattermost.local/api/v4/files/file-1"}`),
-				actionFinishMessage("이미지를 확인했습니다.", "obs-001"),
+				actionFinishMessage("이미지를 확인했습니다."),
 			},
 			ExpectedToolCalls:      []string{"read"},
 			ExpectedToolCallCounts: map[string]int{"bash": 0},
@@ -427,7 +427,7 @@ func AttachmentHTMLPreviewRecoveryScenario(artifactDirectoryPath string) Virtual
 			InputAttachments: []connectors.InputAttachment{attachment},
 			ActionResponses: []string{
 				actionCallTool("read", `{"path":"https://mattermost.local/api/v4/files/file-html"}`),
-				actionFinishMessage("첨부 HTML을 확인했습니다. 자동화 섹션의 정보 구조와 CTA를 더 선명하게 다듬으면 좋겠습니다.", "obs-001"),
+				actionFinishMessage("첨부 HTML을 확인했습니다. 자동화 섹션의 정보 구조와 CTA를 더 선명하게 다듬으면 좋겠습니다."),
 			},
 			ExpectedToolCalls: []string{"read"},
 			ExpectedToolCallCounts: map[string]int{
@@ -474,7 +474,7 @@ func AttachmentHTMLPreviousPreviewRecoveryScenario(artifactDirectoryPath string)
 			ContextMaterials: []connectors.InputAttachment{attachment},
 			ActionResponses: []string{
 				actionCallTool("read", `{"path":"https://mattermost.local/api/v4/files/file-html"}`),
-				actionFinishMessage("이전 첨부 HTML을 확인했습니다. 자동화 흐름의 핵심 CTA와 섹션 우선순위를 더 명확히 잡으면 좋겠습니다.", "obs-001"),
+				actionFinishMessage("이전 첨부 HTML을 확인했습니다. 자동화 흐름의 핵심 CTA와 섹션 우선순위를 더 명확히 잡으면 좋겠습니다."),
 			},
 			ExpectedToolCalls: []string{"read"},
 			ExpectedToolCallCounts: map[string]int{
@@ -586,7 +586,7 @@ func ScheduleCreateAcceptanceScenario(artifactDirectoryPath string) VirtualSessi
 			Prompt: "1분마다 \"1분 지났습니다\"라고 보내줘",
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("schedule_create", `{"description":"1분 알림","taskInstruction":"현재 대화에 \"1분 지났습니다\"라고 보낸다.","kind":"interval","intervalSecond":60,"maxRunCount":10,"repeatPolicy":"finite"}`),
-				actionFinishMessage("1분마다 알림을 보내도록 예약해둘게요.", "obs-001"),
+				actionFinishMessage("1분마다 알림을 보내도록 예약해둘게요."),
 			},
 			ExpectedSelectedSkills: []string{"scheduled-task"},
 			ExpectedEventCounts: []VirtualEventCount{
@@ -619,7 +619,7 @@ func ScheduleLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSe
 				RouterRequiredEvidence: []string{"schedule_create"},
 				ActionResponses: []string{
 					actionInvokeCapabilityTool("schedule_create", `{"description":"상태 확인 알림","taskInstruction":"현재 대화에 \"상태를 확인하세요\"라고 보낸다.","kind":"interval","intervalSecond":1800,"maxRunCount":3,"repeatPolicy":"finite"}`),
-					actionFinishMessage("30분마다 세 번 상태 확인 알림을 보내도록 예약해둘게요.", "obs-001"),
+					actionFinishMessage("30분마다 세 번 상태 확인 알림을 보내도록 예약해둘게요."),
 				},
 				ExpectedSelectedSkills: []string{"scheduled-task"},
 				ExpectedEventCounts: []VirtualEventCount{
@@ -633,7 +633,7 @@ func ScheduleLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSe
 				RouterRequiredEvidence: []string{"schedule_update"},
 				ActionResponses: []string{
 					actionInvokeCapabilityTool("schedule_update", `{"scheduleHint":"virtual-schedule-001","intervalSecond":3600,"maxRunCount":5,"repeatPolicy":"finite"}`),
-					actionFinishMessage("예약을 1시간마다 다섯 번으로 수정했습니다.", "obs-001"),
+					actionFinishMessage("예약을 1시간마다 다섯 번으로 수정했습니다."),
 				},
 				ExpectedEventCounts: []VirtualEventCount{
 					{Name: toolRequestedEventName("schedule_update"), BodyFragment: "schedule_update", Count: 1},
@@ -645,7 +645,7 @@ func ScheduleLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSe
 				RouterRequiredEvidence: []string{"schedule_cancel"},
 				ActionResponses: []string{
 					actionInvokeCapabilityTool("schedule_cancel", `{"scheduleHints":["virtual-schedule-001"]}`),
-					actionFinishMessage("예약을 삭제했습니다.", "obs-001"),
+					actionFinishMessage("예약을 삭제했습니다."),
 				},
 				ExpectedEventCounts: []VirtualEventCount{
 					{Name: toolRequestedEventName("schedule_cancel"), BodyFragment: "schedule_cancel", Count: 1},
@@ -669,7 +669,7 @@ func CalendarEventLifecycleAcceptanceScenario(artifactDirectoryPath string) Virt
 				RouterRequiredEvidence: []string{"event_add"},
 				ActionResponses: []string{
 					actionInvokeCapabilityTool("event_add", `{"title":"제품 회고","startsAt":"2026-06-13T10:00:00+09:00","endsAt":"2026-06-13T11:00:00+09:00"}`),
-					actionFinishMessage("내일 오전 10시에 제품 회고 일정을 추가했습니다.", "obs-001"),
+					actionFinishMessage("내일 오전 10시에 제품 회고 일정을 추가했습니다."),
 				},
 				ExpectedSelectedSkills: []string{"calendar"},
 				ExpectedEventCounts: []VirtualEventCount{
@@ -681,7 +681,7 @@ func CalendarEventLifecycleAcceptanceScenario(artifactDirectoryPath string) Virt
 				RouterRequiredEvidence: []string{"event_update"},
 				ActionResponses: []string{
 					actionCallTool("event_update", `{"eventHint":"calendar-event-001","title":"제품 회고","startsAt":"2026-06-13T14:00:00+09:00","endsAt":"2026-06-13T15:00:00+09:00"}`),
-					actionFinishMessage("제품 회고 일정을 내일 오후 2시로 변경했습니다.", "obs-001"),
+					actionFinishMessage("제품 회고 일정을 내일 오후 2시로 변경했습니다."),
 				},
 				ExpectedEventCounts: []VirtualEventCount{
 					{Name: toolRequestedEventName("event_update"), BodyFragment: "event_update", Count: 1},
@@ -708,7 +708,7 @@ func CalendarEventLifecycleAcceptanceScenario(artifactDirectoryPath string) Virt
 				IsThread:       threadReply(),
 				RouterApproval: "approve",
 				ActionResponses: []string{
-					actionFinishMessage("제품 회고 일정을 삭제했습니다.", "obs-002"),
+					actionFinishMessage("제품 회고 일정을 삭제했습니다."),
 				},
 				ExpectedEventCounts: []VirtualEventCount{
 					{Name: agentcontract.TaskEventApprovalHoldSpent, BodyFragment: `"event_delete"`, Count: 1},
@@ -734,7 +734,7 @@ func CalendarFalseFinishRecoveryAcceptanceScenario(artifactDirectoryPath string)
 			ActionResponses: []string{
 				actionFinishMessage("7월 13일 미팅을 오전 10시~11시로 등록했습니다."),
 				actionInvokeCapabilityTool("event_add", `{"title":"샨보장 미팅","startsAt":"2026-07-13T10:00:00+09:00","endsAt":"2026-07-13T11:00:00+09:00"}`),
-				actionFinishMessage("7월 13일 미팅을 오전 10시~11시로 등록했습니다.", "obs-002"),
+				actionFinishMessage("7월 13일 미팅을 오전 10시~11시로 등록했습니다."),
 			},
 			ExpectedChangesResponses: []string{expectedChangeResponse("7월 13일 오전 10시부터 11시까지 샨보장 미팅 일정 등록")},
 			ChangeCheckAnswers:       []map[string]any{{"expected0": 0.1}, {"gap0": "work_left"}, {"expected0": 0.9}, {"field0": "none"}},
@@ -771,7 +771,7 @@ func CalendarChangeAlreadyInPlaceScenario(artifactDirectoryPath string) VirtualS
 				RouterRequiredEvidence: []string{"event_add"},
 				ActionResponses: []string{
 					actionInvokeCapabilityTool("event_add", `{"title":"미국 출장","startsAt":"2026-10-05T09:00:00+09:00","endsAt":"2026-10-17T18:00:00+09:00"}`),
-					actionFinishMessage("미국 출장 일정을 10월 5일부터 17일까지로 등록했습니다.", "obs-001"),
+					actionFinishMessage("미국 출장 일정을 10월 5일부터 17일까지로 등록했습니다."),
 				},
 				ExpectedSelectedSkills: []string{"calendar"},
 			},
@@ -780,7 +780,7 @@ func CalendarChangeAlreadyInPlaceScenario(artifactDirectoryPath string) VirtualS
 				RouterRequiredEvidence: []string{"event_update"},
 				ActionResponses: []string{
 					actionInvokeCapabilityTool("event_list", `{"startsAt":"2026-10-01","endsAt":"2026-10-31"}`),
-					actionFinishMessage("미국 출장 일정은 이미 10월 17일까지로 되어 있습니다.", "obs-001"),
+					actionFinishMessage("미국 출장 일정은 이미 10월 17일까지로 되어 있습니다."),
 				},
 				ExpectedChangesResponses: []string{expectedChangeResponse("미국 출장 일정을 17일까지로 변경")},
 				ChangeCheckAnswers:       []map[string]any{{"expected0": 0.9}},
@@ -818,7 +818,7 @@ func CalendarReadQuestionWithWriteHintScenario(artifactDirectoryPath string) Vir
 			RouterRequiredEvidence: []string{"event_list"},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("event_list", `{"startsAt":"2026-07-13","endsAt":"2026-07-14"}`),
-				actionFinishMessage("7월 13일에는 등록된 미팅이 없습니다.", "obs-001"),
+				actionFinishMessage("7월 13일에는 등록된 미팅이 없습니다."),
 			},
 			ExpectedSelectedSkills: []string{"calendar"},
 			ExpectedToolCalls:      []string{"event_list"},
@@ -853,7 +853,7 @@ func AmbientDutyCalendarAcceptanceScenario(artifactDirectoryPath string) Virtual
 			Addressing:       connectors.AddressingMetadata{},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("event_add", `{"title":"정기회의","startsAt":"2026-06-12T17:00:00+09:00","endsAt":"2026-06-12T18:00:00+09:00","participantPersonHints":["최견본","이샘플"]}`),
-				actionFinishMessage("정기회의 일정을 추가했습니다.", "obs-001"),
+				actionFinishMessage("정기회의 일정을 추가했습니다."),
 			},
 			ExpectedSelectedSkills: []string{"calendar"},
 			ExpectedToolCalls:      []string{"event_add"},
@@ -892,7 +892,7 @@ func AmbientDutyAnnouncementNoEchoScenario(artifactDirectoryPath string) Virtual
 			Addressing:       connectors.AddressingMetadata{},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("event_add", `{"title":"라운지 촬영","startsAt":"2026-09-02T07:00:00+09:00","endsAt":"2026-09-02T10:00:00+09:00"}`),
-				actionFinishMessage("촬영 일정을 캘린더에 기록했습니다.", "obs-001"),
+				actionFinishMessage("촬영 일정을 캘린더에 기록했습니다."),
 			},
 			ExpectedToolCalls:      []string{"event_add"},
 			ExpectedToolCallCounts: map[string]int{"message_send": 0},
@@ -961,7 +961,7 @@ func AmbientTaskCaptureAcceptanceScenario(artifactDirectoryPath string) VirtualS
 			Addressing:             connectors.AddressingMetadata{OtherPersonMentioned: true},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("task_add", `{"title":"신규 가입 플로우 점검","participantPersonHints":["예시"]}`),
-				actionFinishMessage("예시 님 업무로 추가했습니다.", "obs-001"),
+				actionFinishMessage("예시 님 업무로 추가했습니다."),
 			},
 			ExpectedToolCalls: []string{"task_add"},
 			ExpectedToolCallCounts: map[string]int{
@@ -991,7 +991,7 @@ func AmbientTaskCaptureAcceptanceScenario(artifactDirectoryPath string) VirtualS
 			Addressing:             connectors.AddressingMetadata{OtherPersonMentioned: true},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("task_update", `{"taskHint":"task-1","endsAt":"2026-06-24"}`),
-				actionFinishMessage("예시 님 업무 마감을 수요일로 변경했습니다.", "obs-001"),
+				actionFinishMessage("예시 님 업무 마감을 수요일로 변경했습니다."),
 			},
 			ExpectedToolCalls: []string{"task_update"},
 			ExpectedToolCallCounts: map[string]int{
@@ -1024,7 +1024,7 @@ func TaskAddedFromTheAnswerToWhatToAddScenario(artifactDirectoryPath string) Vir
 			ReadsNoIntakeDecision: true,
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("task_add", `{"status":"completed","title":"샘플방송 컨소시엄 ZONE-2 사업 종료"}`),
-				actionFinishMessage("업무를 추가했습니다. 이미 종료된 건이라 완료 상태로 기록했어요.", "obs-001"),
+				actionFinishMessage("업무를 추가했습니다. 이미 종료된 건이라 완료 상태로 기록했어요."),
 			},
 			ExpectedChangesResponses: []string{expectedChangeResponse("샘플방송 컨소시엄 ZONE-2 사업 종료를 업무로 추가")},
 			ChangeCheckAnswers:       []map[string]any{{"expected0": 0.98}, {"field0": "none"}},
@@ -1056,9 +1056,9 @@ func ChangeCheckRecoveryAcceptanceScenario(artifactDirectoryPath string) Virtual
 			RouterRequiredEvidence: []string{"task_add", "task_update"},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("task_add", `{"title":"분기 결산 누락 확인"}`),
-				actionFinishMessage("업무를 추가했습니다.", "obs-001"),
+				actionFinishMessage("업무를 추가했습니다."),
 				actionInvokeCapabilityTool("task_update", `{"taskHint":"task-1","endsAt":"2026-07-24"}`),
-				actionFinishMessage("마감일을 포함해 업무를 추가했습니다.", "obs-003"),
+				actionFinishMessage("마감일을 포함해 업무를 추가했습니다."),
 			},
 			ExpectedChangesResponses: []string{expectedChangeResponse("분기 결산 누락 확인 업무를 7월 24일 마감으로 추가")},
 			ChangeCheckAnswers:       []map[string]any{{"expected0": 0.1}, {"gap0": "work_left"}, {"expected0": 0.9}, {"field0": "endsAt"}},
@@ -1093,7 +1093,7 @@ func SkillLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSessi
 				RouterRequiredEvidence: []string{"skill_add"},
 				ActionResponses: []string{
 					actionCallTool("skill_add", skillAddToolInput(skillName, skillContent)),
-					actionFinishMessage("memo-helper skill을 등록했습니다.", "obs-001"),
+					actionFinishMessage("memo-helper skill을 등록했습니다."),
 				},
 				ExpectedToolCalls: []string{"skill_add"},
 				ExpectedToolCallCounts: map[string]int{
@@ -1114,7 +1114,7 @@ func SkillLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSessi
 				RouterRequiredEvidence: []string{"skill_remove"},
 				ActionResponses: []string{
 					actionCallTool("skill_remove", `{"name":"memo-helper"}`),
-					actionFinishMessage("memo-helper skill을 삭제했습니다.", "obs-001"),
+					actionFinishMessage("memo-helper skill을 삭제했습니다."),
 				},
 				ExpectedToolCalls: []string{"skill_remove"},
 				ExpectedToolCallCounts: map[string]int{
@@ -1195,7 +1195,7 @@ func MemoryExplicitToolAcceptanceScenario(artifactDirectoryPath string) VirtualS
 				RouterRequiredEvidence: []string{"memory_remember"},
 				ActionResponses: []string{
 					actionCallTool("memory_remember", `{"content":"preferred language is Korean"}`),
-					actionFinishMessage("Remembered: your preferred language is Korean.", "obs-001"),
+					actionFinishMessage("Remembered: your preferred language is Korean."),
 				},
 				ExpectedToolCalls: []string{"memory_remember"},
 				ExpectedToolCallCounts: map[string]int{
@@ -1212,7 +1212,7 @@ func MemoryExplicitToolAcceptanceScenario(artifactDirectoryPath string) VirtualS
 				RouterRequiredEvidence: []string{"memory_search"},
 				ActionResponses: []string{
 					actionCallTool("memory_search", `{"query":"preferred language"}`),
-					actionFinishMessage("Your preferred language is Korean.", "obs-001"),
+					actionFinishMessage("Your preferred language is Korean."),
 				},
 				ExpectedToolCalls: []string{"memory_search"},
 				ExpectedToolCallCounts: map[string]int{
@@ -1238,7 +1238,7 @@ func PersonaProfileUpdateAcceptanceScenario(artifactDirectoryPath string) Virtua
 				RouterRequiredEvidence: []string{virtualPersonaProfileUpdateToolName},
 				ActionResponses: []string{
 					actionCallTool(virtualPersonaProfileUpdateToolName, `{"language":{"default":"ko"}}`),
-					actionFinishMessage("한국어 답변 설정을 저장했습니다.", "obs-001"),
+					actionFinishMessage("한국어 답변 설정을 저장했습니다."),
 				},
 				ExpectedToolCalls: []string{virtualPersonaProfileUpdateToolName},
 				ExpectedToolCallCounts: map[string]int{
@@ -1256,7 +1256,7 @@ func PersonaProfileUpdateAcceptanceScenario(artifactDirectoryPath string) Virtua
 				RouterRequiredEvidence: []string{virtualPersonaProfileGetToolName},
 				ActionResponses: []string{
 					actionCallTool(virtualPersonaProfileGetToolName, `{}`),
-					actionFinishMessage("저장된 언어 설정은 한국어입니다.", "obs-001"),
+					actionFinishMessage("저장된 언어 설정은 한국어입니다."),
 				},
 				ExpectedToolCalls: []string{virtualPersonaProfileGetToolName},
 				ExpectedEventCounts: []VirtualEventCount{{
@@ -1326,7 +1326,7 @@ func OneTimeScheduleAcceptanceScenario(artifactDirectoryPath string) VirtualSess
 			RouterRequiredEvidence: []string{"schedule_create"},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("schedule_create", `{"description":"계약서 확인 알림","taskInstruction":"현재 대화에 \"계약서를 확인하세요\"라고 보낸다.","kind":"once","runAt":"2027-01-15T00:00:00Z"}`),
-				actionFinishMessage("2027년 1월 15일 오전 9시에 한 번 알림을 보내도록 예약해둘게요.", "obs-001"),
+				actionFinishMessage("2027년 1월 15일 오전 9시에 한 번 알림을 보내도록 예약해둘게요."),
 			},
 			ExpectedSelectedSkills: []string{"scheduled-task"},
 			ExpectedToolCalls:      []string{"schedule_create"},
@@ -1485,7 +1485,7 @@ func DirectMessageSendConfirmAcceptanceScenario(artifactDirectoryPath string) Vi
 			IsThread:       threadReply(),
 			RouterApproval: "approve",
 			ActionResponses: []string{
-				actionFinishMessage("테스트이에게 DM을 보냈습니다.", "obs-002"),
+				actionFinishMessage("테스트이에게 DM을 보냈습니다."),
 			},
 			ExpectedToolCalls: []string{"message_send"},
 			ExpectedEventCounts: []VirtualEventCount{
@@ -1536,7 +1536,7 @@ func ChannelPostAcceptanceScenario(artifactDirectoryPath string) VirtualSessionS
 			IsThread:       threadReply(),
 			RouterApproval: "approve",
 			ActionResponses: []string{
-				actionFinishMessage("announcements 채널에 공지를 올렸습니다.", "obs-002"),
+				actionFinishMessage("announcements 채널에 공지를 올렸습니다."),
 			},
 			ExpectedToolCalls: []string{"message_send"},
 			ExpectedEventCounts: []VirtualEventCount{
@@ -1563,7 +1563,7 @@ func PlatformMessageEditAcceptanceScenario(artifactDirectoryPath string) Virtual
 			ActionResponses: []string{
 				actionCallTool("message_search", `{"scope":"currentChannel","messageIDs":["virtual-platform-message-001"]}`),
 				actionCallToolWithMessage("message_update", "공지 메시지 문구를 수정합니다.", `{"messageID":"virtual-platform-message-001","oldText":"오후 5시","newText":"오후 6시"}`),
-				actionFinishMessage("공지 메시지 문구를 수정했습니다.", "obs-002"),
+				actionFinishMessage("공지 메시지 문구를 수정했습니다."),
 			},
 			ExpectedToolCalls: []string{"message_search", "message_update"},
 			ExpectedToolCallCounts: map[string]int{

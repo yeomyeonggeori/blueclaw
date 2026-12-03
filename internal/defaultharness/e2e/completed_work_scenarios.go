@@ -96,7 +96,7 @@ func CompletedMeetingFromEarlierMessageScenario(artifactDirectoryPath string) Vi
 			actionInvokeCapabilityTool("task_add", `{"title":"`+virtualMeetingTitle+`","business":"`+virtualUnregisteredBusiness+`","status":"completed","participantPersonHints":["박예시","최견본"]}`),
 			actionInvokeCapabilityTool("task_add", `{"title":"`+virtualMeetingTitle+`","status":"completed","participantPersonHints":["박예시","최견본"]}`),
 			actionInvokeCapabilityTool("task_add", `{"title":"`+virtualMeetingTitle+`","status":"completed","participantPersonHints":["샘플","박예시","최견본"]}`),
-			actionFinishMessage(virtualMeetingTitle+"을 완료 업무로 추가했어요.", "obs-005"),
+			actionFinishMessage(virtualMeetingTitle + "을 완료 업무로 추가했어요."),
 		},
 		ExpectedEventCounts: []VirtualEventCount{
 			{Name: toolResultEventName("task_add"), BodyFragment: virtualUnregisteredBusiness + " is not one of", Count: 1},
@@ -131,7 +131,7 @@ func CompletedMeetingForAnUnregisteredBusinessScenario(artifactDirectoryPath str
 		ActionResponses: []string{
 			actionInvokeCapabilityTool("task_add", `{"title":"`+virtualMeetingTitle+`","business":"`+virtualUnregisteredBusiness+`","status":"completed"}`),
 			actionInvokeCapabilityTool("task_add", `{"title":"`+virtualMeetingTitle+`","status":"completed"}`),
-			actionFinishMessage(virtualMeetingTitle+"을 완료 업무로 추가했어요. "+virtualUnregisteredBusiness+" 사업은 관리자가 등록하면 붙일 수 있어요.", "obs-003"),
+			actionFinishMessage(virtualMeetingTitle + "을 완료 업무로 추가했어요. " + virtualUnregisteredBusiness + " 사업은 관리자가 등록하면 붙일 수 있어요."),
 		},
 		ExpectedEventCounts: []VirtualEventCount{
 			{Name: toolResultEventName("task_add"), BodyFragment: virtualUnregisteredBusiness + " is not one of", Count: 1},

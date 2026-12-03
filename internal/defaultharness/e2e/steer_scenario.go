@@ -21,7 +21,7 @@ func SteerWhileRunningAcceptanceScenario(artifactDirectoryPath string) VirtualSe
 			SteerAfterFirstAction:  steerInstruction,
 			ActionResponses: []string{
 				actionCallTool("write", `{"path":"work/customer-support/faq-memo.txt","content":"FAQ 개편\n"}`),
-				actionFinishMessage("제목에 긴급을 붙여 메모를 저장했습니다.", "obs-001"),
+				actionFinishMessage("제목에 긴급을 붙여 메모를 저장했습니다."),
 			},
 			ExpectedToolCalls: []string{"write"},
 			ExpectedEventCounts: []VirtualEventCount{

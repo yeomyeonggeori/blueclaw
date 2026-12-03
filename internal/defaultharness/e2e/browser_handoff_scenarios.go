@@ -39,7 +39,7 @@ func BrowserHandoffScenario(artifactDirectoryPath string) VirtualSessionScenario
 			RouterApproval: "approve",
 			ActionResponses: []string{
 				actionCallTool("browser_open", `{"url":"https://portal.example.com/invoices"}`),
-				actionFinishMessage("로그인된 상태로 청구서 목록을 열었습니다.", "obs-003"),
+				actionFinishMessage("로그인된 상태로 청구서 목록을 열었습니다."),
 			},
 			ExpectedEventCounts: []VirtualEventCount{
 				{Name: agentcontract.TaskEventApprovalHoldSpent, BodyFragment: `"handoff":"` + virtualHandoffID + `"`, Count: 1},

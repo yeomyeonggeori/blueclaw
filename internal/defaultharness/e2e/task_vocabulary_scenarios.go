@@ -164,7 +164,7 @@ func taskBusinessRegistrationScenario(name string, artifactDirectoryPath string,
 			RouterRequiredEvidence: []string{"task_add"},
 			ActionResponses: []string{
 				actionInvokeCapabilityTool("task_add", `{"title":"분기 보고서 정리"}`),
-				actionFinishMessage("분기 보고서 정리 업무를 추가했어요.", "obs-001"),
+				actionFinishMessage("분기 보고서 정리 업무를 추가했어요."),
 			},
 			ExpectedToolCallCounts: map[string]int{"task_add": 1, virtualTaskVocabularyToolName: 0},
 			ExpectedTaskStatus:     task.TaskStatusCompleted,
@@ -180,7 +180,7 @@ func TaskBusinessRegistrationAdminScenario(artifactDirectoryPath string) Virtual
 			actionInvokeCapabilityTool("task_list", `{}`),
 			actionInvokeCapabilityTool(virtualTaskVocabularyToolName, wholeList),
 			actionInvokeCapabilityTool("task_update", `{"taskHint":"task-1","business":"`+virtualUnregisteredBusiness+`"}`),
-			actionFinishMessage(virtualUnregisteredBusiness+" 사업을 등록하고 업무에 넣었어요.", "obs-002", "obs-003"),
+			actionFinishMessage(virtualUnregisteredBusiness + " 사업을 등록하고 업무에 넣었어요."),
 		},
 		ExpectedSequence: []string{toolResultEventName(virtualTaskVocabularyToolName), toolResultEventName("task_update")},
 		ExpectedEventCounts: []VirtualEventCount{

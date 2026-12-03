@@ -55,7 +55,7 @@ func HostUpdateNowAcceptanceScenario(artifactDirectoryPath string) VirtualSessio
 		AnswersApprovalHold: true,
 		RouterChoice:        virtualHostNowChoiceKey,
 		ActionResponses: []string{
-			actionFinishMessage("업데이트를 시작했어요.", "obs-002"),
+			actionFinishMessage("업데이트를 시작했어요."),
 		},
 		ExpectedToolCalls: []string{virtualHostUpdateToolName},
 		ExpectedEventCounts: []VirtualEventCount{
@@ -86,7 +86,7 @@ func HostUpdateOffHoursAcceptanceScenario(artifactDirectoryPath string) VirtualS
 		AnswersApprovalHold: true,
 		RouterChoice:        virtualHostOffHoursChoiceKey,
 		ActionResponses: []string{
-			actionFinishMessage("새벽 3시에 업데이트하도록 잡아 두었어요.", "obs-002"),
+			actionFinishMessage("새벽 3시에 업데이트하도록 잡아 두었어요."),
 		},
 		ExpectedEventCounts: []VirtualEventCount{
 			{Name: approvalgate.TaskEventApprovalDeferred, BodyFragment: `"startsAt":"` + virtualHostOffHoursStartsAt + `"`, Count: 1},
@@ -98,7 +98,7 @@ func HostUpdateOffHoursAcceptanceScenario(artifactDirectoryPath string) VirtualS
 	}, {
 		FiresDueApprovedSchedules: true,
 		ActionResponses: []string{
-			actionFinishMessage("예약한 업데이트를 시작했어요.", "obs-001"),
+			actionFinishMessage("예약한 업데이트를 시작했어요."),
 		},
 		ExpectedEventCounts: []VirtualEventCount{
 			{Name: agentruntime.TaskEventScheduledApprovedCallCarriedOut, BodyFragment: `"targetVersion":"` + virtualHostLatestVersion + `"`, Count: 1},
