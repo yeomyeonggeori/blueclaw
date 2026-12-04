@@ -38,6 +38,20 @@ func TestARawFailureNoticeSaysWhyTheModelFailed(t *testing.T) {
 	}
 }
 
+func TestAFailureNoticeSaysTheMemberReachedTheirCreditLimit(t *testing.T) {
+	completer := NewCompleter(task.NewTaskRunService(task.NewTaskEventService()), nil)
+	refusal := model.AnsweredEndpointError(http.StatusPaymentRequired, []byte(`{"error":"usage_limit"}`), errors.New(`decisions endpoint answered 402 Payment Required: {"error":"usage_limit"}`))
+
+	turnResult := completer.CompleteLaunchFailure(context.Background(), agentcontract.AgentTurnRequest{
+		RequesterIdentity: agentcontract.RequesterIdentity{RequesterPersonID: "person-1"},
+		Prompt:            "주간 보고 써줘",
+	}, "launch", "agent_turn", fmt.Errorf("turn router: %w", refusal))
+
+	if turnResult.FailureNotice.Cause != agentcontract.FailureCauseUsageLimit {
+		t.Fatalf("expected the notice to say the member's usage limit was reached, got %+v", turnResult.FailureNotice)
+	}
+}
+
 func TestAFailureNoticeWithNoLanguageOfItsOwnIsWrittenInTheCompanysLanguage(t *testing.T) {
 	if language := noticeLanguageFor(t, ""); language != "ko" {
 		t.Fatalf("expected the company's language, got %q", language)
