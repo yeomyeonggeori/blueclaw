@@ -56,27 +56,9 @@ func morningBriefingIsEmpty(ctx context.Context, toolSet *toolcontract.ToolSet, 
 	if strings.TrimSpace(requesterEmail) == "" {
 		return false, errors.New("briefing requester email is required")
 	}
-	input, errorValue := json.Marshal(struct {
-		PersonHints []string `json:"personHints"`
-		EveryWeek   bool     `json:"everyWeek"`
-		Limit       int      `json:"limit"`
-	}{[]string{requesterEmail}, true, 1})
-	if errorValue != nil {
+	unfinishedCount, errorValue := unfinishedTaskCount(ctx, toolSet, requesterEmail)
+	if errorValue != nil || unfinishedCount > 0 {
 		return false, errorValue
-	}
-	var tasks struct {
-		Tasks           []json.RawMessage `json:"tasks"`
-		Count           *int              `json:"count"`
-		UnfinishedCount *int              `json:"unfinishedCount"`
-	}
-	if errorValue := readBriefingRecords(ctx, toolSet, "task_list", input, &tasks); errorValue != nil {
-		return false, errorValue
-	}
-	if tasks.Tasks == nil || tasks.Count == nil || *tasks.Count != len(tasks.Tasks) || tasks.UnfinishedCount == nil || *tasks.UnfinishedCount < 0 {
-		return false, errors.New("task_list did not return a complete unfinished task count")
-	}
-	if *tasks.UnfinishedCount > 0 {
-		return false, nil
 	}
 	return morningBriefingCalendarIsEmpty(ctx, toolSet, requesterEmail, timeZone, referenceTime)
 }
@@ -85,24 +67,59 @@ func weeklyReportIsEmpty(ctx context.Context, toolSet *toolcontract.ToolSet, req
 	if strings.TrimSpace(requesterEmail) == "" {
 		return false, errors.New("briefing requester email is required")
 	}
+	thisWeekCount, errorValue := thisWeekTaskCount(ctx, toolSet, requesterEmail)
+	if errorValue != nil || thisWeekCount > 0 {
+		return false, errorValue
+	}
+	unfinishedCount, errorValue := unfinishedTaskCount(ctx, toolSet, requesterEmail)
+	if errorValue != nil {
+		return false, errorValue
+	}
+	return unfinishedCount == 0, nil
+}
+
+func thisWeekTaskCount(ctx context.Context, toolSet *toolcontract.ToolSet, requesterEmail string) (int, error) {
 	input, errorValue := json.Marshal(struct {
 		PersonHints []string `json:"personHints"`
 		Limit       int      `json:"limit"`
 	}{[]string{requesterEmail}, 1})
 	if errorValue != nil {
-		return false, errorValue
+		return 0, errorValue
 	}
 	var tasks struct {
 		Tasks []json.RawMessage `json:"tasks"`
 		Count *int              `json:"count"`
 	}
 	if errorValue := readBriefingRecords(ctx, toolSet, "task_list", input, &tasks); errorValue != nil {
-		return false, errorValue
+		return 0, errorValue
 	}
 	if tasks.Tasks == nil || tasks.Count == nil || *tasks.Count != len(tasks.Tasks) {
-		return false, errors.New("task_list did not return a complete count of this week's tasks")
+		return 0, errors.New("task_list did not return a complete count of this week's tasks")
 	}
-	return *tasks.Count == 0, nil
+	return *tasks.Count, nil
+}
+
+func unfinishedTaskCount(ctx context.Context, toolSet *toolcontract.ToolSet, requesterEmail string) (int, error) {
+	input, errorValue := json.Marshal(struct {
+		PersonHints []string `json:"personHints"`
+		EveryWeek   bool     `json:"everyWeek"`
+		Limit       int      `json:"limit"`
+	}{[]string{requesterEmail}, true, 1})
+	if errorValue != nil {
+		return 0, errorValue
+	}
+	var tasks struct {
+		Tasks           []json.RawMessage `json:"tasks"`
+		Count           *int              `json:"count"`
+		UnfinishedCount *int              `json:"unfinishedCount"`
+	}
+	if errorValue := readBriefingRecords(ctx, toolSet, "task_list", input, &tasks); errorValue != nil {
+		return 0, errorValue
+	}
+	if tasks.Tasks == nil || tasks.Count == nil || *tasks.Count != len(tasks.Tasks) || tasks.UnfinishedCount == nil || *tasks.UnfinishedCount < 0 {
+		return 0, errors.New("task_list did not return a complete unfinished task count")
+	}
+	return *tasks.UnfinishedCount, nil
 }
 
 func morningBriefingCalendarIsEmpty(ctx context.Context, toolSet *toolcontract.ToolSet, requesterEmail string, timeZone string, referenceTime time.Time) (bool, error) {
