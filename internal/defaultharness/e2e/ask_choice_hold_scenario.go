@@ -41,7 +41,7 @@ func AskChoiceHoldAcceptanceScenario(artifactDirectoryPath string) VirtualSessio
 			AnswersApprovalHold: true,
 			RouterChoice:        "2",
 			ActionResponses: []string{
-				actionFinishMessage("회의실 B로 잡았습니다.", "obs-002"),
+				actionFinishMessage("회의실 B로 잡았습니다."),
 			},
 			ExpectedEvents:         []string{agentcontract.TaskEventConfirmationReplyClassified, approvalgate.TaskEventChoiceAnswered},
 			ExpectedModelContexts:  []string{"The requester chose: 회의실 B"},
@@ -61,7 +61,7 @@ func AskChoiceOwnWordsAcceptanceScenario(artifactDirectoryPath string) VirtualSe
 		AnswersApprovalHold: true,
 		RouterChoice:        approvalreply.OwnWordsOptionID,
 		ActionResponses: []string{
-			actionFinishMessage("회의실 C로 잡았습니다.", "obs-002"),
+			actionFinishMessage("회의실 C로 잡았습니다."),
 		},
 		ExpectedEvents:         []string{approvalgate.TaskEventChoiceAnswered},
 		ForbiddenEvents:        []string{agentcontract.TaskEventTaskFailed},

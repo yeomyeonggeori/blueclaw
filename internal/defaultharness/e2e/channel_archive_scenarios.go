@@ -26,7 +26,7 @@ func ChannelArchiveAcceptanceScenario(artifactDirectoryPath string) VirtualSessi
 		RouterRequiredEvidence: []string{virtualChannelArchiveToolName},
 		ActionResponses: []string{
 			actionCallTool(virtualChannelArchiveToolName, `{"channelHint":"announcements"}`),
-			actionFinishMessage("announcements 채널을 보관했습니다.", "obs-001"),
+			actionFinishMessage("announcements 채널을 보관했습니다."),
 		},
 		ExpectedToolCallCounts: map[string]int{virtualChannelArchiveToolName: 1},
 		ExpectedEventCounts: []VirtualEventCount{
@@ -58,7 +58,7 @@ func ChannelRestoreAcceptanceScenario(artifactDirectoryPath string) VirtualSessi
 		RouterRequiredEvidence: []string{virtualChannelRestoreToolName},
 		ActionResponses: []string{
 			actionCallTool(virtualChannelRestoreToolName, `{"channelHint":"last-event"}`),
-			actionFinishMessage("last-event 채널을 복원했습니다.", "obs-001"),
+			actionFinishMessage("last-event 채널을 복원했습니다."),
 		},
 		ExpectedToolCallCounts: map[string]int{virtualChannelRestoreToolName: 1},
 		ExpectedEventCounts: []VirtualEventCount{

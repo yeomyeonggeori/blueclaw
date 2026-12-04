@@ -27,7 +27,7 @@ func ScheduledRunAsksInDirectMessageScenario(artifactDirectoryPath string) Virtu
 		AnswersApprovalHold:    true,
 		RouterChoice:           virtualHostNowChoiceKey,
 		ActionResponses: []string{
-			actionFinishMessage("업데이트를 시작했어요.", "obs-002"),
+			actionFinishMessage("업데이트를 시작했어요."),
 		},
 		ExpectedEventCounts: []VirtualEventCount{
 			{Name: toolRequestedEventName(virtualHostUpdateToolName), Count: 2},

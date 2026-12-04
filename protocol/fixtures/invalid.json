@@ -1,44 +1,4 @@
 {
-  "agent-action": [
-    {
-      "action": "continue",
-      "toolInput": {
-        "path": "home/project/README.md"
-      },
-      "executionStateUpdate": {}
-    },
-    {
-      "action": "continue",
-      "toolName": "file_read",
-      "toolInput": {
-        "path": "home/project/README.md"
-      },
-      "requestTools": [
-        "file_read"
-      ],
-      "executionStateUpdate": {}
-    },
-    {
-      "action": "reply",
-      "message": "I could not finish.",
-      "final": true,
-      "goalSatisfied": false,
-      "hasRemainingWork": true,
-      "goalStatus": "blocked",
-      "completionEvidenceIDs": [],
-      "qualityReview": [],
-      "executionStateUpdate": {}
-    },
-    {
-      "action": "finish",
-      "message": "Done.",
-      "goalSatisfied": true,
-      "goalStatus": "satisfied",
-      "completionEvidenceIDs": [],
-      "qualityReview": [],
-      "executionStateUpdate": {}
-    }
-  ],
   "agent-message": [
     {
       "role": "user",

@@ -2289,7 +2289,7 @@ func TestConnectorRuntimeContinuesWaitingUserInputGoal(t *testing.T) {
 		},
 		ActionResponses: []string{
 			`{"action":"continue","toolName":"message_send","toolInput":{"targetType":"directMessage","personHint":"샘플","message":"우선 진행합니다."}}`,
-			connectorFinishMessageCiting("샘플에게 DM을 보냈습니다.", "obs-001"),
+			connectorFinishMessage("샘플에게 DM을 보냈습니다."),
 		},
 	})
 	connectorRuntime, adapter := newTestConnectorRuntime(t, languageModel)
@@ -2401,7 +2401,7 @@ func TestConnectorRuntimeAddsCalendarEventWithoutApproval(t *testing.T) {
 		}},
 		ActionResponses: []string{
 			`{"action":"continue","toolName":"event_add","toolInput":{"title":"휴가","startISO":"2026-05-09","endISO":"2026-05-10","isAllDay":true}}`,
-			connectorFinishMessageCiting("내일 휴가 일정을 캘린더에 추가했습니다.", "obs-001"),
+			connectorFinishMessage("내일 휴가 일정을 캘린더에 추가했습니다."),
 		},
 	})
 	connectorRuntime, adapter := newTestConnectorRuntime(t, languageModel)
@@ -2445,7 +2445,7 @@ func TestConnectorRuntimeReadsTypedCapabilityToolResponse(t *testing.T) {
 	languageModel := agenttest.NewScriptedLanguageModel(agenttest.ScriptedLanguageModelOptions{
 		ActionResponses: []string{
 			`{"action":"continue","toolName":"browser_snapshot","toolInput":{},"nextStepPlan":{"objective":"observe the current browser","expectedTools":[],"expectedNextResults":["browser snapshot is available"],"doneCriteria":["snapshot result is available"],"risk":"browser may be unavailable","workingSetReason":"browser_snapshot was explicitly required"}}`,
-			connectorFinishMessageCiting("브라우저를 확인했습니다", "obs-001"),
+			connectorFinishMessage("브라우저를 확인했습니다"),
 		},
 		DefaultResponsesBySchema: map[string]string{
 			"bluecollar_turn_router": `{"route":"start_task","classification":"bounded_task","taskShape":"research_task","level":"low","requestedOutputFormats":null,"responseLanguage":"ko","reason":"scripted test default","userFacingReply":""}`,
@@ -3261,19 +3261,15 @@ func findAgentToolDefinition(toolDefinitions []toolcontract.ToolDefinition, tool
 }
 
 func connectorFinishMessage(reply string) string {
-	return `{"action":"reply","final":true,"message":` + strconv.Quote(reply) + `,"goalStatus":"satisfied","goalSatisfied":true,"completionEvidenceIDs":[]}`
+	return `{"action":"reply","final":true,"message":` + strconv.Quote(reply) + `,"goalStatus":"satisfied","goalSatisfied":true}`
 }
 
 func connectorNoToolFallbackFinishMessage(reply string) string {
-	return `{"action":"reply","final":true,"message":` + strconv.Quote(reply) + `,"goalStatus":"satisfied","goalSatisfied":true,"completionEvidenceIDs":[],"failureResolution":"no_tool_fallback"}`
+	return `{"action":"reply","final":true,"message":` + strconv.Quote(reply) + `,"goalStatus":"satisfied","goalSatisfied":true,"failureResolution":"no_tool_fallback"}`
 }
 
 func connectorDefaultTurnRouterResponse() string {
 	return `{"route":"answer_question","classification":"quick_reply","taskShape":"immediate_reply","level":"xlow","requestedOutputFormats":null,"responseLanguage":"ko","reason":"connector test default","userFacingReply":""}`
-}
-
-func connectorFinishMessageCiting(reply string, observationID string) string {
-	return `{"action":"reply","final":true,"message":` + strconv.Quote(reply) + `,"goalStatus":"satisfied","goalSatisfied":true,"completionEvidenceIDs":[` + strconv.Quote(observationID) + `]}`
 }
 
 func appendConnectorActiveGoal(t *testing.T, taskRunService *task.TaskRunService, taskRun task.TaskRun, activeGoal agentcontract.ActiveGoal) {

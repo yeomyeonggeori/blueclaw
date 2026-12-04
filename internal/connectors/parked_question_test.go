@@ -163,7 +163,7 @@ func deleteApprovalScript(approvalReplies ...string) threadAskScript {
 		turnRouters:     []string{startTaskRoute("calendar delete needs approval first"), startTaskRoute("calendar delete needs approval first")},
 		actions: []string{
 			`{"action":"continue","toolName":"event_delete","toolInput":{"eventHint":"event-1"}}`,
-			connectorFinishMessageCiting("내일 휴가 일정을 캘린더에서 삭제했습니다.", "obs-002"),
+			connectorFinishMessage("내일 휴가 일정을 캘린더에서 삭제했습니다."),
 		},
 	}
 }
@@ -434,7 +434,7 @@ func TestAQuestionAlreadyPostedBeforeARestartIsNotPostedAgain(t *testing.T) {
 
 func TestAnAnswerAfterARestartResumesTheRunFromTheLedgerAlone(t *testing.T) {
 	script := deleteApprovalScript(`{"answer":"approve"}`)
-	script.actions = []string{connectorFinishMessageCiting("내일 휴가 일정을 캘린더에서 삭제했습니다.", "obs-001")}
+	script.actions = []string{connectorFinishMessage("내일 휴가 일정을 캘린더에서 삭제했습니다.")}
 	fixture := newThreadAskFixture(t, script)
 	taskRun := parkedRunWithItsQuestionPosted(t, fixture)
 

@@ -1,12 +1,7 @@
 {
-  "aggregateHash": "1fb51f8d90e90d334913089ef5497a1bff1c4a707602fba89527cde8b6d6b218",
+  "aggregateHash": "55b0f17ba57eaca788d92baf6c1298da1592c15b85c5c239d6bbd647af6dfad0",
   "protocolVersion": "0.4.0",
   "schemas": [
-    {
-      "fileName": "agent-action.schema.json",
-      "hash": "85dfde311aaf2f5c1b0c7b00d37886b15f65970f54dae256c20efbbcb88e290c",
-      "name": "agent-action"
-    },
     {
       "fileName": "agent-message.schema.json",
       "hash": "065c09b484cf9c9ce4290f597217047e53a2bd6ff5db911e49fd8768566b0cbe",
