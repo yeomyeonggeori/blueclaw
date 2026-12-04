@@ -352,12 +352,13 @@ func (briefingRequesterEmailResolver) ResolvePersonPrimaryEmail(string) string {
 	return "sample@example.test"
 }
 
-func TestWeeklyReportIsEmptyOnlyWithoutThisWeeksWork(t *testing.T) {
+func TestWeeklyReportIsEmptyOnlyWithoutThisWeeksOrUnfinishedWork(t *testing.T) {
 	for _, testCase := range []struct {
 		tasks   string
 		isEmpty bool
 	}{
-		{tasks: `{"tasks":[],"count":0}`, isEmpty: true},
+		{tasks: `{"tasks":[],"count":0,"unfinishedCount":0}`, isEmpty: true},
+		{tasks: `{"tasks":[],"count":0,"unfinishedCount":2}`, isEmpty: false},
 		{tasks: `{"tasks":[{"title":"출시 준비"}],"count":1}`, isEmpty: false},
 	} {
 		toolSet := morningBriefingTestToolSet(testCase.tasks, `{"events":[]}`, nil)
