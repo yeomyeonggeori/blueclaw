@@ -492,22 +492,7 @@ export async function channelMessagePageOf(
 	const events = page.filter((event) => event.id !== before);
 	const read = events
 		.sort((first, second) => first.created_at - second.created_at)
-		.map((event) => {
-			const thread = threadTagsOf(event);
-			return {
-				id: event.id,
-				conversationID: channelID,
-				parentID: thread.rootEventId,
-				authorPubkeyHex: event.pubkey,
-				body: event.content,
-				postedAt: new Date(event.created_at * 1000).toISOString(),
-				mentions: mentionsOf(event),
-				attachments: attachmentsOf(event),
-				...(carriesReplyKind(event.tags, "error") && { isFailure: true }),
-				...rawFailureOf(event.tags),
-				...askOfEvent(event),
-			};
-		});
+		.map((event) => unreactedMessageOf(event, channelID));
 	const messageIDs = read.map((message) => message.id);
 	const [reacted, editEvents, deleted] = await Promise.all([
 		reactionsTo(relay, messageIDs),
@@ -528,6 +513,22 @@ export async function channelMessagePageOf(
 			};
 		});
 	return { messages, hasMoreBefore: page.length >= limit };
+}
+
+export function unreactedMessageOf(event: BuzzEvent, channelID: string): Omit<UserMessage, "reactions"> {
+	return {
+		id: event.id,
+		conversationID: channelID,
+		parentID: threadTagsOf(event).rootEventId,
+		authorPubkeyHex: event.pubkey,
+		body: event.content,
+		postedAt: new Date(event.created_at * 1000).toISOString(),
+		mentions: mentionsOf(event),
+		attachments: attachmentsOf(event),
+		...(carriesReplyKind(event.tags, "error") && { isFailure: true }),
+		...rawFailureOf(event.tags),
+		...askOfEvent(event),
+	};
 }
 
 function askOfEvent(event: BuzzEvent): { ask?: PersonalAsk } {

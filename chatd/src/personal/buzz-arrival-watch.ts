@@ -1,14 +1,23 @@
 import { asAHostService } from "../service-credential.ts";
 import { createBuzzRelayClient, type BuzzRelayClient } from "../adapters/buzz/relay-client.ts";
-import { listUserConversations, pubkeyFromSecret, type UserConversation } from "../adapters/buzz/user-session.ts";
+import {
+	listUserConversations,
+	pubkeyFromSecret,
+	unreactedMessageOf,
+	type UserConversation,
+} from "../adapters/buzz/user-session.ts";
 import { EDIT_MESSAGE_KIND, firstTagValue, threadTagsOf, type BuzzEvent } from "../adapters/buzz/types.ts";
 import { mentionsOf } from "../adapters/buzz/user-mentions.ts";
 import { TYPING_INDICATOR_KIND } from "../adapters/buzz/user-typing.ts";
 import { DELETE_MESSAGE_KIND, REACTION_KIND, isAbout } from "../adapters/buzz/deletions.ts";
 import { arrivalPreviewOf, type AttachmentKind } from "./arrival-preview.ts";
+import type { PersonalMessage } from "./gateway.ts";
+import { personalMessageOf } from "./personal-message.ts";
 
 const STREAM_MESSAGE_KIND = 9;
 const MEMBER_ADDED_NOTIFICATION_KIND = 44100;
+const MEMBER_REMOVED_NOTIFICATION_KIND = 44101;
+const SYSTEM_MESSAGE_KIND = 40099;
 const renewalWindowMilliseconds = 10 * 60_000;
 const freshnessSeconds = 10 * 60;
 const typingFreshnessSeconds = 8;
@@ -23,6 +32,7 @@ export type Arrival = {
 	attachmentKinds: AttachmentKind[];
 	pictureDigest: string;
 	pictureContentType: string;
+	message?: PersonalMessage;
 };
 
 export type Typing = {
@@ -55,6 +65,8 @@ type Watcher = {
 	participantsByChannel: Map<string, string[]>;
 	subscribedChannelIDs: Set<string>;
 	listedAtSeconds: number;
+	listingsStarted: number;
+	listingsApplied: number;
 	renewedAt: number;
 };
 
@@ -117,7 +129,13 @@ export class BuzzArrivalWatch {
 			relay,
 			connecting: relay.connectUnlessRestricted().then(() =>
 				relay.subscribe(
-					[{ kinds: [MEMBER_ADDED_NOTIFICATION_KIND], "#p": [pubkey], since: openedAtSeconds }],
+					[
+						{
+							kinds: [MEMBER_ADDED_NOTIFICATION_KIND, MEMBER_REMOVED_NOTIFICATION_KIND],
+							"#p": [pubkey],
+							since: openedAtSeconds,
+						},
+					],
 					() => {
 						void this.followConversations(watcher).catch((reason) => reportWatchFailure(pubkey, reason));
 					},
@@ -126,6 +144,8 @@ export class BuzzArrivalWatch {
 			participantsByChannel: new Map(),
 			subscribedChannelIDs: new Set(),
 			listedAtSeconds: openedAtSeconds,
+			listingsStarted: 0,
+			listingsApplied: 0,
 			renewedAt: this.dependencies.now(),
 		};
 		this.watchers.set(pubkey, watcher);
@@ -134,7 +154,11 @@ export class BuzzArrivalWatch {
 
 	private async followConversations(watcher: Watcher): Promise<void> {
 		const listingStartedAt = this.nowSeconds();
+		watcher.listingsStarted += 1;
+		const listing = watcher.listingsStarted;
 		const conversations = await this.dependencies.listConversations(watcher.userSecretHex);
+		if (listing !== watcher.listingsStarted) return;
+		watcher.listingsApplied = listing;
 		watcher.participantsByChannel = new Map(
 			conversations.map((conversation) => [conversation.channelID, conversation.participantPubkeyHexes]),
 		);
@@ -155,6 +179,7 @@ export class BuzzArrivalWatch {
 		return [
 			STREAM_MESSAGE_KIND,
 			EDIT_MESSAGE_KIND,
+			SYSTEM_MESSAGE_KIND,
 			...(this.typingURL ? [TYPING_INDICATOR_KIND] : []),
 			...(this.withdrawalsURL ? [DELETE_MESSAGE_KIND] : []),
 		];
@@ -164,10 +189,16 @@ export class BuzzArrivalWatch {
 		const channelID = firstTagValue(event, "h");
 		if (!channelID || !watcher.participantsByChannel.has(channelID)) return;
 		if (this.toldEventIDs.has(event.id)) return;
+		if (event.kind === SYSTEM_MESSAGE_KIND) this.membershipMayHaveChanged(watcher, event);
 		if (event.kind === STREAM_MESSAGE_KIND) this.arrived(watcher, channelID, event);
 		if (event.kind === EDIT_MESSAGE_KIND) this.edited(watcher, channelID, event);
 		if (event.kind === TYPING_INDICATOR_KIND) this.typed(watcher, channelID, event);
 		if (event.kind === DELETE_MESSAGE_KIND) this.withdrawn(watcher, channelID, event);
+	}
+
+	private membershipMayHaveChanged(watcher: Watcher, event: BuzzEvent): void {
+		if (this.nowSeconds() - event.created_at > freshnessSeconds) return;
+		void this.followConversations(watcher).catch((reason) => reportWatchFailure(`conversations after ${event.id}`, reason));
 	}
 
 	private withdrawn(watcher: Watcher, channelID: string, event: BuzzEvent): void {
@@ -212,6 +243,9 @@ export class BuzzArrivalWatch {
 			authorExternalID: event.pubkey,
 			recipientExternalIDs: watcher.participantsByChannel.get(channelID) ?? [],
 			...arrivalPreviewOf(event),
+			...(watcher.listingsApplied === watcher.listingsStarted
+				? { message: personalMessageOf({ ...unreactedMessageOf(event, channelID), reactions: [] }) }
+				: {}),
 		};
 		void this.dependencies
 			.tell(this.arrivalsURL, arrival)
