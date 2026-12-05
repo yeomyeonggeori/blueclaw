@@ -1,0 +1,19 @@
+{
+	"id": "m-carried",
+	"conversationID": "channel-1",
+	"parentID": "root-1",
+	"authorExternalID": "author-sample",
+	"body": "@박예시 회의록 확인 부탁드립니다\n[minutes.pdf](https://relay.example.com/media/cccc.pdf)",
+	"postedAt": "2027-01-15T08:00:00.000Z",
+	"mentions": { "externalIDs": ["mentioned-sample"], "isEveryone": false },
+	"reactions": [],
+	"attachments": [
+		{
+			"id": "https://relay.example.com/media/cccc.pdf",
+			"filename": "minutes.pdf",
+			"contentType": "application/pdf",
+			"sizeBytes": 4096,
+			"digest": "digest-minutes"
+		}
+	]
+}

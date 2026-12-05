@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { BuzzArrivalWatch, type Arrival, type Typing, type Withdrawal } from "../src/personal/buzz-arrival-watch.ts";
 import {
 	MalformedRequest,
@@ -10,7 +11,8 @@ import {
 import type { BuzzRelayClient } from "../src/adapters/buzz/relay-client.ts";
 import { RelayLoginRefused } from "../src/adapters/buzz/relay-connection.ts";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
-import type { UserConversation } from "../src/adapters/buzz/user-session.ts";
+import { channelMessagePageOf, type UserConversation } from "../src/adapters/buzz/user-session.ts";
+import { personalMessageOf } from "../src/personal/personal-message.ts";
 
 const aliceSecret = "1".repeat(64);
 const bobSecret = "2".repeat(64);
@@ -79,6 +81,12 @@ function deletion(id: string, channelID: string, author: string, messageID: stri
 	return { ...message(id, channelID, author, createdAtMilliseconds), kind: 9005, content: "", tags: [["h", channelID], ["e", messageID]] };
 }
 
+function openedRelay(relays: Map<string, FakeRelay>, secret: string): FakeRelay {
+	const relay = relays.get(secret);
+	if (!relay) throw new Error("the watch opens a relay for the person it watches");
+	return relay;
+}
+
 function deliverTo(relay: FakeRelay, channelID: string, event: BuzzEvent): void {
 	for (const subscription of relay.subscriptions) {
 		const [filter] = subscription.filters as { "#h"?: string[] }[];
@@ -86,7 +94,7 @@ function deliverTo(relay: FakeRelay, channelID: string, event: BuzzEvent): void 
 	}
 }
 
-function harness(conversationsBySecret: Map<string, UserConversation[]>) {
+function harness(conversationsBySecret: Map<string, UserConversation[]>, listing: () => Promise<void> = async () => {}) {
 	const relays = new Map<string, FakeRelay>();
 	const told: Arrival[] = [];
 	const typed: Typing[] = [];
@@ -98,7 +106,10 @@ function harness(conversationsBySecret: Map<string, UserConversation[]>) {
 			relays.set(secret, relay);
 			return relay;
 		},
-		listConversations: async (secret) => conversationsBySecret.get(secret) ?? [],
+		listConversations: async (secret) => {
+			await listing();
+			return conversationsBySecret.get(secret) ?? [];
+		},
 		tell: async (_url, arrival) => {
 			told.push(arrival);
 		},
@@ -150,11 +161,65 @@ describe("watching a person's conversations for arriving messages", () => {
 				attachmentKinds: [],
 				pictureDigest: "",
 				pictureContentType: "",
+				message: {
+					id: "m-1",
+					conversationID: "dm-1",
+					authorExternalID: "alice",
+					body: "hello from alice",
+					postedAt: new Date(sent.created_at * 1000).toISOString(),
+					mentions: { externalIDs: [], isEveryone: false },
+					reactions: [],
+					attachments: [],
+				},
 			},
 		]);
 	});
 
-	test("a message carrying files is told by its words and the kinds of file, never their addresses", async () => {
+	test("an arriving message carries itself as the conversation's list reads it", async () => {
+		const { watch, relays, told, now } = harness(new Map([[aliceSecret, [conversation("channel-1", ["alice", "bob"])]]]));
+		await watch.watch(aliceSecret, arrivalsURL);
+		const photoURL = "https://relay.example.com/media/aaaa.jpg";
+		const sent: BuzzEvent = {
+			...message("m-2", "channel-1", "alice", now()),
+			content: `@bob see this\n![IMG_0001.jpg](${photoURL})`,
+			tags: [
+				["h", "channel-1"],
+				["p", "bob"],
+				["e", "root-1", "", "root"],
+				["imeta", `url ${photoURL}`, "m image/jpeg", "size 2048", "x digest-1"],
+			],
+		};
+		deliverTo(openedRelay(relays, aliceSecret), "channel-1", sent);
+
+		const listed = await channelMessagePageOf({ query: async (filter: { kinds?: number[] }) => (filter.kinds?.includes(9) ? [sent] : []) }, "channel-1", 50);
+		expect(told.map((arrival) => arrival.message)).toEqual(listed.messages.map((one) => personalMessageOf(one)));
+		expect(told[0]?.message?.attachments).toHaveLength(1);
+		expect(told[0]?.message?.parentID).toBe("root-1");
+	});
+
+	test("an arriving message carries itself as the browser's copy in fixtures/carried-arrival-message.json reads it", async () => {
+		const { watch, relays, told, now } = harness(
+			new Map([[aliceSecret, [conversation("channel-1", ["author-sample", "mentioned-sample"])]]]),
+		);
+		await watch.watch(aliceSecret, arrivalsURL);
+		const minutesURL = "https://relay.example.com/media/cccc.pdf";
+		const sent: BuzzEvent = {
+			...message("m-carried", "channel-1", "author-sample", now()),
+			content: `@박예시 회의록 확인 부탁드립니다\n[minutes.pdf](${minutesURL})`,
+			tags: [
+				["h", "channel-1"],
+				["p", "mentioned-sample"],
+				["e", "root-1", "", "root"],
+				["imeta", `url ${minutesURL}`, "m application/pdf", "size 4096", "x digest-minutes", "filename minutes.pdf"],
+			],
+		};
+		deliverTo(openedRelay(relays, aliceSecret), "channel-1", sent);
+
+		const carried: unknown = JSON.parse(readFileSync(`${import.meta.dir}/fixtures/carried-arrival-message.json`, "utf8"));
+		expect(told.map((arrival): unknown => arrival.message)).toEqual([carried]);
+	});
+
+	test("a message carrying files is previewed by its words and the kinds of file, never their addresses", async () => {
 		const { watch, relays, told, now } = harness(new Map([[aliceSecret, [conversation("dm-1", ["alice", "bob"])]]]));
 		await watch.watch(aliceSecret, arrivalsURL);
 		const photoURL = "https://relay.example.com/media/aaaa.jpg";
@@ -389,6 +454,120 @@ describe("watching a person's conversations for someone typing", () => {
 		expect(typed).toEqual([{ conversationID: "dm-2", authorExternalID: "agent", recipientExternalIDs: ["alice", "agent"] }]);
 	});
 
+	test("a person removed from a conversation is not told of the message sent after the relay says so", async () => {
+		const conversations = new Map([[aliceSecret, [conversation("ch-1", ["alice", "bob", "carol"])]]]);
+		const { watch, relays, told, now } = harness(conversations);
+		await watch.watch(aliceSecret, arrivalsURL, typingURL);
+		const relay = relays.get(aliceSecret);
+		if (!relay) throw new Error("the watch opens a relay");
+
+		conversations.set(aliceSecret, [conversation("ch-1", ["alice", "bob"])]);
+		deliverTo(relay, "ch-1", { ...message("removed-1", "ch-1", "relay", now()), kind: 40099, content: "" });
+		await Bun.sleep(0);
+		deliverTo(relay, "ch-1", message("m-1", "ch-1", "bob", now()));
+
+		expect(told.map((arrival) => arrival.recipientExternalIDs)).toEqual([["alice", "bob"]]);
+	});
+
+	test("every watch that follows a conversation forgets a removed person, whichever of them hears the message after", async () => {
+		const conversations = new Map([
+			[aliceSecret, [conversation("ch-1", ["alice", "bob", "carol"])]],
+			[bobSecret, [conversation("ch-1", ["alice", "bob", "carol"])]],
+		]);
+		const { watch, relays, told, now } = harness(conversations);
+		await watch.watch(aliceSecret, arrivalsURL, typingURL);
+		await watch.watch(bobSecret, arrivalsURL, typingURL);
+		const aliceRelay = relays.get(aliceSecret);
+		const bobRelay = relays.get(bobSecret);
+		if (!aliceRelay || !bobRelay) throw new Error("both watches open a relay");
+
+		conversations.set(aliceSecret, [conversation("ch-1", ["alice", "bob"])]);
+		conversations.set(bobSecret, [conversation("ch-1", ["alice", "bob"])]);
+		const removal = { ...message("removed-1", "ch-1", "relay", now()), kind: 40099, content: "" };
+		deliverTo(aliceRelay, "ch-1", removal);
+		deliverTo(bobRelay, "ch-1", removal);
+		await Bun.sleep(0);
+		deliverTo(bobRelay, "ch-1", message("m-1", "ch-1", "alice", now()));
+
+		expect(told.map((arrival) => arrival.recipientExternalIDs)).toEqual([["alice", "bob"]]);
+	});
+
+	test("a message sent while the conversations are read again is told without its body, so no removed person sees it", async () => {
+		const conversations = new Map([[aliceSecret, [conversation("ch-1", ["alice", "bob", "carol"])]]]);
+		let finishListing = () => {};
+		let isListingHeld = false;
+		const { watch, relays, told, now } = harness(conversations, () =>
+			isListingHeld
+				? new Promise<void>((resolve) => {
+						finishListing = resolve;
+					})
+				: Promise.resolve(),
+		);
+		await watch.watch(aliceSecret, arrivalsURL, typingURL);
+		const relay = openedRelay(relays, aliceSecret);
+
+		isListingHeld = true;
+		conversations.set(aliceSecret, [conversation("ch-1", ["alice", "bob"])]);
+		deliverTo(relay, "ch-1", { ...message("removed-1", "ch-1", "relay", now()), kind: 40099, content: "" });
+		deliverTo(relay, "ch-1", message("m-during", "ch-1", "bob", now()));
+		finishListing();
+		await Bun.sleep(0);
+		deliverTo(relay, "ch-1", message("m-after", "ch-1", "bob", now()));
+
+		expect(told.map((arrival) => [arrival.messageID, arrival.message === undefined])).toEqual([
+			["m-during", true],
+			["m-after", false],
+		]);
+	});
+
+	test("a reading of the conversations that started before a removal and finishes last does not bring the removed person back", async () => {
+		const conversations = new Map([[aliceSecret, [conversation("ch-1", ["alice", "bob", "carol"])]]]);
+		const heldListings: { finish: () => void; conversations: UserConversation[] }[] = [];
+		let isListingHeld = false;
+		const { watch, relays, told, now } = harness(
+			conversations,
+			() =>
+				isListingHeld
+					? new Promise<void>((resolve) => {
+							heldListings.push({ finish: resolve, conversations: conversations.get(aliceSecret) ?? [] });
+						})
+					: Promise.resolve(),
+		);
+		await watch.watch(aliceSecret, arrivalsURL, typingURL);
+		const relay = openedRelay(relays, aliceSecret);
+
+		isListingHeld = true;
+		const renewal = watch.watch(aliceSecret, arrivalsURL, typingURL);
+		await Bun.sleep(0);
+		conversations.set(aliceSecret, [conversation("ch-1", ["alice", "bob"])]);
+		deliverTo(relay, "ch-1", { ...message("removed-1", "ch-1", "relay", now()), kind: 40099, content: "" });
+		const [before, after] = heldListings;
+		if (!before || !after) throw new Error("the renewal and the removal each read the conversations");
+		conversations.set(aliceSecret, after.conversations);
+		after.finish();
+		await Bun.sleep(0);
+		conversations.set(aliceSecret, before.conversations);
+		before.finish();
+		await renewal;
+		deliverTo(relay, "ch-1", message("m-after", "ch-1", "bob", now()));
+
+		expect(told.map((arrival) => arrival.recipientExternalIDs)).toEqual([["alice", "bob"]]);
+	});
+
+	test("a system message older than an arrival is told does not read the conversations again", async () => {
+		const conversations = new Map([[aliceSecret, [conversation("ch-1", ["alice", "bob", "carol"])]]]);
+		const { watch, relays, told, now } = harness(conversations);
+		await watch.watch(aliceSecret, arrivalsURL, typingURL);
+		const relay = openedRelay(relays, aliceSecret);
+
+		conversations.set(aliceSecret, [conversation("ch-1", ["alice", "bob"])]);
+		deliverTo(relay, "ch-1", { ...message("old-1", "ch-1", "relay", now() - 11 * 60_000), kind: 40099, content: "" });
+		await Bun.sleep(0);
+		deliverTo(relay, "ch-1", message("m-1", "ch-1", "bob", now()));
+
+		expect(told.map((arrival) => arrival.recipientExternalIDs)).toEqual([["alice", "bob", "carol"]]);
+	});
+
 	test("typing older than the indicator lasts is not told", async () => {
 		const { watch, relays, typed, now } = harness(new Map([[aliceSecret, [conversation("dm-1", ["alice", "bob"])]]]));
 		await watch.watch(aliceSecret, arrivalsURL, typingURL);
@@ -420,7 +599,7 @@ describe("watching a person's conversations for someone typing", () => {
 		const [subscription] = relays.get(aliceSecret)!.subscriptions.filter(({ filters }) =>
 			(filters as { "#h"?: string[] }[])[0]?.["#h"]?.includes("dm-1"),
 		);
-		expect((subscription!.filters as { kinds: number[] }[])[0]!.kinds).toEqual([9, 40003]);
+		expect((subscription!.filters as { kinds: number[] }[])[0]!.kinds).toEqual([9, 40003, 40099]);
 		deliverTo(relays.get(aliceSecret)!, "dm-1", typing("t-1", "dm-1", "bob", now()));
 		expect(typed).toEqual([]);
 	});
@@ -489,7 +668,7 @@ describe("watching a person's conversations for a message taken back", () => {
 		const [subscription] = relays.get(aliceSecret)!.subscriptions.filter(({ filters }) =>
 			(filters as { "#h"?: string[] }[])[0]?.["#h"]?.includes("dm-1"),
 		);
-		expect((subscription!.filters as { kinds: number[] }[])[0]!.kinds).toEqual([9, 40003, 20002]);
+		expect((subscription!.filters as { kinds: number[] }[])[0]!.kinds).toEqual([9, 40003, 40099, 20002]);
 		deliverTo(relays.get(aliceSecret)!, "dm-1", deletion("d-1", "dm-1", "bob", "m-1", now()));
 		expect(withdrawn).toEqual([]);
 	});
