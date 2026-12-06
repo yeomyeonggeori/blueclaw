@@ -111,12 +111,26 @@ func (stores *Stores) Store(ctx context.Context, scope Scope) (*bluememo.Store, 
 	if errorValue != nil {
 		return nil, errorValue
 	}
-	if errorValue := os.Chmod(path, memoryFileMode); errorValue != nil {
+	if errorValue := letTheSubjectRead(path); errorValue != nil {
 		_ = opened.Close()
-		return nil, fmt.Errorf("let the subject read %s: %w", path, errorValue)
+		return nil, errorValue
 	}
 	stores.open[path] = opened
 	return opened, nil
+}
+
+// A reader of a WAL database opens its -wal and -shm files too (https://sqlite.org/wal.html#readonly).
+func letTheSubjectRead(path string) error {
+	for _, file := range []string{path, path + "-wal", path + "-shm"} {
+		errorValue := os.Chmod(file, memoryFileMode)
+		if errors.Is(errorValue, os.ErrNotExist) {
+			continue
+		}
+		if errorValue != nil {
+			return fmt.Errorf("let the subject read %s: %w", file, errorValue)
+		}
+	}
+	return nil
 }
 
 func (stores *Stores) Close() error {
