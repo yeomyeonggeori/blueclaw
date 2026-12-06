@@ -551,17 +551,25 @@ func runRead(ctx context.Context, actor security.WorkspaceActor, executablePath 
 		TimeoutSecond:      readTimeoutSecond,
 		OutputMaximumBytes: readOutputMaximumBytes,
 	})
-	if errorValue != nil {
-		return ReadResult{}, errorValue
-	}
-	if result.ExitCode != 0 {
-		return ReadResult{}, fmt.Errorf("a read refused: %s", strings.TrimSpace(result.Stderr))
+	if errorValue != nil || result.ExitCode != 0 {
+		return ReadResult{}, refusedRead(result, errorValue)
 	}
 	var read ReadResult
 	if errorValue := json.Unmarshal([]byte(result.Stdout), &read); errorValue != nil {
 		return ReadResult{}, fmt.Errorf("decode what a read answered: %w", errorValue)
 	}
 	return read, read.validate(layerCount)
+}
+
+func refusedRead(result security.CommandResult, errorValue error) error {
+	reason := strings.TrimSpace(result.Stderr)
+	if errorValue == nil {
+		return fmt.Errorf("a read refused: %s", reason)
+	}
+	if reason == "" || reason == errorValue.Error() {
+		return fmt.Errorf("a read refused: %w", errorValue)
+	}
+	return fmt.Errorf("a read refused (%w): %s", errorValue, reason)
 }
 
 // forget drops a cached handle so the file underneath it can be moved.
