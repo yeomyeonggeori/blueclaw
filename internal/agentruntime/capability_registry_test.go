@@ -124,3 +124,16 @@ func TestBuildToolRegistryAuditSkipsTheLiveCheckWhenNothingIsStamped(t *testing.
 		t.Fatalf("expected the audit to record the descriptors the turn was given, got %+v", audit)
 	}
 }
+
+func TestOnlyAToolTheRecordAnswersIsAnsweredByTheRecord(t *testing.T) {
+	registry := NewCapabilityRegistry(capability.Client{}, []CapabilityToolDescriptor{
+		{Name: "task_list", ModelName: "task_list", AnsweredBy: capability.AnsweredByRecord},
+		{Name: "web_search", ModelName: "web_search", AnsweredBy: capability.AnsweredByCompany},
+	})
+
+	for toolName, isExpected := range map[string]bool{"task_list": true, "web_search": false, "nothing_by_this_name": false} {
+		if registry.IsAnsweredByTheRecord(toolName) != isExpected {
+			t.Errorf("IsAnsweredByTheRecord(%q) = %v, the descriptors say %v", toolName, !isExpected, isExpected)
+		}
+	}
+}

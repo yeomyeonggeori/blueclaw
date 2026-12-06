@@ -38,11 +38,12 @@ func newMemoryComponents(runtimeConfiguration config.RuntimeConfiguration, kerne
 	stores := memory.NewStores(workspaceRootPath, configuration, kernel.terminalService.WorkspaceActorFactory())
 	if !runtimeConfiguration.Memory.ExtractionDisabled {
 		services.taskRunService.RegisterTaskRunTransitionObserver(memory.TaskRunTransitionObserver{
-			Stores:   stores,
-			TaskRuns: services.taskRunService,
-			Steps:    services.taskStepService,
-			Access:   identityService,
-			Logger:   logger,
+			Stores:                stores,
+			TaskRuns:              services.taskRunService,
+			Steps:                 services.taskStepService,
+			Access:                identityService,
+			IsAnsweredByTheRecord: kernel.capabilityRegistry.IsAnsweredByTheRecord,
+			Logger:                logger,
 		}.Observe)
 	}
 	logger.Info("application.memory.store_configured",
