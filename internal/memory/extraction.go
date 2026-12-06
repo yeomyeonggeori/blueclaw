@@ -92,11 +92,12 @@ func RenderTranscript(transcript Transcript) string {
 // Settling it asks a model, so the note is taken off the transition rather
 // than on it.
 type TaskRunTransitionObserver struct {
-	Stores   *Stores
-	TaskRuns TaskRunReader
-	Steps    TaskStepReader
-	Access   PersonAccessResolver
-	Logger   *slog.Logger
+	Stores                *Stores
+	TaskRuns              TaskRunReader
+	Steps                 TaskStepReader
+	Access                PersonAccessResolver
+	IsAnsweredByTheRecord func(toolName string) bool
+	Logger                *slog.Logger
 }
 
 func (observer TaskRunTransitionObserver) Observe(taskRun agentcontract.TaskRun) {
@@ -133,7 +134,7 @@ func (observer TaskRunTransitionObserver) remember(taskRun agentcontract.TaskRun
 		Body:        RenderTranscript(TaskTranscript(taskRun, observer.taskSteps(taskRun.TaskRunID))),
 		SpeakerName: extractionContext.RequesterName,
 	}
-	report, errorValue := observer.Stores.Remember(ctx, stack, note, answersOf(events))
+	report, errorValue := observer.Stores.Remember(ctx, stack, note, answersOf(events, observer.IsAnsweredByTheRecord))
 	if errorValue != nil {
 		observer.logger().Warn("memory.extraction.failed", "taskRunID", taskRun.TaskRunID, "scope", scope.Kind, "error", errorValue.Error())
 		observer.TaskRuns.AppendTaskEvent(taskRun.TaskRunID, "memory.extraction_failed", marshalEventBody(map[string]any{

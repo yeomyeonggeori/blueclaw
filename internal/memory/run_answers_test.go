@@ -21,6 +21,33 @@ func TestWhatARunsToolAlreadyAnsweredIsNotRememberedForThePerson(t *testing.T) {
 	}
 }
 
+func TestWhatAToolTheRecordDoesNotAnswerTaughtIsRemembered(t *testing.T) {
+	stores := memorytest.OpenJudgingSame(t)
+
+	remember(t, stores, "run-1", resultOf("web_search", map[string]any{"observationID": "observation-1", "summary": "The weekly review is on Monday at 10:00"}))
+
+	if count := memorytest.Count(t, stores, memory.PersonScope("person-1")); count != 1 {
+		t.Fatalf("a run that learned something from the web left %d memories, so a search would read as a copy of the record", count)
+	}
+}
+
+func TestARowPastWhereTheSummaryWasCutIsStillKnown(t *testing.T) {
+	stores := memorytest.OpenJudgingSame(t)
+
+	remember(t, stores, "run-1", resultOf("calendar_event_list", map[string]any{
+		"observationID": "observation-1",
+		"summary":       "목록",
+		"output": map[string]any{"data": map[string]any{"events": []any{
+			map[string]any{"title": "출장"},
+			map[string]any{"title": "The weekly review is on Monday at 10:00"},
+		}}},
+	}))
+
+	if count := memorytest.Count(t, stores, memory.PersonScope("person-1")); count != 0 {
+		t.Fatalf("a person's memory took %d copies of a row the calendar returned beyond its summary", count)
+	}
+}
+
 func TestAFailedToolIsNotTakenAsAnAnswer(t *testing.T) {
 	stores := memorytest.OpenJudgingSame(t)
 
@@ -34,7 +61,7 @@ func TestAFailedToolIsNotTakenAsAnAnswer(t *testing.T) {
 func remember(t *testing.T, stores *memory.Stores, taskRunID string, events ...agentcontract.TaskEvent) {
 	t.Helper()
 	taskRuns := &recordedRun{events: events}
-	memory.TaskRunTransitionObserver{Stores: stores, TaskRuns: taskRuns}.Observe(agentcontract.TaskRun{
+	memory.TaskRunTransitionObserver{Stores: stores, TaskRuns: taskRuns, IsAnsweredByTheRecord: answeredByTheRecord}.Observe(agentcontract.TaskRun{
 		TaskRunID:         taskRunID,
 		RequesterPersonID: "person-1",
 		Prompt:            "When is the weekly review?",
@@ -53,6 +80,10 @@ func remember(t *testing.T, stores *memory.Stores, taskRunID string, events ...a
 	}
 }
 
+func answeredByTheRecord(toolName string) bool {
+	return toolName == "calendar_event_list"
+}
+
 func toolAnswered(observationID string, summary string) agentcontract.TaskEvent {
 	return toolResult(map[string]any{"observationID": observationID, "summary": summary})
 }
@@ -62,8 +93,12 @@ func toolFailed(observationID string, summary string) agentcontract.TaskEvent {
 }
 
 func toolResult(observation map[string]any) agentcontract.TaskEvent {
+	return resultOf("calendar_event_list", observation)
+}
+
+func resultOf(toolName string, observation map[string]any) agentcontract.TaskEvent {
 	body, _ := json.Marshal(observation)
-	return agentcontract.TaskEvent{Name: agentcontract.ToolTaskEventName("calendar_event_list", agentcontract.ToolTaskEventResultSuffix), Body: string(body)}
+	return agentcontract.TaskEvent{Name: agentcontract.ToolTaskEventName(toolName, agentcontract.ToolTaskEventResultSuffix), Body: string(body)}
 }
 
 type recordedRun struct {

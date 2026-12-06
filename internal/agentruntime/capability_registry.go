@@ -3,6 +3,7 @@ package agentruntime
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +41,15 @@ func (registry *CapabilityRegistry) StampedToolDescriptors() []CapabilityToolDes
 		return nil
 	}
 	return copyCapabilityToolDescriptors(registry.stamped)
+}
+
+func (registry *CapabilityRegistry) IsAnsweredByTheRecord(toolName string) bool {
+	for _, descriptor := range registry.ToolDescriptors() {
+		if descriptor.ModelName == toolName || descriptor.Name == toolName {
+			return strings.TrimSpace(descriptor.AnsweredBy) == capability.AnsweredByRecord
+		}
+	}
+	return false
 }
 
 func (registry *CapabilityRegistry) ToolDescriptors() []CapabilityToolDescriptor {
