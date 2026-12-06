@@ -94,12 +94,14 @@ func TestAMemoryFileIsReadableByItsSubjectAndWritableByNobodyElse(t *testing.T) 
 	if errorValue != nil {
 		t.Fatalf("path: %v", errorValue)
 	}
-	information, errorValue := os.Stat(path)
-	if errorValue != nil {
-		t.Fatalf("stat: %v", errorValue)
-	}
-	if mode := information.Mode().Perm(); mode != 0o640 {
-		t.Fatalf("a memory file carries mode %04o; the subject's group must read it and only the service write it", mode)
+	for _, file := range []string{path, path + "-wal", path + "-shm"} {
+		information, errorValue := os.Stat(file)
+		if errorValue != nil {
+			t.Fatalf("stat: %v", errorValue)
+		}
+		if mode := information.Mode().Perm(); mode != 0o640 {
+			t.Fatalf("%s carries mode %04o; the subject's group must read it and only the service write it", filepath.Base(file), mode)
+		}
 	}
 }
 
