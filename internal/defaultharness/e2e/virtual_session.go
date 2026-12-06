@@ -810,6 +810,7 @@ var builtinScenarioFactories = map[string]func(string) VirtualSessionScenario{
 	"ask_root_message_starts_a_task":                 AskRootMessageStartsATaskScenario,
 	"ask_root_message_starts_a_task_over_acp":        AskRootMessageStartsATaskOverACPScenario,
 	"dm_send_confirm_acceptance":                     DirectMessageSendConfirmAcceptanceScenario,
+	"task_add_asked_first_acceptance":                TaskAddAskedFirstAcceptanceScenario,
 	"crm_import_from_attachment_acceptance":          CRMImportFromAttachmentAcceptanceScenario,
 	"crm_import_from_unreadable_file":                CRMImportFromUnreadableFileScenario,
 	"channel_post_acceptance":                        ChannelPostAcceptanceScenario,

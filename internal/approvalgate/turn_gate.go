@@ -94,13 +94,7 @@ func callNeedsApproval(toolDefinition toolcontract.ToolDefinition, toolInput jso
 	if toolDefinition.RequiresApproval || OffersChoices(toolDefinition, toolInput) {
 		return true
 	}
-	if !holdrule.AcceptsApprovalRequired(toolDefinition.InputSchema) {
-		return false
-	}
-	var document struct {
-		ApprovalRequired bool `json:"approvalRequired"`
-	}
-	return json.Unmarshal(toolInput, &document) == nil && document.ApprovalRequired
+	return holdrule.AcceptsApprovalRequired(toolDefinition.InputSchema) && holdrule.ApprovalRequestOf(toolInput).IsRequested
 }
 
 func landsInTheConversationBeingAnswered(turnContext TurnContext, toolDefinition toolcontract.ToolDefinition, toolInput json.RawMessage) bool {
