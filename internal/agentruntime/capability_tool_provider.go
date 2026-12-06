@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate/holdrule"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
@@ -133,7 +134,7 @@ func boundToolFromDescriptor(
 			PrivacyClass:            strings.TrimSpace(descriptor.PrivacyClass),
 			RequiresUserPresence:    descriptor.RequiresUserPresence,
 			WorksOffline:            descriptor.WorksOffline,
-			InputSchema:             descriptor.InputSchema,
+			InputSchema:             inputSchemaOf(descriptor),
 			InputIntentSchema:       descriptor.InputIntentSchema,
 			OutputSchema:            descriptor.OutputSchema,
 			ResultContract:          capabilityResultContract(descriptor.ResultContract),
@@ -150,6 +151,20 @@ func boundToolFromDescriptor(
 		Availability: availability,
 		Handler:      handler,
 	}
+}
+
+func inputSchemaOf(descriptor CapabilityToolDescriptor) json.RawMessage {
+	if !takesApprovalRequest(descriptor) {
+		return descriptor.InputSchema
+	}
+	return holdrule.AcceptingApprovalRequest(descriptor.InputSchema)
+}
+
+func takesApprovalRequest(descriptor CapabilityToolDescriptor) bool {
+	return !descriptor.RequiresApproval && toolcontract.ToolDescriptorRequiresInputIntentSchema(toolcontract.ToolDescriptor{
+		Visibility:      descriptor.ModelVisibility,
+		SideEffectClass: descriptor.SideEffectClass,
+	})
 }
 
 func capabilityResultContract(contract *CapabilityToolResultContract) *toolcontract.ToolResultContract {

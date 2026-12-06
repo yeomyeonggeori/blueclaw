@@ -14,6 +14,7 @@ import (
 
 	"github.com/yeomyeonggeori/blueclaw/internal/access"
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
+	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate/holdrule"
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
@@ -97,7 +98,10 @@ func (toolCatalogBuilder *ToolCatalogBuilder) reportCapabilityQuarantines(quaran
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) invokeCapabilityOperation(toolContext context.Context, operation string, toolDescriptor CapabilityToolDescriptor, request ToolCatalogRequest, requestedInput json.RawMessage) (toolcontract.ToolResult, error) {
-	rawInput := toolCatalogBuilder.inputUnderApproval(toolContext, requestedInput)
+	rawInput, toolFailure := inputToCarryOut(toolCatalogBuilder.inputUnderApproval(toolContext, requestedInput))
+	if toolFailure != nil {
+		return *toolFailure, nil
+	}
 	var response struct {
 		Provider        string                        `json:"provider"`
 		SelectedBackend string                        `json:"selectedBackend"`
@@ -145,6 +149,14 @@ func (toolCatalogBuilder *ToolCatalogBuilder) invokeCapabilityOperation(toolCont
 	}
 	result := capabilityToolResult(content, response.Result, response.Effects, isError, response.Message, response.ErrorCode, response.FailureStage, response.Retryable, response.SafeRetry)
 	return toolCatalogBuilder.settleApprovalRefusal(toolContext, operation, toolDescriptor, request, rawInput, toolInput, result)
+}
+
+func inputToCarryOut(inputUnderApproval json.RawMessage) (json.RawMessage, *toolcontract.ToolResult) {
+	if errorValue := holdrule.ApprovalRequestOf(inputUnderApproval).Validate(); errorValue != nil {
+		toolFailure := toolcontract.ToolFailureResult(toolcontract.FailureInvalidInput, toolcontract.FailureCodes.InvalidInput, "capability_input", errorValue.Error())
+		return nil, &toolFailure
+	}
+	return holdrule.WithoutApprovalRequest(inputUnderApproval), nil
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) inputUnderApproval(toolContext context.Context, requestedInput json.RawMessage) json.RawMessage {

@@ -201,7 +201,10 @@ func (provider recordCatalogToolProvider) boundTool(descriptor capability.ToolDe
 					"current account cannot execute this tool",
 				), nil
 			}
-			input := provider.inputUnderApproval(toolContext, invocation.Input)
+			input, toolFailure := inputToCarryOut(provider.inputUnderApproval(toolContext, invocation.Input))
+			if toolFailure != nil {
+				return *toolFailure, nil
+			}
 			result, errorValue := provider.recordCatalog.CallTool(
 				toolContext,
 				provider.request.RequesterEmail,
