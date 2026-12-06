@@ -2,6 +2,7 @@ package memory_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,8 +142,8 @@ func TestARefusedReadFailsTheRecallRatherThanThinningIt(t *testing.T) {
 	if errorValue == nil {
 		t.Fatal("a recall whose read was refused reported success, so a refusal would read as an empty memory")
 	}
-	if !strings.Contains(errorValue.Error(), "refused") {
-		t.Fatalf("a refused recall failed with something else: %v", errorValue)
+	if !strings.Contains(errorValue.Error(), "refused") || !strings.Contains(errorValue.Error(), "permission denied") {
+		t.Fatalf("a refused recall failed without the reader's own reason: %v", errorValue)
 	}
 }
 
@@ -157,7 +158,7 @@ func (refusingActor) Requester(context.Context, security.WorkspaceActorRequest) 
 func (refusingActor) CanListDirectory(context.Context) bool { return false }
 
 func (refusingActor) Run(context.Context, security.CommandRequest) (security.CommandResult, error) {
-	return security.CommandResult{ExitCode: 1, Stderr: "permission denied"}, nil
+	return security.CommandResult{ExitCode: 1, Stderr: "open /workspace/private/people/person-1/memory.db: permission denied"}, errors.New("exit status 1")
 }
 
 func TestEveryScopeAnAdministratorReachesSitsInADeclaredDirectory(t *testing.T) {
