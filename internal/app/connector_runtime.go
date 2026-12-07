@@ -53,8 +53,10 @@ func newConnectorRuntime(runtimeConfiguration config.RuntimeConfiguration, found
 	connectorRuntime.UseWorkspaceActorFactory(kernel.terminalService.WorkspaceActorFactory())
 	connectorRuntime.UseIngressGate(backupCoordinator)
 	connectorRuntime.UseTaskIntakeGate(taskIntakeController)
+	connectorRuntime.UseJudgedRulesProvider(directory.judgedRulesProvider)
 	if foundation.database.SQL != nil {
 		connectorRuntime.UseEventRepository(postgres.NewRawEventRepository(foundation.database))
+		connectorRuntime.UseWithheldMessageStore(postgres.NewWithheldMessageRepository(foundation.database))
 	}
 	return connectorRuntime
 }

@@ -15,6 +15,7 @@ type scriptedGatewayDecider struct {
 	busyRoute           inboundengagement.BusyRoute
 	relatesToActiveTask bool
 	rememberLayer       memory.Scope
+	judgedRules         []inboundengagement.JudgedRuleVerdict
 	errorValue          error
 
 	mutex     sync.Mutex
@@ -33,6 +34,7 @@ func (decider *scriptedGatewayDecider) Decide(_ context.Context, facts inbounden
 	judgments := judgmentsFor(facts, decider.addressing, decider.busyRoute, decider.relatesToActiveTask)
 	for index := range judgments {
 		judgments[index].RememberLayer = decider.rememberLayer
+		judgments[index].JudgedRules = decider.judgedRules
 	}
 	return judgments, nil
 }

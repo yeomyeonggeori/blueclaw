@@ -35,14 +35,21 @@ type OrgGroupPolicy struct {
 }
 
 type CompanyPolicy struct {
-	Name           string `json:"name,omitempty"`
-	BrandName      string `json:"brandName,omitempty"`
-	Slogan         string `json:"slogan,omitempty"`
-	Description    string `json:"description,omitempty"`
-	Representative string `json:"representative,omitempty"`
-	Website        string `json:"website,omitempty"`
-	TimeZone       string `json:"timeZone,omitempty"`
-	Locale         string `json:"locale,omitempty"`
+	Name           string             `json:"name,omitempty"`
+	BrandName      string             `json:"brandName,omitempty"`
+	Slogan         string             `json:"slogan,omitempty"`
+	Description    string             `json:"description,omitempty"`
+	Representative string             `json:"representative,omitempty"`
+	Website        string             `json:"website,omitempty"`
+	TimeZone       string             `json:"timeZone,omitempty"`
+	Locale         string             `json:"locale,omitempty"`
+	JudgedRules    []JudgedRulePolicy `json:"judgedRules,omitempty"`
+}
+
+type JudgedRulePolicy struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Action      string `json:"action"`
 }
 
 func (company CompanyPolicy) IsEmpty() bool {

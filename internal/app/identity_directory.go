@@ -2,9 +2,11 @@ package app
 
 import (
 	"log/slog"
+	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/adminapi"
 	"github.com/yeomyeonggeori/blueclaw/internal/identity"
+	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/postgres"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
@@ -17,6 +19,7 @@ type identityDirectory struct {
 	policyWatcher           *policy.PolicyWatcher
 	companyProvider         func() agentcontract.CompanyContext
 	companyLocaleProvider   func() string
+	judgedRulesProvider     func() []inboundengagement.JudgedRule
 }
 
 func newIdentityDirectory(database postgres.Database, policyDocument policy.PolicyDocument, logger *slog.Logger) identityDirectory {
@@ -37,6 +40,7 @@ func newIdentityDirectory(database postgres.Database, policyDocument policy.Poli
 		policyWatcher:           policyWatcher,
 		companyProvider:         newCompanyProvider(policyWatcher),
 		companyLocaleProvider:   newCompanyLocaleProvider(policyWatcher),
+		judgedRulesProvider:     newJudgedRulesProvider(policyWatcher),
 	}
 	policyWatcher.ReloadPolicyDocument(policyDocument)
 	return directory
@@ -61,4 +65,22 @@ func newCompanyLocaleProvider(policyWatcher *policy.PolicyWatcher) func() string
 	return func() string {
 		return policyWatcher.CurrentPolicyDocument().Company.Locale
 	}
+}
+
+func newJudgedRulesProvider(policyWatcher *policy.PolicyWatcher) func() []inboundengagement.JudgedRule {
+	return func() []inboundengagement.JudgedRule {
+		return judgedRulesOf(policyWatcher.CurrentPolicyDocument().Company.JudgedRules)
+	}
+}
+
+func judgedRulesOf(rulePolicies []policy.JudgedRulePolicy) []inboundengagement.JudgedRule {
+	rules := []inboundengagement.JudgedRule{}
+	for _, rulePolicy := range rulePolicies {
+		name, description := strings.TrimSpace(rulePolicy.Name), strings.TrimSpace(rulePolicy.Description)
+		if name == "" || description == "" {
+			continue
+		}
+		rules = append(rules, inboundengagement.JudgedRule{Name: name, Description: description, Action: inboundengagement.JudgedRuleAction(strings.ToLower(strings.TrimSpace(rulePolicy.Action)))})
+	}
+	return rules
 }

@@ -159,7 +159,7 @@ func (connectorRuntime *ConnectorRuntime) interruptedTaskLaunchRequest(taskRun t
 		ActiveGoal:                 interruptedTaskActiveGoalWithInstruction(taskRun, taskEvents, profile.guidanceNote, profile.instruction),
 		PersonAccess:               personAccess,
 		AccessibleConversationIDs:  []string{conversationID},
-		HistoryProvider:            connectorHistoryProvider{adapter: adapter},
+		HistoryProvider:            connectorHistoryProvider{fetchHistory: connectorRuntime.historyFetcherFor(adapter)},
 		AttachmentMaterialResolver: connectorRuntime.attachmentMaterialResolverFor(adapter, taskRun.RequesterPersonID, event),
 		CheckpointSender:           connectorRuntime.checkpointSenderForTurn(launchContext.Platform, event, ReplyTarget{ConversationID: conversationID, ReplyTargetID: event.ReplyTargetID, DedupeKey: event.DedupeKey()}, sendReply),
 	}

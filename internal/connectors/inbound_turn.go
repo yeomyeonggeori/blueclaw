@@ -33,8 +33,10 @@ type inboundTurn struct {
 	activeGoal    agentcontract.ActiveGoal
 	hasActiveGoal bool
 
-	addressingLaunch inboundengagement.Decision
-	priorTask        agentcontract.PriorTaskContext
+	addressingLaunch   inboundengagement.Decision
+	isWithheld         bool
+	withheldDispatchID string
+	priorTask          agentcontract.PriorTaskContext
 
 	stopProgress      func()
 	isProgressStarted bool
