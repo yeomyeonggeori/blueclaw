@@ -223,7 +223,7 @@ func copyFile(from string, to string) error {
 	}
 	defer source.Close()
 	carrying := to + carriedFileSuffix
-	destination, errorValue := os.OpenFile(carrying, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
+	destination, errorValue := os.OpenFile(carrying, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, memoryFileMode)
 	if errorValue != nil {
 		return fmt.Errorf("write %s: %w", carrying, errorValue)
 	}
@@ -241,7 +241,7 @@ func copyFile(from string, to string) error {
 		_ = os.Remove(carrying)
 		return fmt.Errorf("close %s: %w", carrying, errorValue)
 	}
-	if errorValue = os.Chmod(carrying, 0o640); errorValue != nil {
+	if errorValue = os.Chmod(carrying, memoryFileMode); errorValue != nil {
 		_ = os.Remove(carrying)
 		return fmt.Errorf("let the subject's group read %s: %w", carrying, errorValue)
 	}

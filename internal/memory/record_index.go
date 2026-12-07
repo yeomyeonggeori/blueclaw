@@ -3,8 +3,6 @@ package memory
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -144,13 +142,11 @@ func (index *RecordIndex) store(ctx context.Context) (*bluememo.Store, error) {
 	if errorValue := makeHoldingDirectory(path); errorValue != nil {
 		return nil, errorValue
 	}
-	opened, errorValue := bluememo.Open(ctx, path, index.stores.configuration)
+	configuration := index.stores.configuration
+	configuration.FileMode = recordIndexFileMode
+	opened, errorValue := bluememo.Open(ctx, path, configuration)
 	if errorValue != nil {
 		return nil, errorValue
-	}
-	if errorValue := os.Chmod(path, recordIndexFileMode); errorValue != nil {
-		_ = opened.Close()
-		return nil, fmt.Errorf("keep the record index to the service at %s: %w", path, errorValue)
 	}
 	index.opened = opened
 	return opened, nil
