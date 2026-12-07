@@ -1,11 +1,9 @@
 package memory
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/yeomyeonggeori/bluememo"
@@ -13,21 +11,13 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
-// runAnswers is the layer of what a run's record tools answered. The record
-// is read again whenever it is wanted, so a memory restating one of its rows
-// would be a second copy that goes stale the day the record moves. A tool the
-// record does not answer, such as a web search, is left out, so what it
-// taught the run can still be remembered. Ranking here only orders what the
-// judge is shown; the judge decides whether a statement says what a row said.
-type runAnswers []bluememo.Memory
-
 type answeredResult struct {
 	agentcontract.ToolCallResult
 	Output toolcontract.ToolOutput `json:"output"`
 }
 
-func answersOf(events []agentcontract.TaskEvent, isAnsweredByTheRecord func(toolName string) bool) runAnswers {
-	answers := runAnswers{}
+func answersOf(events []agentcontract.TaskEvent, isAnsweredByTheRecord func(toolName string) bool) bluememo.Statements {
+	answers := bluememo.Statements{}
 	if isAnsweredByTheRecord == nil {
 		return answers
 	}
@@ -95,35 +85,4 @@ func collectRows(value any, rows *[]string) {
 			collectRows(typed[key], rows)
 		}
 	}
-}
-
-func (answers runAnswers) Search(_ context.Context, query string, limit int) ([]bluememo.RecalledMemory, error) {
-	queryPairs := runePairs(query)
-	ranked := []bluememo.RecalledMemory{}
-	for _, answer := range answers {
-		if shared := sharedCount(queryPairs, runePairs(answer.Content)); shared > 0 {
-			ranked = append(ranked, bluememo.RecalledMemory{Memory: answer, Score: float64(shared) / float64(len(queryPairs))})
-		}
-	}
-	sort.SliceStable(ranked, func(first, second int) bool { return ranked[first].Score > ranked[second].Score })
-	return ranked[:min(len(ranked), limit)], nil
-}
-
-func runePairs(text string) map[string]bool {
-	runes := []rune(strings.ToLower(strings.Join(strings.Fields(text), " ")))
-	pairs := map[string]bool{}
-	for index := 0; index+1 < len(runes); index++ {
-		pairs[string(runes[index:index+2])] = true
-	}
-	return pairs
-}
-
-func sharedCount(first map[string]bool, second map[string]bool) int {
-	count := 0
-	for pair := range first {
-		if second[pair] {
-			count++
-		}
-	}
-	return count
 }
