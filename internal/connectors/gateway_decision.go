@@ -36,7 +36,7 @@ func withGatewayDecision(event PlatformInboundEvent) PlatformInboundEvent {
 }
 
 func (connectorRuntime *ConnectorRuntime) judgeInboundMessage(ctx context.Context, adapter PlatformAdapter, event PlatformInboundEvent) (inboundengagement.Judgment, error) {
-	return connectorRuntime.judgeEvent(ctx, event, func() *inboundTurn { return connectorRuntime.inboundTurnFor(adapter, event) })
+	return connectorRuntime.judgeEvent(ctx, event, func() *inboundTurn { return connectorRuntime.inboundTurnFor(ctx, adapter, event) })
 }
 
 func (connectorRuntime *ConnectorRuntime) judgeTurn(ctx context.Context, turn *inboundTurn) (inboundengagement.Judgment, error) {
@@ -80,6 +80,7 @@ func (connectorRuntime *ConnectorRuntime) judgeFacts(ctx context.Context, facts 
 	callRecords := []agentcontract.LLMCallRecord{}
 	judgments, errorValue := connectorRuntime.gatewayDecider.Decide(ctx, facts, func(record agentcontract.LLMCallRecord) { callRecords = append(callRecords, record) })
 	connectorRuntime.recordTasklessGatewayCalls(facts.Messages, callRecords)
+	connectorRuntime.logJudgedRuleVerdicts(judgments)
 	return judgments, errorValue
 }
 
@@ -125,12 +126,12 @@ func (connectorRuntime *ConnectorRuntime) recordCallsOnTask(taskRunID string, ca
 	}
 }
 
-func (connectorRuntime *ConnectorRuntime) inboundTurnFor(adapter PlatformAdapter, event PlatformInboundEvent) *inboundTurn {
+func (connectorRuntime *ConnectorRuntime) inboundTurnFor(ctx context.Context, adapter PlatformAdapter, event PlatformInboundEvent) *inboundTurn {
 	personID, _ := connectorRuntime.identityService.ResolvePersonIDByPlatformAccount(adapter.Name(), event.SenderID)
 	return &inboundTurn{
 		adapter:        adapter,
 		platform:       event.Platform,
-		event:          event,
+		event:          connectorRuntime.eventKeptFromModels(ctx, event),
 		personID:       personID,
 		personAccess:   connectorRuntime.identityService.ResolvePersonAccess(personID),
 		requesterEmail: connectorRuntime.requesterEmailForEvent(personID, event),
@@ -152,6 +153,7 @@ func (connectorRuntime *ConnectorRuntime) gatewayFactsForTurn(ctx context.Contex
 		Duties:           inboundengagement.StandingDuties(),
 		MemoryLayers:     connectorRuntime.memoryLayersHeardIn(turn.event),
 		CallableTools:    connectorRuntime.callableToolNames(turn),
+		JudgedRules:      connectorRuntime.judgedRules(),
 		EnvironmentNow:   time.Now(),
 	}
 	if facts.OpenTask == nil {

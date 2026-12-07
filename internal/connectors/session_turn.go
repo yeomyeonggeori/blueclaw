@@ -26,7 +26,7 @@ func (connectorRuntime *ConnectorRuntime) OpenSessionTurn(ctx context.Context, e
 	return &SessionTurn{connectorRuntime: connectorRuntime, turn: &inboundTurn{
 		adapter:        adapter,
 		platform:       event.Platform,
-		event:          event,
+		event:          connectorRuntime.eventKeptFromModels(ctx, event),
 		replyTarget:    replyTarget,
 		sendReply:      connectorRuntime.recordingDelivery(sendReply),
 		personID:       personID,
@@ -38,12 +38,18 @@ func (connectorRuntime *ConnectorRuntime) OpenSessionTurn(ctx context.Context, e
 func (sessionTurn *SessionTurn) AnswerParkedQuestion(ctx context.Context) ParkedAnswer {
 	connectorRuntime, turn := sessionTurn.connectorRuntime, sessionTurn.turn
 	ctx = connectorRuntime.withInboundRequester(ctx, turn)
+	if _, isWithheld := connectorRuntime.withholdsBlockedTurn(ctx, turn); isWithheld {
+		return ParkedAnswer{}
+	}
 	return connectorRuntime.answerParkedQuestion(withConnectorEvent(ctx, turn.event), turn)
 }
 
 func (sessionTurn *SessionTurn) ResolveEngagement(ctx context.Context) inboundengagement.Decision {
 	connectorRuntime, turn := sessionTurn.connectorRuntime, sessionTurn.turn
 	ctx = connectorRuntime.withInboundRequester(ctx, turn)
+	if _, isWithheld := connectorRuntime.withholdsBlockedTurn(ctx, turn); isWithheld {
+		return turn.addressingLaunch
+	}
 	if _, hasAsk := connectorRuntime.findPendingAskInteraction(turn.personID, turn.event); hasAsk || turn.movedOnRun != nil {
 		turn.addressingLaunch = inboundengagement.Decision{ShouldLaunch: true}
 		return turn.addressingLaunch

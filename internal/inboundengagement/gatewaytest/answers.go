@@ -2,6 +2,7 @@ package gatewaytest
 
 import (
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
+	"slices"
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
@@ -13,6 +14,7 @@ type Outcome struct {
 	ReactionProbability float64
 	BusyRoute           inboundengagement.BusyRoute
 	RelatesToActiveTask bool
+	FiredJudgedRules    []int
 }
 
 func Answers(questions map[string]model.DecisionQuestion, outcome Outcome) map[string]model.DecisionAnswer {
@@ -25,6 +27,9 @@ func Answers(questions map[string]model.DecisionQuestion, outcome Outcome) map[s
 }
 
 func answerFor(shortName string, outcome Outcome) model.DecisionAnswer {
+	if inboundengagement.IsJudgedRuleQuestionName(shortName) {
+		return noulAnswer(firesJudgedRule(shortName, outcome))
+	}
 	switch shortName {
 	case inboundengagement.QuestionTarget:
 		return choiceAnswer(orDefault(string(outcome.Addressing.Target), string(inboundengagement.AddressingTargetBot)))
@@ -44,6 +49,12 @@ func answerFor(shortName string, outcome Outcome) model.DecisionAnswer {
 		return choiceAnswer(string(outcome.BusyRoute))
 	}
 	return model.DecisionAnswer{}
+}
+
+func firesJudgedRule(shortName string, outcome Outcome) bool {
+	return slices.ContainsFunc(outcome.FiredJudgedRules, func(ruleIndex int) bool {
+		return inboundengagement.JudgedRuleQuestionName(ruleIndex) == shortName
+	})
 }
 
 func reactionAnswer(outcome Outcome) model.DecisionAnswer {

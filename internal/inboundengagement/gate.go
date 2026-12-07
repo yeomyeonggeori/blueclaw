@@ -19,6 +19,7 @@ type Decision struct {
 	AmbientDuty   AmbientDutyContext
 	DecidedWork   agentcontract.Work
 	RememberLayer memory.Scope
+	WithheldBy    []JudgedRule
 }
 
 type Request struct {
@@ -44,6 +45,9 @@ func Resolve(ctx context.Context, logger *slog.Logger, platform string, request 
 			return Decision{ShouldLaunch: true}
 		}
 		return Decision{IgnoreReason: "addressing_decision_failed dutyMatch=false"}
+	}
+	if decision, isWithheld := WithheldDecision(judgment); isWithheld {
+		return decision
 	}
 	addressing := judgment.Addressing
 	ambientDuty := ambientDutyContextFromAddressingDecision(addressing)

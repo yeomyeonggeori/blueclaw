@@ -137,6 +137,8 @@ type ConnectorRuntime struct {
 	agentIdentityProvider  func() agentcontract.AgentIdentity
 	companyProvider        func() agentcontract.CompanyContext
 	companyLocaleProvider  func() string
+	judgedRulesProvider    func() []inboundengagement.JudgedRule
+	withheldMessages       WithheldMessageStore
 	workspaceID            string
 	logger                 *slog.Logger
 
@@ -176,6 +178,7 @@ func NewConnectorRuntime(identityService *identity.IdentityService, harness agen
 		pendingRequests:       newPendingRequestStore(),
 		heldDecisions:         newHeldMessageDecisions(),
 		sentAttachmentSources: newSentAttachmentSourceStore(),
+		withheldMessages:      newMemoryWithheldMessageStore(),
 	}
 	connectorRuntime.pendingRequests.cancelSupersededTask = connectorRuntime.cancelPendingRequestTask
 	connectorRuntime.pendingRequests.hasRunningTask = connectorRuntime.hasRunningConversationTask
@@ -315,12 +318,15 @@ func (connectorRuntime *ConnectorRuntime) processInboundEventWithReplySender(ctx
 	if event.TaskRetry != nil {
 		return connectorRuntime.processTaskRetry(ctx, adapter, event, sendReply)
 	}
-	turn := &inboundTurn{adapter: adapter, platform: adapter.Name(), event: event, sendReply: sendReply}
+	turn := &inboundTurn{adapter: adapter, platform: adapter.Name(), event: connectorRuntime.eventKeptFromModels(ctx, event), sendReply: sendReply}
 	connectorRuntime.logInboundEventReceived(turn)
 	if result, isHandled, errorValue := connectorRuntime.admitInboundTurn(ctx, turn); isHandled {
 		return result, errorValue
 	}
 	ctx = connectorRuntime.withInboundRequester(ctx, turn)
+	if result, isWithheld := connectorRuntime.withholdsBlockedTurn(ctx, turn); isWithheld {
+		return result, nil
+	}
 	if answer := connectorRuntime.answerParkedQuestion(ctx, turn); answer.IsAnswer {
 		return connectorRuntime.resultOfParkedAnswer(ctx, turn, answer)
 	}
@@ -528,7 +534,7 @@ func (connectorRuntime *ConnectorRuntime) withInitialVisibleContext(ctx context.
 	if historyCursor == "" {
 		return event
 	}
-	visibleContext, errorValue := adapter.FetchHistory(ctx, historyCursor, 20)
+	visibleContext, errorValue := connectorRuntime.historyFetcherFor(adapter)(ctx, historyCursor, 20)
 	if errorValue != nil {
 		connectorRuntime.logger.Warn("connector."+adapter.Name()+".history.fetch_failed", slog.String("messageID", event.MessageID), slog.String("error", errorValue.Error()))
 		return event
@@ -575,11 +581,11 @@ func (connectorRuntime *ConnectorRuntime) currentTaskLauncher() *agentruntime.Ta
 }
 
 type connectorHistoryProvider struct {
-	adapter PlatformAdapter
+	fetchHistory historyFetcher
 }
 
 func (historyProvider connectorHistoryProvider) FetchHistory(ctx context.Context, historyCursor string, limit int) (agentcontract.VisibleContext, error) {
-	visibleContext, errorValue := historyProvider.adapter.FetchHistory(ctx, historyCursor, limit)
+	visibleContext, errorValue := historyProvider.fetchHistory(ctx, historyCursor, limit)
 	if errorValue != nil {
 		return agentcontract.VisibleContext{}, errorValue
 	}

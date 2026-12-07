@@ -43,7 +43,7 @@ func (connectorRuntime *ConnectorRuntime) decideInboundBurst(ctx context.Context
 	if errorValue != nil {
 		return
 	}
-	newest := connectorRuntime.inboundTurnFor(adapter, events[len(events)-1])
+	newest := connectorRuntime.inboundTurnFor(ctx, adapter, events[len(events)-1])
 	facts := connectorRuntime.gatewayFactsForTurn(ctx, newest)
 	if isDirectMessageWithNothingOpen(facts) {
 		return

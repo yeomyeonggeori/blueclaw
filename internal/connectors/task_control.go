@@ -165,7 +165,7 @@ func (connectorRuntime *ConnectorRuntime) looksLikeActiveTaskFollowUp(ctx contex
 	if _, isFound := connectorRuntime.identityService.ResolvePersonIDByPlatformAccount(adapter.Name(), event.SenderID); !isFound {
 		return false
 	}
-	open := connectorRuntime.readOpenInteractions(connectorRuntime.inboundTurnFor(adapter, event))
+	open := connectorRuntime.readOpenInteractions(connectorRuntime.inboundTurnFor(ctx, adapter, event))
 	if open.isEmpty() {
 		connectorRuntime.reuseTheDecisionAboutTheRunThatEnded(event)
 		return false

@@ -210,6 +210,7 @@ type VisibleContextSender struct {
 }
 
 type VisibleContextMessage struct {
+	ID                 string            `json:"id,omitempty"`
 	Speaker            string            `json:"speaker"`
 	SpeakerCallingName string            `json:"speakerCallingName,omitempty"`
 	SpeakerHandle      string            `json:"speakerHandle,omitempty"`

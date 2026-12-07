@@ -86,7 +86,7 @@ func (connectorRuntime *ConnectorRuntime) buildTaskLaunchRequest(turn Conversati
 		ReplyTargetID:             event.ReplyTargetID,
 		Prompt:                    event.Prompt,
 		ResponseLanguage:          responseLanguageForEvent(event),
-		HistoryProvider:           connectorHistoryProvider{adapter: turn.Adapter},
+		HistoryProvider:           connectorHistoryProvider{fetchHistory: connectorRuntime.historyFetcherFor(turn.Adapter)},
 		PersonAccess:              turn.PersonAccess,
 		AccessibleConversationIDs: turn.AccessibleConversationIDs,
 		CheckpointSender:          turn.CheckpointSender,

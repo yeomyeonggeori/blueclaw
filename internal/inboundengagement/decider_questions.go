@@ -2,6 +2,7 @@ package inboundengagement
 
 import (
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,7 +54,8 @@ var gatewayQuestionNames = []string{
 
 func AsksOnlyGatewayQuestions(questions map[string]model.DecisionQuestion) bool {
 	for questionName := range questions {
-		if !slices.Contains(gatewayQuestionNames, questionNameWithoutMessageKey(questionName)) {
+		shortName := questionNameWithoutMessageKey(questionName)
+		if !slices.Contains(gatewayQuestionNames, shortName) && !IsJudgedRuleQuestionName(shortName) {
 			return false
 		}
 	}
@@ -128,6 +130,7 @@ func questionsForMessage(facts Facts, message Message, key string) map[string]mo
 	if asksRemember(facts) {
 		questions[QuestionRemember] = rememberQuestion(about, agentName, message.SenderName, facts.MemoryLayers)
 	}
+	maps.Copy(questions, judgedRuleQuestions(about, facts.JudgedRules))
 	return questions
 }
 

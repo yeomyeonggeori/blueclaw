@@ -31,6 +31,7 @@ type Facts struct {
 	Duties           []StandingDuty
 	MemoryLayers     []memory.Scope
 	CallableTools    []string
+	JudgedRules      []JudgedRule
 	EnvironmentNow   time.Time
 }
 
@@ -42,6 +43,7 @@ type Judgment struct {
 	RelatesToActiveTask    bool
 	BusyRoute              BusyRoute
 	RememberLayer          memory.Scope
+	JudgedRules            []JudgedRuleVerdict
 }
 
 type Decider interface {
@@ -117,7 +119,11 @@ func (decider DecisionModelDecider) readJudgment(facts Facts, reader answerReade
 	if errorValue != nil {
 		return Judgment{}, errorValue
 	}
-	judgment := Judgment{MessageID: strings.TrimSpace(message.MessageID), Addressing: addressing, ReactionProbability: reactionProbability}
+	judgedRules, errorValue := readJudgedRuleVerdicts(reader, facts.JudgedRules)
+	if errorValue != nil {
+		return Judgment{}, errorValue
+	}
+	judgment := Judgment{MessageID: strings.TrimSpace(message.MessageID), Addressing: addressing, ReactionProbability: reactionProbability, JudgedRules: judgedRules}
 	if relatesAnswer, isAnswered := reader.answers[reader.questionKey(QuestionRelatesToActiveTask)]; asksRelatesToActiveTask(facts) && isAnswered {
 		judgment.HasRelatesToActiveTask = true
 		judgment.RelatesToActiveTask = relatesAnswer.IsYes()
@@ -146,7 +152,7 @@ func (decider DecisionModelDecider) readAddressing(reader answerReader, facts Fa
 	}
 	shouldRespondAnswer, isAnswered := reader.answers[reader.questionKey(QuestionShouldRespond)]
 	if !isAnswered {
-		return AddressingDecision{}, 0, errors.New("the gateway decision is missing an answer for " + reader.questionKey(QuestionShouldRespond))
+		return AddressingDecision{}, 0, errorMissingAnswer(reader.questionKey(QuestionShouldRespond))
 	}
 	workAnswer, errorValue := reader.choiceAnswer(QuestionWork)
 	if errorValue != nil {
@@ -250,6 +256,10 @@ func knownReactionEmoji(name string) string {
 type answerReader struct {
 	answers    map[string]model.DecisionAnswer
 	messageKey string
+}
+
+func errorMissingAnswer(questionKey string) error {
+	return errors.New("the gateway decision is missing an answer for " + questionKey)
 }
 
 func (reader answerReader) questionKey(questionName string) string {
