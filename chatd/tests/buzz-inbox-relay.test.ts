@@ -146,23 +146,40 @@ function inboxUntil(untilSeconds?: number) {
 }
 
 describe("a person's inbox against a relay", () => {
-	test("holds the messages that call on the reader and the latest reply of each thread the relay counts unread, newest first", async () => {
+	test("holds mentions and the latest reply of each participated thread, newest first, even after the thread is read", async () => {
 		const ownRoot = post(reader, "channel-1", 600);
 		post(writer, "channel-1", 500, replyTo(ownRoot));
 		const latestReply = post(writer, "channel-1", 300, replyTo(ownRoot));
 		const mention = post(writer, "dm-1", 400, [["p", readerPubkey]]);
+		const otherRoot = post(writer, "channel-1", 550);
+		post(writer, "channel-1", 250, replyTo(otherRoot));
 		post(writer, "channel-elsewhere", 100, [["p", readerPubkey]]);
 		post(reader, "channel-1", 50, [["p", readerPubkey]]);
 		post(writer, "channel-1", 40);
-		unreadThreads = [{ channelID: "channel-1", rootID: ownRoot.id, latestReplyID: latestReply.id }];
 
 		const { items } = await inboxUntil();
 
-		expect(items.map((item) => [item.message.id, item.reason])).toEqual([
-			[latestReply.id, "thread_reply"],
-			[mention.id, "mention"],
+		expect(items.map((item) => [item.message.id, item.reason, item.isUnread])).toEqual([
+			[latestReply.id, "thread_reply", false],
+			[mention.id, "mention", false],
 		]);
 		expect(items[0]?.message.parentID).toBe(ownRoot.id);
+	});
+
+	test("includes replies to threads the reader joined by replying, and asks the relay whether each reply is unread", async () => {
+		const startedByOther = post(writer, "channel-1", 600);
+		post(reader, "channel-1", 500, replyTo(startedByOther));
+		const unreadReply = post(writer, "channel-1", 300, replyTo(startedByOther));
+		const ownRoot = post(reader, "channel-1", 700);
+		const readReply = post(writer, "channel-1", 200, replyTo(ownRoot));
+		unreadMessageIDs.add(unreadReply.id);
+
+		const items = (await inboxUntil()).items;
+
+		expect(items.map((item) => [item.message.id, item.reason, item.isUnread])).toEqual([
+			[readReply.id, "thread_reply", false],
+			[unreadReply.id, "thread_reply", true],
+		]);
 	});
 
 	test("a mention is unread exactly when the relay says so", async () => {
@@ -175,24 +192,34 @@ describe("a person's inbox against a relay", () => {
 		expect(unreadOf).toEqual(new Map([[read.id, false], [unread.id, true]]));
 	});
 
-	test("a mention taken back leaves the inbox and an edited one shows its latest wording", async () => {
+	test("taken-back entries leave the inbox, deleted latest replies fall back to the previous surviving reply, and edits show latest wording", async () => {
 		const taken = post(writer, "channel-1", 20, [["p", readerPubkey]], "oops");
 		const edited = post(writer, "channel-1", 10, [["p", readerPubkey]], "first wording");
+		const root = post(reader, "channel-1", 100);
+		const survivingReply = post(writer, "channel-1", 60, replyTo(root), "earlier reply");
+		const withdrawnReply = post(writer, "channel-1", 30, replyTo(root), "deleted reply");
 		stored.push(
 			finalizeEvent({ kind: 9005, created_at: now - 5, tags: [["h", "channel-1"], ["e", taken.id]], content: "" }, writer) as BuzzEvent,
+			finalizeEvent({ kind: 9005, created_at: now - 5, tags: [["h", "channel-1"], ["e", withdrawnReply.id]], content: "" }, writer) as BuzzEvent,
 			finalizeEvent({ kind: 40003, created_at: now - 5, tags: [["h", "channel-1"], ["e", edited.id]], content: "second wording" }, writer) as BuzzEvent,
+			finalizeEvent({ kind: 40003, created_at: now - 5, tags: [["h", "channel-1"], ["e", survivingReply.id]], content: "updated earlier reply" }, writer) as BuzzEvent,
 		);
 
 		const { items } = await inboxUntil();
 
-		expect(items.map((item) => [item.message.id, item.message.body])).toEqual([[edited.id, "second wording"]]);
+		expect(items.map((item) => [item.message.id, item.message.body])).toEqual([
+			[edited.id, "second wording"],
+			[survivingReply.id, "updated earlier reply"],
+		]);
 	});
 
-	test("asked until a moment, answers the page of mentions before it and leaves unread threads to the first page", async () => {
-		const root = post(reader, "channel-1", 20_000);
-		const reply = post(writer, "channel-1", 5, replyTo(root));
-		unreadThreads = [{ channelID: "channel-1", rootID: root.id, latestReplyID: reply.id }];
-		const older = Array.from({ length: 55 }, (_, index) => post(writer, "channel-1", 10_000 + index, [["p", readerPubkey]]));
+	test("asked until a moment, paginates across both mentions and participated thread replies", async () => {
+		const recentRoot = post(reader, "channel-1", 20_000);
+		const recentReply = post(writer, "channel-1", 5, replyTo(recentRoot));
+		unreadThreads = [{ channelID: "channel-1", rootID: recentRoot.id, latestReplyID: recentReply.id }];
+		const olderRoot = post(reader, "channel-1", 30_000);
+		const olderReply = post(writer, "channel-1", 10_105, replyTo(olderRoot));
+		const older = Array.from({ length: 55 }, (_, index) => post(writer, "channel-1", 10_000 + index * 2, [["p", readerPubkey]]));
 
 		const page = await inboxUntil(now - 10_000);
 
@@ -200,9 +227,16 @@ describe("a person's inbox against a relay", () => {
 		expect(page.items[0]?.message.id).toBe(older[0]?.id);
 		expect(page.hasMoreBefore).toBe(true);
 
-		const last = await inboxUntil(now - 10_050);
+		const last = await inboxUntil(now - 10_100);
 
-		expect(last.items.map((item) => item.message.id)).toEqual(older.slice(50).map((event) => event.id));
+		expect(last.items.map((item) => item.message.id)).toEqual([
+			older[50]!.id,
+			older[51]!.id,
+			older[52]!.id,
+			olderReply.id,
+			older[53]!.id,
+			older[54]!.id,
+		]);
 		expect(last.hasMoreBefore).toBe(false);
 	});
 });
