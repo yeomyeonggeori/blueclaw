@@ -82,6 +82,9 @@ func (server *Server) decide(document decisionRequestDocument) (map[string]model
 	if len(document.Questions) == 0 {
 		return nil, errors.New("a decision request asked no question")
 	}
+	if play, isPlayed := server.playCarriedBy(decidedMessageText(document.State)); isPlayed {
+		return play.decisionAnswers(document.Questions)
+	}
 	if inboundengagement.AsksOnlyGatewayQuestions(document.Questions) {
 		return server.decideGateway(document)
 	}

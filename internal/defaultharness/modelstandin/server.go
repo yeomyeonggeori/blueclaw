@@ -45,13 +45,15 @@ type Server struct {
 	mutex         sync.Mutex
 	languageModel *agenttest.ScriptedLanguageModel
 	turns         []turnScript
+	plays         []playScript
+	askedPlayKeys map[string]bool
 	decidedTurn   *intaketest.Outcome
 	asked         []Ask
 	refusals      []string
 }
 
 func NewServer(activityLog io.Writer) *Server {
-	return &Server{activityLog: activityLog, languageModel: newScriptedLanguageModel()}
+	return &Server{activityLog: activityLog, languageModel: newScriptedLanguageModel(), askedPlayKeys: map[string]bool{}}
 }
 
 func newScriptedLanguageModel() *agenttest.ScriptedLanguageModel {
@@ -75,6 +77,7 @@ func (server *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /script/turn", server.scriptTurn)
 	mux.HandleFunc("POST /script/structured", server.scriptStructured)
 	mux.HandleFunc("POST /script/action", server.scriptAction)
+	mux.HandleFunc("POST /script/play", server.scriptPlay)
 	mux.HandleFunc("POST /script/reset", server.reset)
 	mux.HandleFunc("GET /asked", server.serveAsked)
 	mux.HandleFunc("GET /leftovers", server.serveLeftovers)
@@ -112,6 +115,8 @@ func (server *Server) reset(writer http.ResponseWriter, _ *http.Request) {
 	defer server.mutex.Unlock()
 	server.languageModel = newScriptedLanguageModel()
 	server.turns = nil
+	server.plays = nil
+	server.askedPlayKeys = map[string]bool{}
 	server.decidedTurn = nil
 	server.refusals = nil
 	writer.WriteHeader(http.StatusNoContent)
@@ -140,6 +145,9 @@ func (server *Server) Leftovers() Leftovers {
 	defer server.mutex.Unlock()
 	if len(server.turns) > 0 {
 		unconsumed[unconsumedTurnsName] = len(server.turns)
+	}
+	if unasked := server.unaskedPlayCount(); unasked > 0 {
+		unconsumed[unaskedPlaysName] = unasked
 	}
 	return Leftovers{Refusals: append([]string{}, server.refusals...), Unconsumed: unconsumed}
 }
