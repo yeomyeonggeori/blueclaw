@@ -2,6 +2,7 @@ import type { AnsweredChoice } from "../choice.ts";
 import type {
 	ActorCredential,
 	NewPersonalChannel,
+	PersonalChannelChange,
 	PersonalMentions,
 } from "./gateway.ts";
 import { canonicalChannelName } from "../channels.ts";
@@ -59,6 +60,22 @@ export function parseNewChannel(value: unknown): NewPersonalChannel {
 		visibility,
 		memberExternalIDs: parseMemberExternalIDs(record),
 	};
+}
+
+export function parseChannelChange(value: unknown): PersonalChannelChange {
+	const record = asRecord(value);
+	const name = optionalText(record, "name");
+	const visibility = record.visibility;
+	if (visibility !== undefined && visibility !== "open" && visibility !== "private") {
+		throw new MalformedRequest("visibility must be open or private");
+	}
+	if (name !== undefined && !canonicalChannelName(name)) {
+		throw new MalformedRequest("a channel name needs more than a # prefix");
+	}
+	if (name === undefined && visibility === undefined) {
+		throw new MalformedRequest("a channel change names a new name, a visibility, or both");
+	}
+	return { name, visibility };
 }
 
 export function parseMemberExternalIDs(value: unknown): string[] {

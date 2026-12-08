@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
 import type { UserChannelRole } from "../src/adapters/buzz/user-channels.ts";
-import { MalformedRequest, parseMemberExternalIDs, parseNewChannel } from "../src/personal/parse.ts";
+import { MalformedRequest, parseChannelChange, parseMemberExternalIDs, parseNewChannel } from "../src/personal/parse.ts";
 import { replaceRelayClientInThisFile } from "./relay-client-replacement.ts";
 
 const CHANNEL = "channel-1";
@@ -10,6 +10,7 @@ const OTHER_MEMBER = "b".repeat(64);
 const OUTSIDER = "c".repeat(64);
 const PUT_USER_KIND = 9000;
 const REMOVE_USER_KIND = 9001;
+const EDIT_METADATA_KIND = 9002;
 
 type Published = { kind: number; content: string; tags: string[][] };
 
@@ -58,8 +59,10 @@ replaceRelayClientInThisFile(() => relay);
 
 const {
 	addChannelOwnerAsUser,
+	changeChannelAsUser,
 	createChannelTags,
 	isLastOwner,
+	NotChannelManager,
 	openChannelsToJoin,
 	removeChannelMemberAsUser,
 	rolesOnRoster,
@@ -144,6 +147,30 @@ describe("parseNewChannel", () => {
 
 	test("refuses a channel without a name", () => {
 		expect(() => parseNewChannel({ actor, visibility: "open" })).toThrow("missing required field name");
+	});
+});
+
+describe("parseChannelChange", () => {
+	const actor = { kind: "buzz-secret", secret: "s" };
+
+	test("reads a new name and a new visibility", () => {
+		expect(parseChannelChange({ actor, name: "qa", visibility: "private" })).toEqual({ name: "qa", visibility: "private" });
+	});
+
+	test("reads a change of visibility alone", () => {
+		expect(parseChannelChange({ actor, visibility: "open" })).toEqual({ name: undefined, visibility: "open" });
+	});
+
+	test("refuses a change that changes nothing", () => {
+		expect(() => parseChannelChange({ actor })).toThrow(MalformedRequest);
+	});
+
+	test("refuses a visibility the relay does not know", () => {
+		expect(() => parseChannelChange({ actor, visibility: "public" })).toThrow(MalformedRequest);
+	});
+
+	test("refuses a name that is only a prefix", () => {
+		expect(() => parseChannelChange({ actor, name: " # " })).toThrow(MalformedRequest);
 	});
 });
 
@@ -277,6 +304,58 @@ describe("removeChannelMemberAsUser", () => {
 				memberPubkeyHex: OTHER_MEMBER,
 			}),
 		).rejects.toThrow(TargetIsChannelOwner);
+		expect(published).toEqual([]);
+	});
+});
+
+describe("changeChannelAsUser", () => {
+	beforeEach(() => {
+		published = [];
+	});
+
+	test("lets an owner rename a channel and make it private in one edit", async () => {
+		members = new Map([[ACTOR_PUBKEY, "owner"], [OTHER_MEMBER, "member"]]);
+
+		const changed = await changeChannelAsUser({
+			relayURL: "wss://relay",
+			userSecretHex: "irrelevant-secret",
+			channelID: CHANNEL,
+			change: { name: "#launch", visibility: "private" },
+		});
+
+		expect(changed).toEqual({ name: "launch" });
+
+		expect(published).toEqual([
+			{ kind: EDIT_METADATA_KIND, content: "", tags: [["h", CHANNEL], ["name", "launch"], ["visibility", "private"]] },
+		]);
+	});
+
+	test("lets an admin change the visibility alone", async () => {
+		members = new Map([[OTHER_MEMBER, "owner"], [ACTOR_PUBKEY, "admin"]]);
+
+		await changeChannelAsUser({
+			relayURL: "wss://relay",
+			userSecretHex: "irrelevant-secret",
+			channelID: CHANNEL,
+			change: { visibility: "open" },
+		});
+
+		expect(published).toEqual([
+			{ kind: EDIT_METADATA_KIND, content: "", tags: [["h", CHANNEL], ["visibility", "open"]] },
+		]);
+	});
+
+	test("refuses a plain member and publishes nothing", async () => {
+		members = new Map([[OTHER_MEMBER, "owner"], [ACTOR_PUBKEY, "member"]]);
+
+		const change = changeChannelAsUser({
+			relayURL: "wss://relay",
+			userSecretHex: "irrelevant-secret",
+			channelID: CHANNEL,
+			change: { name: "launch" },
+		});
+
+		await expect(change).rejects.toBeInstanceOf(NotChannelManager);
 		expect(published).toEqual([]);
 	});
 });

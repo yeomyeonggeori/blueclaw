@@ -4,6 +4,7 @@ import {
 	optionalLoopbackTypingURL,
 	optionalLoopbackWithdrawalsURL,
 	parseCredentialAnswers,
+	parseChannelChange,
 	parseMemberExternalIDs,
 	parseNewChannel,
 	parsePersonRequest,
@@ -105,6 +106,10 @@ export const personCapabilities: Record<string, PersonCapability> = {
 	"person.channel.owner.add": async (gateway, body) => {
 		const request = parsePersonRequest(body);
 		return gateway.addChannelOwner(request.actor, requireConversation(request), requireExternalID(request));
+	},
+	"person.channel.change": async (gateway, body) => {
+		const request = parsePersonRequest(body);
+		return await gateway.changeChannel(request.actor, requireConversation(request), parseChannelChange(body));
 	},
 	"person.channel.delete": async (gateway, body) => {
 		const request = parsePersonRequest(body);

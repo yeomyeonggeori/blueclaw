@@ -11,6 +11,7 @@ const COLLEAGUE = "e".repeat(64);
 const ADMIND_BASE_URL = "http://127.0.0.1:18080";
 const SIGNING_SECRET_URL = `${ADMIND_BASE_URL}/admin/api/buzz/signing-secret`;
 const REMOVE_USER_KIND = 9001;
+const EDIT_METADATA_KIND = 9002;
 const REACTION_KIND = 7;
 const MESSAGE = "b".repeat(64);
 const STREAM_MESSAGE_KIND = 9;
@@ -131,6 +132,36 @@ describe("a person capability asked for the requester", () => {
 
 		expect(response.status).toBe(409);
 		expect(((await response.json()) as { reason: string }).reason).toBe("not-owner");
+		expect(published).toEqual([]);
+	});
+
+	test("changes a channel's name and visibility under the requester's own key when the requester is its admin", async () => {
+		roster = [[COLLEAGUE, "owner"], [REQUESTER, "admin"]];
+
+		const response = await ask("requester.channel.change", {
+			requesterPubkeyHex: REQUESTER,
+			conversationID: CHANNEL,
+			name: "launch",
+			visibility: "private",
+		});
+
+		expect(response.status).toBe(200);
+		expect(published).toEqual([
+			{ secretHex: REQUESTER_SECRET, kind: EDIT_METADATA_KIND, tags: [["h", CHANNEL], ["name", "launch"], ["visibility", "private"]] },
+		]);
+	});
+
+	test("refuses a channel change from a plain member with a reason the screen can name", async () => {
+		roster = [[COLLEAGUE, "owner"], [REQUESTER, "member"]];
+
+		const response = await ask("requester.channel.change", {
+			requesterPubkeyHex: REQUESTER,
+			conversationID: CHANNEL,
+			name: "launch",
+		});
+
+		expect(response.status).toBe(409);
+		expect(((await response.json()) as { reason: string }).reason).toBe("not-owner-or-admin");
 		expect(published).toEqual([]);
 	});
 
