@@ -249,6 +249,10 @@ class MattermostPersonalGateway implements PersonalGateway {
 		throw new UnsupportedByPlatform(this.platform, "add a channel owner");
 	}
 
+	async changeChannel(): Promise<{ name?: string }> {
+		throw new UnsupportedByPlatform(this.platform, "change a channel's name or visibility");
+	}
+
 	async deleteChannel(): Promise<void> {
 		throw new UnsupportedByPlatform(this.platform, "delete a channel");
 	}

@@ -58,6 +58,7 @@ import {
 import { CredentialRefused, MediaRefused, UnsupportedByPlatform, type PersonalGateway } from "./personal/gateway.ts";
 import {
 	LastOwnerCannotLeave,
+	NotChannelManager,
 	NotChannelOwner,
 	OwnershipPartlyHandedOver,
 	TargetIsChannelOwner,
@@ -226,7 +227,7 @@ async function answerAsPerson(
 		if (error instanceof LastOwnerCannotLeave) {
 			return jsonResponse(409, { error: error.message, reason: error.reason });
 		}
-		if (error instanceof NotChannelOwner) {
+		if (error instanceof NotChannelOwner || error instanceof NotChannelManager) {
 			return jsonResponse(409, { error: error.message, reason: error.reason });
 		}
 		if (error instanceof OwnershipPartlyHandedOver) {

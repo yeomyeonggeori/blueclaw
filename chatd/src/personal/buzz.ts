@@ -34,6 +34,7 @@ import {
 import {
 	addChannelMembersAsUser,
 	addChannelOwnerAsUser,
+	changeChannelAsUser,
 	createChannelAsUser,
 	deleteChannelAsUser,
 	handOverOwnershipAsUser,
@@ -54,6 +55,7 @@ import {
 	type PersonalGateway,
 	type IssuedCredential,
 	type NewPersonalChannel,
+	type PersonalChannelChange,
 	type PersonalIdentity,
 	type KeptMedia,
 	type KnownPicture,
@@ -316,6 +318,11 @@ class BuzzPersonalGateway implements PersonalGateway {
 			channelID: conversationID,
 			newOwnerPubkeyHex: externalID,
 		});
+	}
+
+	async changeChannel(actor: ActorCredential, conversationID: string, change: PersonalChannelChange): Promise<{ name?: string }> {
+		this.require(actor);
+		return changeChannelAsUser({ relayURL: this.settings.relayURL, userSecretHex: actor.secret, channelID: conversationID, change });
 	}
 
 	async deleteChannel(actor: ActorCredential, conversationID: string): Promise<void> {

@@ -8,6 +8,7 @@ const CREATE_CHANNEL_KIND = 9007;
 const JOIN_REQUEST_KIND = 9021;
 const LEAVE_REQUEST_KIND = 9022;
 const DELETE_CHANNEL_KIND = 9008;
+const EDIT_METADATA_KIND = 9002;
 const GROUP_METADATA_KIND = 39000;
 const GROUP_MEMBERS_KIND = 39002;
 
@@ -92,6 +93,15 @@ export class NotChannelOwner extends Error {
 	}
 }
 
+export class NotChannelManager extends Error {
+	readonly reason = "not-owner-or-admin";
+
+	constructor(channelID: string) {
+		super(`only an owner or admin of channel ${channelID} may do this`);
+		this.name = "NotChannelManager";
+	}
+}
+
 export class TargetIsChannelOwner extends Error {
 	readonly reason = "target-is-owner";
 
@@ -163,6 +173,32 @@ export async function deleteChannelAsUser(request: {
 }): Promise<void> {
 	await asAnOwner(request, async (relay) => {
 		await relay.publish(DELETE_CHANNEL_KIND, "", [["h", request.channelID]]);
+	});
+}
+
+export type UserChannelChange = {
+	name?: string;
+	visibility?: UserChannelVisibility;
+};
+
+export function channelChangeTags(channelID: string, change: UserChannelChange): string[][] {
+	const tags = [["h", channelID]];
+	if (change.name !== undefined) tags.push(["name", canonicalChannelName(change.name)]);
+	if (change.visibility !== undefined) tags.push(["visibility", change.visibility]);
+	return tags;
+}
+
+export async function changeChannelAsUser(request: {
+	relayURL: string;
+	userSecretHex: string;
+	channelID: string;
+	change: UserChannelChange;
+}): Promise<{ name?: string }> {
+	return withRelayAs(request.relayURL, request.userSecretHex, undefined, async (relay) => {
+		const role = rolesOnRoster(await latestRoster(relay, request.channelID)).get(relay.pubkeyHex);
+		if (role !== "owner" && role !== "admin") throw new NotChannelManager(request.channelID);
+		await relay.publish(EDIT_METADATA_KIND, "", channelChangeTags(request.channelID, request.change));
+		return request.change.name === undefined ? {} : { name: canonicalChannelName(request.change.name) };
 	});
 }
 

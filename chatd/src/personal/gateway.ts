@@ -39,6 +39,11 @@ export type NewPersonalChannel = {
 	memberExternalIDs: string[];
 };
 
+export type PersonalChannelChange = {
+	name?: string;
+	visibility?: "open" | "private";
+};
+
 export type CreatedPersonalChannel = PersonalConversation & {
 	uninvitedExternalIDs: string[];
 };
@@ -219,6 +224,7 @@ export interface PersonalGateway {
 		conversationID: string,
 		externalID: string,
 	): Promise<{ newToChannel: boolean }>;
+	changeChannel(actor: ActorCredential, conversationID: string, change: PersonalChannelChange): Promise<{ name?: string }>;
 	deleteChannel(actor: ActorCredential, conversationID: string): Promise<void>;
 	markReadThrough(actor: ActorCredential, conversationID: string, messageID: string, threadRootID?: string): Promise<void>;
 	markEveryConversationRead(actor: ActorCredential): Promise<string[]>;
