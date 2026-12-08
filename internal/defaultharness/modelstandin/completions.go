@@ -19,8 +19,9 @@ type completionRequestDocument struct {
 }
 
 type completionMessageDocument struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
+	Role      string            `json:"role"`
+	Content   json.RawMessage   `json:"content"`
+	ToolCalls []json.RawMessage `json:"tool_calls"`
 }
 
 type contentPartDocument struct {
@@ -39,7 +40,11 @@ func (server *Server) serveCompletion(writer http.ResponseWriter, request *http.
 		Model:            document.Model,
 		Authorization:    request.Header.Get("Authorization"),
 		OfferedToolNames: offeredToolNames(document.Tools),
-		About:            lastUserText(document.Messages),
+		About:            truncated(latestUserText(document.Messages)),
+	}
+	if play, isPlayed := server.playCarriedBy(latestUserText(document.Messages)); isPlayed {
+		server.answerFromPlay(writer, request, ask, play, document)
+		return
 	}
 	if schemaName := forcedFunctionName(document.ToolChoice); schemaName != "" {
 		server.answerStructured(writer, request, ask, schemaName, document)
@@ -90,10 +95,10 @@ func (server *Server) answerAction(writer http.ResponseWriter, request *http.Req
 
 const aboutLength = 240
 
-func lastUserText(messages []completionMessageDocument) string {
+func latestUserText(messages []completionMessageDocument) string {
 	for index := len(messages) - 1; index >= 0; index-- {
 		if messages[index].Role == "user" {
-			return truncated(messageText(messages[index].Content))
+			return messageText(messages[index].Content)
 		}
 	}
 	return ""

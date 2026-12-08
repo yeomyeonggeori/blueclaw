@@ -15,6 +15,10 @@ import (
 
 type turnScript struct {
 	Message string `json:"message"`
+	scriptedDecisions
+}
+
+type scriptedDecisions struct {
 	intaketest.Outcome
 	Addressing          inboundengagement.AddressingDecision `json:"addressing"`
 	ReactionProbability float64                              `json:"reactionProbability"`
@@ -22,17 +26,17 @@ type turnScript struct {
 	BusyRoute           inboundengagement.BusyRoute          `json:"busyRoute"`
 }
 
-func (script turnScript) gatewayOutcome() gatewaytest.Outcome {
+func (decisions scriptedDecisions) gatewayOutcome() gatewaytest.Outcome {
 	return gatewaytest.Outcome{
-		Addressing:          script.Addressing,
-		ReactionProbability: script.ReactionProbability,
-		BusyRoute:           script.BusyRoute,
-		RelatesToActiveTask: script.RelatesToActiveTask,
+		Addressing:          decisions.Addressing,
+		ReactionProbability: decisions.ReactionProbability,
+		BusyRoute:           decisions.BusyRoute,
+		RelatesToActiveTask: decisions.RelatesToActiveTask,
 	}
 }
 
-func (script turnScript) plansATurn() bool {
-	return script.TurnDecision.Route != ""
+func (decisions scriptedDecisions) plansATurn() bool {
+	return decisions.TurnDecision.Route != ""
 }
 
 type structuredScript struct {
