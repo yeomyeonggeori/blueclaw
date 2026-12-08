@@ -68,6 +68,7 @@ func (connectorRuntime *ConnectorRuntime) dispatchTaskReply(
 			"conversationID": event.ConversationID,
 			"reason":         decision.Reason,
 		}))
+		connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
 		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}, nil
 	case taskReplyDecisionSuppressCancelled:
 		connectorRuntime.taskRunService.AppendTaskEvent(taskRunID, task.TaskEventConnectorStopOutboxSuppressed, agentruntime.MarshalBody(map[string]string{
@@ -83,6 +84,9 @@ func (connectorRuntime *ConnectorRuntime) dispatchTaskReply(
 			"messageID": event.MessageID,
 			"reason":    decision.Reason,
 		}))
+		if turnResult.TaskRun.Status == task.TaskStatusCompleted {
+			connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
+		}
 		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}, nil
 	case taskReplyDecisionSendUserNotice:
 		dispatchID, isSent := connectorRuntime.sendUserNoticeReply(ctx, platform, event, taskRunID, replyTarget, turnResult, sendReply)
