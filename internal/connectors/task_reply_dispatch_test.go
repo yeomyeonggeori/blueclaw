@@ -132,3 +132,32 @@ func TestARunThatCompletesWithoutSendingAgainTakesItsAcknowledgementOff(t *testi
 		t.Fatalf("expected the working acknowledgement to come off a run that answered, got %+v", adapter.removedReactions)
 	}
 }
+
+func TestTheWorkingMarkComesOffOnlyOnceTheRequesterHasAnAnswer(t *testing.T) {
+	completed := agentcontract.AgentTurnResult{TaskRun: task.TaskRun{Status: task.TaskStatusCompleted}}
+	interrupted := agentcontract.AgentTurnResult{TaskRun: task.TaskRun{Status: task.TaskStatusInterrupted}}
+	waitingApproval := agentcontract.AgentTurnResult{TaskRun: task.TaskRun{Status: task.TaskStatusWaitingApproval}}
+	sent := ConnectorRuntimeResult{ReplyDispatchID: "dispatch-1"}
+	cases := []struct {
+		name       string
+		kind       taskReplyDecisionKind
+		turnResult agentcontract.AgentTurnResult
+		result     ConnectorRuntimeResult
+		isAnswered bool
+	}{
+		{name: "final sent", kind: taskReplyDecisionSendFinal, turnResult: completed, result: sent, isAnswered: true},
+		{name: "final failed to send", kind: taskReplyDecisionSendFinal, turnResult: completed},
+		{name: "notice sent", kind: taskReplyDecisionSendUserNotice, turnResult: interrupted, result: sent, isAnswered: true},
+		{name: "notice failed to send", kind: taskReplyDecisionSendUserNotice, turnResult: interrupted},
+		{name: "answered earlier in the conversation", kind: taskReplyDecisionSuppressDelivered, turnResult: completed, isAnswered: true},
+		{name: "completed without sending again", kind: taskReplyDecisionSuppressRequested, turnResult: completed, isAnswered: true},
+		{name: "superseded by a newer message", kind: taskReplyDecisionSuppressSuperseded, turnResult: interrupted},
+		{name: "cancelled", kind: taskReplyDecisionSuppressCancelled, turnResult: completed},
+		{name: "parked on its question", kind: taskReplyDecisionSuppressParked, turnResult: waitingApproval, result: ConnectorRuntimeResult{ReplyDispatchID: "question-1"}},
+	}
+	for _, testCase := range cases {
+		if isAnswered := (taskReplyDecision{Kind: testCase.kind}).leavesTheRequesterAnswered(testCase.turnResult, testCase.result); isAnswered != testCase.isAnswered {
+			t.Errorf("%s: expected answered %v, got %v", testCase.name, testCase.isAnswered, isAnswered)
+		}
+	}
+}
