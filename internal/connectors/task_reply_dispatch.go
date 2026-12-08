@@ -62,45 +62,63 @@ func (connectorRuntime *ConnectorRuntime) dispatchTaskReply(
 ) (ConnectorRuntimeResult, error) {
 	taskRunID := turnResult.TaskRun.TaskRunID
 	decision := decideTaskReply(turnResult, connectorRuntime.taskRunWasCancelled(taskRunID), connectorRuntime.agentAlreadyReplied(taskRunID, event), connectorRuntime.hasPendingHold(taskRunID))
+	result := connectorRuntime.carryOutTaskReply(ctx, platform, event, replyTarget, turnResult, decision, sendReply)
+	if decision.leavesTheRequesterAnswered(turnResult, result) {
+		connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
+	}
+	return result, nil
+}
+
+func (decision taskReplyDecision) leavesTheRequesterAnswered(turnResult agentcontract.AgentTurnResult, result ConnectorRuntimeResult) bool {
+	switch decision.Kind {
+	case taskReplyDecisionSuppressDelivered, taskReplyDecisionSuppressSuperseded, taskReplyDecisionSuppressRequested:
+		return turnResult.TaskRun.Status == task.TaskStatusCompleted
+	case taskReplyDecisionSendUserNotice, taskReplyDecisionSendFinal:
+		return result.ReplyDispatchID != ""
+	}
+	return false
+}
+
+func (connectorRuntime *ConnectorRuntime) carryOutTaskReply(
+	ctx context.Context,
+	platform string,
+	event PlatformInboundEvent,
+	replyTarget ReplyTarget,
+	turnResult agentcontract.AgentTurnResult,
+	decision taskReplyDecision,
+	sendReply func(context.Context, ReplyTarget, OutboundReply) (string, error),
+) ConnectorRuntimeResult {
+	taskRunID := turnResult.TaskRun.TaskRunID
 	switch decision.Kind {
 	case taskReplyDecisionSuppressDelivered:
 		connectorRuntime.taskRunService.AppendTaskEvent(taskRunID, agentcontract.TaskEventReplySuppressedDuplicate, agentruntime.MarshalBody(map[string]string{
 			"conversationID": event.ConversationID,
 			"reason":         decision.Reason,
 		}))
-		connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
-		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}, nil
+		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}
 	case taskReplyDecisionSuppressCancelled:
 		connectorRuntime.taskRunService.AppendTaskEvent(taskRunID, task.TaskEventConnectorStopOutboxSuppressed, agentruntime.MarshalBody(map[string]string{
 			"messageID": event.MessageID,
 			"reason":    "task was cancelled before final reply send",
 		}))
-		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}, nil
+		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}
 	case taskReplyDecisionSuppressParked:
 		questionMessageID := PostedApprovalQuestionMessageID(connectorRuntime.taskRunService.ListTaskEvent(taskRunID))
-		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason, ReplyDispatchID: questionMessageID}, nil
+		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason, ReplyDispatchID: questionMessageID}
 	case taskReplyDecisionSuppressSuperseded, taskReplyDecisionSuppressRequested:
 		connectorRuntime.taskRunService.AppendTaskEvent(taskRunID, agentcontract.TaskEventConnectorReplySuppressed, agentruntime.MarshalBody(map[string]string{
 			"messageID": event.MessageID,
 			"reason":    decision.Reason,
 		}))
-		if turnResult.TaskRun.Status == task.TaskStatusCompleted {
-			connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
-		}
-		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}, nil
+		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}
 	case taskReplyDecisionSendUserNotice:
 		dispatchID, isSent := connectorRuntime.sendUserNoticeReply(ctx, platform, event, taskRunID, replyTarget, turnResult, sendReply)
-		if isSent {
-			connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
-			return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason, ReplyDispatchID: dispatchID}, nil
+		if !isSent {
+			return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}
 		}
-		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}, nil
+		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason, ReplyDispatchID: dispatchID}
 	default:
-		result := connectorRuntime.sendCompletedTaskReply(ctx, platform, event, taskRunID, replyTarget, turnResult, sendReply)
-		if result.ReplyDispatchID != "" {
-			connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
-		}
-		return result, nil
+		return connectorRuntime.sendCompletedTaskReply(ctx, platform, event, taskRunID, replyTarget, turnResult, sendReply)
 	}
 }
 
