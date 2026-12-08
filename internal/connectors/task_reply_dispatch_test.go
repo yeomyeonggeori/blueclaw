@@ -103,3 +103,32 @@ func TestASuppressedReplyStillDeliversItsApprovalQuestion(t *testing.T) {
 		t.Fatalf("expected a completed ambient task to stay suppressed, got %+v", decision)
 	}
 }
+
+func TestARunThatCompletesWithoutSendingAgainTakesItsAcknowledgementOff(t *testing.T) {
+	taskEventService := task.NewTaskEventService()
+	taskRunService := task.NewTaskRunService(taskEventService)
+	connectorRuntime := NewConnectorRuntime(identity.NewIdentityService(policy.PolicyProjection{}), harnesstest.New(taskRunService), taskRunService, taskEventService, slog.Default())
+	adapter := &testAdapter{}
+	sent := 0
+	sendReply := func(context.Context, ReplyTarget, OutboundReply) (string, error) {
+		sent++
+		return "dispatch-1", nil
+	}
+	turnResult := agentcontract.AgentTurnResult{
+		TaskRun:                task.TaskRun{TaskRunID: "task-1", Status: task.TaskStatusCompleted},
+		FinishMessage:          "cbc4735ed5b3480387fb11c0e91872ca",
+		ReplySuppressed:        true,
+		ReplySuppressionReason: "the final reply repeats reply obs-004, which the requester already received",
+	}
+
+	_, errorValue := connectorRuntime.dispatchTaskReply(context.Background(), "buzz", adapter, PlatformInboundEvent{MessageID: "message-1", ConversationID: "conversation-1", SenderID: "sender-1"}, ReplyTarget{}, turnResult, "eyes", sendReply)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if sent != 0 {
+		t.Fatalf("expected the words the requester already received not to be sent again, sent %d", sent)
+	}
+	if len(adapter.removedReactions) != 1 || adapter.removedReactions[0].EmojiName != "eyes" {
+		t.Fatalf("expected the working acknowledgement to come off a run that answered, got %+v", adapter.removedReactions)
+	}
+}
