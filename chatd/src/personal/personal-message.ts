@@ -1,5 +1,5 @@
-import type { UserMessage } from "../adapters/buzz/user-session.ts";
-import type { PersonalMessage } from "./gateway.ts";
+import type { UserMessage, UserMessageAttachment } from "../adapters/buzz/user-session.ts";
+import type { PersonalAttachment, PersonalMessage } from "./gateway.ts";
 
 export function personalMessageOf(message: UserMessage, agentExternalID?: string): PersonalMessage {
 	return {
@@ -15,16 +15,20 @@ export function personalMessageOf(message: UserMessage, agentExternalID?: string
 			imageURL: reaction.imageURL,
 			byExternalIDs: reaction.byPubkeyHexes,
 		})),
-		attachments: message.attachments.map((attachment) => ({
-			id: attachment.url,
-			filename: attachment.filename,
-			contentType: attachment.contentType,
-			sizeBytes: attachment.sizeBytes,
-			digest: attachment.digest,
-		})),
+		attachments: personalAttachmentsOf(message.attachments),
 		...(message.ask && message.authorPubkeyHex === agentExternalID && { ask: message.ask }),
 		...(message.isFailure && { isFailure: true }),
 		...(message.isRawFailure && { isRawFailure: true }),
 		...(message.failureCause && { failureCause: message.failureCause }),
 	};
+}
+
+export function personalAttachmentsOf(attachments: UserMessageAttachment[]): PersonalAttachment[] {
+	return attachments.map((attachment) => ({
+		id: attachment.url,
+		filename: attachment.filename,
+		contentType: attachment.contentType,
+		sizeBytes: attachment.sizeBytes,
+		digest: attachment.digest,
+	}));
 }

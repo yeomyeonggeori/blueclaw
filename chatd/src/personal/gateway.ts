@@ -100,7 +100,7 @@ export type PersonalMessage = {
 
 export type PersonalMessageMatch = Pick<
 	PersonalMessage,
-	"id" | "conversationID" | "parentID" | "authorExternalID" | "body" | "postedAt"
+	"id" | "conversationID" | "parentID" | "authorExternalID" | "body" | "postedAt" | "attachments"
 >;
 
 export type PersonalInboxReason = "mention" | "direct" | "thread_reply" | "channel";

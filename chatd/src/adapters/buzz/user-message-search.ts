@@ -1,6 +1,6 @@
 import { withRelayAs } from "./relay-pool.ts";
 import { STREAM_MESSAGE_KIND, threadTagsOf } from "./types.ts";
-import { deletionsTo, editsTo } from "./user-session.ts";
+import { attachmentsOf, deletionsTo, editsTo, type UserMessageAttachment } from "./user-session.ts";
 import { messageSearchScanLimit, newestVerbatimMatches } from "../../message-search.ts";
 
 export type UserMessageMatch = {
@@ -10,6 +10,7 @@ export type UserMessageMatch = {
 	authorPubkeyHex: string;
 	body: string;
 	postedAt: string;
+	attachments: UserMessageAttachment[];
 };
 
 export async function searchChannelMessagesAsUser(request: {
@@ -42,6 +43,7 @@ export async function searchChannelMessagesAsUser(request: {
 			authorPubkeyHex: event.pubkey,
 			body,
 			postedAt: new Date(event.created_at * 1000).toISOString(),
+			attachments: attachmentsOf(event),
 		}));
 	});
 }
