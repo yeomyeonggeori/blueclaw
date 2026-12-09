@@ -127,7 +127,14 @@ export const personCapabilities: Record<string, PersonCapability> = {
 	},
 	"person.inbox.list": async (gateway, body, agentExternalID) => {
 		const request = parsePersonRequest(body);
-		return { agentExternalID, ...(await gateway.listInbox(request.actor, optionalTime(request.until, "until"))) };
+		return {
+			agentExternalID,
+			...(await gateway.listInbox(
+				request.actor,
+				optionalTime(request.until, "until"),
+				request.excludeConversationIDs,
+			)),
+		};
 	},
 	"person.messages.list": async (gateway, body, agentExternalID) => {
 		const request = parsePersonRequest(body);

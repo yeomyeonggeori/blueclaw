@@ -123,7 +123,35 @@ const reader = generateSecretKey();
 const readerSecretHex = bytesToHex(reader);
 const readerPubkey = getPublicKey(reader);
 const writer = generateSecretKey();
+const writerPubkey = getPublicKey(writer);
 const now = Math.floor(Date.now() / 1000);
+
+function joinChannel(channelID: string, options: { isDM?: boolean; isArchived?: boolean; isHidden?: boolean } = {}): void {
+	const metadataTags: string[][] = [["d", channelID]];
+	if (options.isDM) metadataTags.push(["t", "dm"]);
+	else metadataTags.push(["name", channelID]);
+	if (options.isArchived) metadataTags.push(["archived", "true"]);
+	stored.push(
+		finalizeEvent(
+			{ kind: 39002, created_at: now - 50_000, tags: [["d", channelID], ["p", readerPubkey], ["p", writerPubkey]], content: "" },
+			writer,
+		) as BuzzEvent,
+		finalizeEvent({ kind: 39000, created_at: now - 50_000, tags: metadataTags, content: "" }, writer) as BuzzEvent,
+	);
+	if (options.isHidden) {
+		stored.push(
+			finalizeEvent(
+				{ kind: 30622, created_at: now - 49_000, tags: [["p", readerPubkey], ["h", channelID]], content: "" },
+				writer,
+			) as BuzzEvent,
+		);
+	}
+}
+
+function seedDefaultConversations(): void {
+	joinChannel("channel-1");
+	joinChannel("dm-1", { isDM: true });
+}
 
 function post(author: Uint8Array, channelID: string, secondsAgo: number, extraTags: string[][] = [], content = "hello"): BuzzEvent {
 	const event = finalizeEvent(
@@ -141,32 +169,62 @@ function replyTo(root: BuzzEvent): string[][] {
 	];
 }
 
-function inboxUntil(untilSeconds?: number) {
-	return listInboxAsUser({ relayURL, userSecretHex: readerSecretHex, untilSeconds });
+function inboxUntil(untilSeconds?: number, excludeConversationIDs?: string[]) {
+	return listInboxAsUser({ relayURL, userSecretHex: readerSecretHex, untilSeconds, excludeConversationIDs });
 }
 
 describe("a person's inbox against a relay", () => {
-	test("holds mentions and the latest reply of each participated thread, newest first, even after the thread is read", async () => {
+	test("holds mentions, direct messages, channel posts, and latest participated thread replies newest first, skipping unparticipated thread replies", async () => {
+		seedDefaultConversations();
 		const ownRoot = post(reader, "channel-1", 600);
 		post(writer, "channel-1", 500, replyTo(ownRoot));
 		const latestReply = post(writer, "channel-1", 300, replyTo(ownRoot));
 		const mention = post(writer, "dm-1", 400, [["p", readerPubkey]]);
+		const directPost = post(writer, "dm-1", 350);
+		const everyonePost = post(writer, "channel-1", 280, [["mention", "everyone"]]);
 		const otherRoot = post(writer, "channel-1", 550);
 		post(writer, "channel-1", 250, replyTo(otherRoot));
 		post(writer, "channel-elsewhere", 100, [["p", readerPubkey]]);
 		post(reader, "channel-1", 50, [["p", readerPubkey]]);
-		post(writer, "channel-1", 40);
+		const channelPost = post(writer, "channel-1", 40);
 
 		const { items } = await inboxUntil();
 
 		expect(items.map((item) => [item.message.id, item.reason, item.isUnread])).toEqual([
+			[channelPost.id, "channel", false],
+			[everyonePost.id, "mention", false],
 			[latestReply.id, "thread_reply", false],
+			[directPost.id, "direct", false],
 			[mention.id, "mention", false],
+			[otherRoot.id, "channel", false],
 		]);
-		expect(items[0]?.message.parentID).toBe(ownRoot.id);
+		expect(items[2]?.message.parentID).toBe(ownRoot.id);
+	});
+
+	test("excludes hidden direct messages, archived channels, and excluded conversations including their mentions and threads", async () => {
+		seedDefaultConversations();
+		joinChannel("channel-muted");
+		joinChannel("channel-archived", { isArchived: true });
+		joinChannel("dm-hidden", { isDM: true, isHidden: true });
+		const mutedRoot = post(reader, "channel-muted", 500);
+		post(writer, "channel-muted", 200, [["p", readerPubkey]]);
+		post(writer, "channel-muted", 180, replyTo(mutedRoot));
+		post(writer, "channel-muted", 160);
+		post(writer, "channel-archived", 150);
+		post(writer, "dm-hidden", 140);
+		const heardDirect = post(writer, "dm-1", 100);
+		const heardChannel = post(writer, "channel-1", 90);
+
+		const { items } = await inboxUntil(undefined, ["channel-muted"]);
+
+		expect(items.map((item) => [item.message.id, item.reason])).toEqual([
+			[heardChannel.id, "channel"],
+			[heardDirect.id, "direct"],
+		]);
 	});
 
 	test("includes replies to threads the reader joined by replying, and asks the relay whether each reply is unread", async () => {
+		seedDefaultConversations();
 		const startedByOther = post(writer, "channel-1", 600);
 		post(reader, "channel-1", 500, replyTo(startedByOther));
 		const unreadReply = post(writer, "channel-1", 300, replyTo(startedByOther));
@@ -179,20 +237,31 @@ describe("a person's inbox against a relay", () => {
 		expect(items.map((item) => [item.message.id, item.reason, item.isUnread])).toEqual([
 			[readReply.id, "thread_reply", false],
 			[unreadReply.id, "thread_reply", true],
+			[startedByOther.id, "channel", false],
 		]);
 	});
 
-	test("a mention is unread exactly when the relay says so", async () => {
-		const unread = post(writer, "channel-1", 200, [["p", readerPubkey]]);
-		const read = post(writer, "channel-1", 100, [["p", readerPubkey]]);
-		unreadMessageIDs.add(unread.id);
+	test("marks each entry unread exactly when the relay says so", async () => {
+		seedDefaultConversations();
+		const unreadMention = post(writer, "channel-1", 300, [["p", readerPubkey]]);
+		const unreadDirect = post(writer, "dm-1", 200);
+		const readChannel = post(writer, "channel-1", 100);
+		unreadMessageIDs.add(unreadMention.id);
+		unreadMessageIDs.add(unreadDirect.id);
 
 		const unreadOf = new Map((await inboxUntil()).items.map((item) => [item.message.id, item.isUnread]));
 
-		expect(unreadOf).toEqual(new Map([[read.id, false], [unread.id, true]]));
+		expect(unreadOf).toEqual(
+			new Map([
+				[readChannel.id, false],
+				[unreadDirect.id, true],
+				[unreadMention.id, true],
+			]),
+		);
 	});
 
 	test("taken-back entries leave the inbox, deleted latest replies fall back to the previous surviving reply, and edits show latest wording", async () => {
+		seedDefaultConversations();
 		const taken = post(writer, "channel-1", 20, [["p", readerPubkey]], "oops");
 		const edited = post(writer, "channel-1", 10, [["p", readerPubkey]], "first wording");
 		const root = post(reader, "channel-1", 100);
@@ -213,13 +282,20 @@ describe("a person's inbox against a relay", () => {
 		]);
 	});
 
-	test("asked until a moment, paginates across both mentions and participated thread replies", async () => {
+	test("asked until a moment, paginates across mentions, direct messages, channel posts, and participated thread replies", async () => {
+		seedDefaultConversations();
 		const recentRoot = post(reader, "channel-1", 20_000);
 		const recentReply = post(writer, "channel-1", 5, replyTo(recentRoot));
 		unreadThreads = [{ channelID: "channel-1", rootID: recentRoot.id, latestReplyID: recentReply.id }];
 		const olderRoot = post(reader, "channel-1", 30_000);
 		const olderReply = post(writer, "channel-1", 10_105, replyTo(olderRoot));
-		const older = Array.from({ length: 55 }, (_, index) => post(writer, "channel-1", 10_000 + index * 2, [["p", readerPubkey]]));
+		const older = Array.from({ length: 55 }, (_, index) =>
+			index % 3 === 0
+				? post(writer, "channel-1", 10_000 + index * 2, [["p", readerPubkey]])
+				: index % 3 === 1
+					? post(writer, "dm-1", 10_000 + index * 2)
+					: post(writer, "channel-1", 10_000 + index * 2),
+		);
 
 		const page = await inboxUntil(now - 10_000);
 
