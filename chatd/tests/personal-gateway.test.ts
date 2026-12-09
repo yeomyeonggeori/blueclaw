@@ -539,8 +539,8 @@ describe("person.inbox.list", () => {
 			mattermost: {
 				platform: "mattermost",
 				credentialKind: "mattermost-token",
-				listInbox: async (reader: unknown, until?: Date) => {
-					pages.push({ reader, until });
+				listInbox: async (reader: unknown, until?: Date, excludeConversationIDs?: string[]) => {
+					pages.push({ reader, until, excludeConversationIDs });
 					return { items: [], hasMoreBefore: false };
 				},
 			},
@@ -555,25 +555,33 @@ describe("person.inbox.list", () => {
 		const answer = await call("person.inbox.list", { actor }, gateways);
 
 		expect(answer.status).toBe(200);
-		expect(pages).toEqual([{ reader: actor, until: undefined }]);
+		expect(pages).toEqual([{ reader: actor, until: undefined, excludeConversationIDs: undefined }]);
 		expect(await answer.json()).toEqual({ items: [], hasMoreBefore: false, agentExternalID: "bot-1" });
 	});
 
-	test("asked until a moment, passes that moment to read the page before it", async () => {
+	test("asked until a moment and excluding muted conversations, passes both", async () => {
 		const actor = { kind: "mattermost-token", secret: "token" };
 		const { pages, gateways } = recordingInbox();
 
-		const answer = await call("person.inbox.list", { actor, until: "2026-10-12T05:00:00.000Z" }, gateways);
+		const answer = await call(
+			"person.inbox.list",
+			{ actor, until: "2026-10-12T05:00:00.000Z", excludeConversationIDs: ["channel-muted"] },
+			gateways,
+		);
 
 		expect(answer.status).toBe(200);
-		expect(pages).toEqual([{ reader: actor, until: new Date("2026-10-12T05:00:00.000Z") }]);
+		expect(pages).toEqual([
+			{ reader: actor, until: new Date("2026-10-12T05:00:00.000Z"), excludeConversationIDs: ["channel-muted"] },
+		]);
 	});
 
-	test("refuses an until that is not a time", async () => {
+	test("refuses an until that is not a time or an excludeConversationIDs that is not a list of ids", async () => {
 		const { gateways } = recordingInbox();
-		const answer = await call("person.inbox.list", { actor: { kind: "mattermost-token", secret: "token" }, until: "yesterday" }, gateways);
+		const badTime = await call("person.inbox.list", { actor: { kind: "mattermost-token", secret: "token" }, until: "yesterday" }, gateways);
+		const badExcludes = await call("person.inbox.list", { actor: { kind: "mattermost-token", secret: "token" }, excludeConversationIDs: [123] }, gateways);
 
-		expect(answer.status).toBe(400);
+		expect(badTime.status).toBe(400);
+		expect(badExcludes.status).toBe(400);
 	});
 });
 

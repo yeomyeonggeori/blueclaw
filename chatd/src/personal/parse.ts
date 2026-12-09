@@ -28,6 +28,7 @@ export type PersonRequest = {
 	emoji?: string;
 	before?: string;
 	until?: string;
+	excludeConversationIDs?: string[];
 	query?: string;
 	name?: string;
 	externalID?: string;
@@ -100,6 +101,7 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		emoji: optionalText(record, "emoji"),
 		before: optionalText(record, "before"),
 		until: optionalText(record, "until"),
+		excludeConversationIDs: optionalStringList(record, "excludeConversationIDs"),
 		query: optionalText(record, "query"),
 		name: optionalText(record, "name"),
 		externalID: optionalText(record, "externalID"),
@@ -150,6 +152,15 @@ function parseMentions(record: Record<string, unknown>): PersonalMentions | unde
 		throw new MalformedRequest("mentions.externalIDs must be a list of ids");
 	}
 	return { externalIDs: externalIDs as string[], isEveryone: mentions.isEveryone === true };
+}
+
+function optionalStringList(record: Record<string, unknown>, field: string): string[] | undefined {
+	const given = record[field];
+	if (given === undefined) return undefined;
+	if (!Array.isArray(given) || given.some((entry) => typeof entry !== "string")) {
+		throw new MalformedRequest(`${field} must be a list of ids`);
+	}
+	return given as string[];
 }
 
 function parseAttachments(record: Record<string, unknown>): AttachmentAlreadyKept[] {

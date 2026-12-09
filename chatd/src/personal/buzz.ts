@@ -345,12 +345,13 @@ class BuzzPersonalGateway implements PersonalGateway {
 		return await markEveryChannelReadAsUser(this.settings.relayURL, actor.secret);
 	}
 
-	async listInbox(actor: ActorCredential, until?: Date): Promise<PersonalInbox> {
+	async listInbox(actor: ActorCredential, until?: Date, excludeConversationIDs?: string[]): Promise<PersonalInbox> {
 		this.require(actor);
 		const inbox = await listInboxAsUser({
 			relayURL: this.settings.relayURL,
 			userSecretHex: actor.secret,
 			untilSeconds: until ? Math.floor(until.getTime() / 1000) : undefined,
+			excludeConversationIDs,
 			authTagJSON: this.settings.authTagJSON,
 		});
 		const items = inbox.items.map((item) => ({

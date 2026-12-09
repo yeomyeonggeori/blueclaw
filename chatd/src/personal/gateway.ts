@@ -103,8 +103,10 @@ export type PersonalMessageMatch = Pick<
 	"id" | "conversationID" | "parentID" | "authorExternalID" | "body" | "postedAt"
 >;
 
+export type PersonalInboxReason = "mention" | "direct" | "thread_reply" | "channel";
+
 export type PersonalInboxItem = {
-	reason: "mention" | "thread_reply";
+	reason: PersonalInboxReason;
 	message: PersonalMessageMatch;
 	isUnread: boolean;
 };
@@ -228,7 +230,7 @@ export interface PersonalGateway {
 	deleteChannel(actor: ActorCredential, conversationID: string): Promise<void>;
 	markReadThrough(actor: ActorCredential, conversationID: string, messageID: string, threadRootID?: string): Promise<void>;
 	markEveryConversationRead(actor: ActorCredential): Promise<string[]>;
-	listInbox(actor: ActorCredential, until?: Date): Promise<PersonalInbox>;
+	listInbox(actor: ActorCredential, until?: Date, excludeConversationIDs?: string[]): Promise<PersonalInbox>;
 	listMessages(
 		actor: ActorCredential,
 		conversationID: string,
