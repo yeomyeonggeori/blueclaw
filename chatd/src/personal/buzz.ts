@@ -71,7 +71,7 @@ import {
 	ReadRefused,
 } from "./gateway.ts";
 import { createBuzzArrivalWatch, type BuzzArrivalWatch } from "./buzz-arrival-watch.ts";
-import { personalMessageOf } from "./personal-message.ts";
+import { personalAttachmentsOf, personalMessageOf } from "./personal-message.ts";
 
 export type BuzzPersonalSettings = {
 	relayURL: string;
@@ -364,6 +364,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 				authorExternalID: item.message.authorPubkeyHex,
 				body: item.message.body,
 				postedAt: item.message.postedAt,
+				attachments: personalAttachmentsOf(item.message.attachments),
 			},
 		}));
 		return { items, hasMoreBefore: inbox.hasMoreBefore };
@@ -411,6 +412,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			authorExternalID: match.authorPubkeyHex,
 			body: match.body,
 			postedAt: match.postedAt,
+			attachments: personalAttachmentsOf(match.attachments),
 		}));
 	}
 

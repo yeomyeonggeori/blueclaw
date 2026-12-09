@@ -316,3 +316,26 @@ describe("a person's inbox against a relay", () => {
 		expect(last.hasMoreBefore).toBe(false);
 	});
 });
+
+describe("an inbox message that carries a file", () => {
+	test("names the file beside the body, so a preview can say a picture arrived instead of quoting its link", async () => {
+		seedDefaultConversations();
+		const pictureURL = "https://blossom.example.com/picture-digest.png";
+		const picture = post(
+			writer,
+			"dm-1",
+			100,
+			[["imeta", `url ${pictureURL}`, "m image/png", "size 2048", "x picture-digest", "filename receipt.png"]],
+			`![receipt.png](${pictureURL})`,
+		);
+
+		const { items } = await inboxUntil();
+
+		expect(items.map((item) => [item.message.id, item.message.attachments])).toEqual([
+			[
+				picture.id,
+				[{ url: pictureURL, contentType: "image/png", sizeBytes: 2048, filename: "receipt.png", digest: "picture-digest" }],
+			],
+		]);
+	});
+});
