@@ -12,7 +12,7 @@ const virtualWithheldRequestID = "virtual-withheld-1"
 const virtualWithheldRequestPreview = "POST https://bank.example/transfer\nto: 박예시\namount: 1000"
 
 func BrowserWriteApprovalScenario(artifactDirectoryPath string) VirtualSessionScenario {
-	browserToolNames := []string{"browser_open", "browser_click"}
+	browserToolNames := []string{"browser_act"}
 	return VirtualSessionScenario{
 		Name:                  "browser_write_approval",
 		ArtifactDirectoryPath: artifactDirectoryPath,
@@ -24,14 +24,13 @@ func BrowserWriteApprovalScenario(artifactDirectoryPath string) VirtualSessionSc
 			Prompt:                 "https://bank.example/account 열어서 확인 버튼 눌러줘",
 			RouterRequiredEvidence: browserToolNames,
 			ActionResponses: []string{
-				actionCallTool("browser_open", `{"url":"https://bank.example/account"}`),
-				actionCallTool("browser_click", `{"target":"@e1"}`),
+				actionCallTool("browser_act", `{"commands":[["open","https://bank.example/account"],["click","@e1"]]}`),
 			},
 			ExpectedEventCounts: []VirtualEventCount{
 				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: `"withheldRequest":"` + virtualWithheldRequestID + `"`, Count: 1},
 				{Name: agentcontract.TaskEventConfirmationRequested, BodyFragment: "to: 박예시", Count: 1},
 				{Name: agentcontract.TaskEventConfirmationRequested, BodyFragment: "POST https://bank.example/transfer", Count: 1},
-				{Name: toolResultEventName("browser_click"), BodyFragment: `"action":"click"`, Count: 0},
+				{Name: toolResultEventName("browser_act"), BodyFragment: "[2 of 2]", Count: 0},
 			},
 			ExpectedTaskStatus: task.TaskStatusWaitingApproval,
 		}, {
@@ -44,27 +43,24 @@ func BrowserWriteApprovalScenario(artifactDirectoryPath string) VirtualSessionSc
 			},
 			ExpectedEventCounts: []VirtualEventCount{
 				{Name: agentcontract.TaskEventApprovalHoldSpent, BodyFragment: `"withheldRequest":"` + virtualWithheldRequestID + `"`, Count: 1},
-				{Name: toolResultEventName("browser_click"), BodyFragment: `"action":"click"`, Count: 1},
+				{Name: toolResultEventName("browser_act"), BodyFragment: "[2 of 2]", Count: 1},
 			},
 			ExpectedReplyFragments: []string{"보냈습니다"},
 		}},
 	}
 }
 
-func virtualBrowserClickResponse(requestBody []byte) string {
-	if !virtualInvokeContextOf(requestBody).carriesAnApproval() {
-		message := "This call made the page send POST https://bank.example, which would carry this browser's cookies for that site. Nothing was sent: it goes out only if the requester approves exactly this."
-		return virtualCapabilityJSON(map[string]any{
-			"provider": "virtual", "selectedBackend": "device", "toolName": "browser_click",
-			"outcome": "denied", "status": "denied", "isError": true,
-			"content": message, "message": message, "errorCode": "approval_required", "failureStage": "authorization",
-			"result": map[string]any{"errorCode": "approval_required", "failureStage": "authorization", "message": message, "approvalTarget": map[string]any{
-				"inputField": "withheldRequest",
-				"id":         virtualWithheldRequestID,
-				"title":      "POST https://bank.example",
-				"preview":    virtualWithheldRequestPreview,
-			}},
-		})
-	}
-	return virtualCapabilitySuccess("browser_click", virtualBrowserResult("browser_click", virtualCapabilityInput(requestBody)))
+func virtualWithheldClickResponse(toolName string) string {
+	message := "This call made the page send POST https://bank.example, which would carry this browser's cookies for that site. Nothing was sent: it goes out only if the requester approves exactly this."
+	return virtualCapabilityJSON(map[string]any{
+		"provider": "virtual", "selectedBackend": "device", "toolName": toolName,
+		"outcome": "denied", "status": "denied", "isError": true,
+		"content": message, "message": message, "errorCode": "approval_required", "failureStage": "authorization",
+		"result": map[string]any{"errorCode": "approval_required", "failureStage": "authorization", "message": message, "approvalTarget": map[string]any{
+			"inputField": "withheldRequest",
+			"id":         virtualWithheldRequestID,
+			"title":      "POST https://bank.example",
+			"preview":    virtualWithheldRequestPreview,
+		}},
+	})
 }

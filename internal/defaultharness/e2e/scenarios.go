@@ -222,7 +222,7 @@ func WebSearchAcceptanceScenario(artifactDirectoryPath string) VirtualSessionSce
 }
 
 func BrowserFormAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
-	browserToolNames := []string{"browser_open", "browser_fill", "browser_select", "browser_press", "browser_wait"}
+	browserToolNames := []string{"browser_act"}
 	return VirtualSessionScenario{
 		Name:                  "browser_form_acceptance",
 		ArtifactDirectoryPath: artifactDirectoryPath,
@@ -234,24 +234,15 @@ func BrowserFormAcceptanceScenario(artifactDirectoryPath string) VirtualSessionS
 			Prompt:                 "https://forms.example.test/signup 신청서에 이름은 이샘플, 팀은 지원으로 골라서 제출하고 접수 문구가 뜰 때까지 기다려줘",
 			RouterRequiredEvidence: browserToolNames,
 			ActionResponses: []string{
-				actionCallTool("browser_open", `{"url":"https://forms.example.test/signup"}`),
-				actionCallTool("browser_fill", `{"target":"@e2","text":"이샘플"}`),
-				actionCallTool("browser_select", `{"target":"@e3","value":"support"}`),
-				actionCallTool("browser_press", `{"key":"Enter"}`),
-				actionCallTool("browser_wait", `{"selector":"#received"}`),
+				actionCallTool("browser_act", `{"commands":[["open","https://forms.example.test/signup"],["fill","@e2","이샘플"],["select","@e3","support"],["press","Enter"],["wait","--fn","document.querySelector('#received')"]]}`),
 				actionFinishMessage("이샘플 이름으로 지원팀을 골라 제출했고 접수 문구를 확인했습니다."),
 			},
 			ExpectedToolCalls: browserToolNames,
-			ExpectedSequence: []string{
-				toolRequestedEventName("browser_open"), toolResultEventName("browser_open"),
-				toolRequestedEventName("browser_fill"), toolResultEventName("browser_fill"),
-				toolRequestedEventName("browser_select"), toolResultEventName("browser_select"),
-				toolRequestedEventName("browser_press"), toolResultEventName("browser_press"),
-				toolRequestedEventName("browser_wait"), toolResultEventName("browser_wait"),
-			},
+			ExpectedSequence:  []string{toolRequestedEventName("browser_act"), toolResultEventName("browser_act")},
 			ExpectedEventCounts: []VirtualEventCount{
-				{Name: toolRequestedEventName("browser_fill"), BodyFragment: "이샘플", Count: 1},
-				{Name: toolRequestedEventName("browser_select"), BodyFragment: "support", Count: 1},
+				{Name: toolRequestedEventName("browser_act"), BodyFragment: "이샘플", Count: 1},
+				{Name: toolRequestedEventName("browser_act"), BodyFragment: "support", Count: 1},
+				{Name: toolResultEventName("browser_act"), BodyFragment: "[5 of 5]", Count: 1},
 			},
 			ForbiddenEvents:        []string{agentcontract.TaskEventAgentNoProgressLoopStopped},
 			ExpectedReplyFragments: []string{"접수"},
