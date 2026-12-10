@@ -23,10 +23,14 @@ const freshnessSeconds = 10 * 60;
 const typingFreshnessSeconds = 8;
 const rememberedEventLimit = 10_000;
 
+export type ConversationKind = "dm" | "group";
+
 export type Arrival = {
 	conversationID: string;
+	conversationKind?: ConversationKind;
 	messageID: string;
 	authorExternalID: string;
+	authorIsTheAgent?: true;
 	recipientExternalIDs: string[];
 	preview: string;
 	attachmentKinds: AttachmentKind[];
@@ -56,6 +60,7 @@ export type ArrivalWatchDependencies = {
 	tellTyping: (typingURL: string, typing: Typing) => Promise<void>;
 	tellWithdrawal: (withdrawalsURL: string, withdrawal: Withdrawal) => Promise<void>;
 	now: () => number;
+	agentExternalID?: string;
 };
 
 type Watcher = {
@@ -63,6 +68,7 @@ type Watcher = {
 	relay: BuzzRelayClient;
 	connecting: Promise<void>;
 	participantsByChannel: Map<string, string[]>;
+	conversationKindByChannel: Map<string, ConversationKind>;
 	subscribedChannelIDs: Set<string>;
 	listedAtSeconds: number;
 	listingsStarted: number;
@@ -70,7 +76,11 @@ type Watcher = {
 	renewedAt: number;
 };
 
-export function createBuzzArrivalWatch(relayURL: string, authTagJSON: string | undefined): BuzzArrivalWatch {
+export function createBuzzArrivalWatch(
+	relayURL: string,
+	authTagJSON: string | undefined,
+	agentExternalID: string,
+): BuzzArrivalWatch {
 	return new BuzzArrivalWatch({
 		openRelay: (userSecretHex) => createBuzzRelayClient(relayURL, userSecretHex, authTagJSON),
 		listConversations: (userSecretHex) => listUserConversations(relayURL, userSecretHex, { withProfiles: false }),
@@ -78,6 +88,7 @@ export function createBuzzArrivalWatch(relayURL: string, authTagJSON: string | u
 		tellTyping: postToTheRelay,
 		tellWithdrawal: postToTheRelay,
 		now: () => Date.now(),
+		agentExternalID,
 	});
 }
 
@@ -142,6 +153,7 @@ export class BuzzArrivalWatch {
 				),
 			),
 			participantsByChannel: new Map(),
+			conversationKindByChannel: new Map(),
 			subscribedChannelIDs: new Set(),
 			listedAtSeconds: openedAtSeconds,
 			listingsStarted: 0,
@@ -161,6 +173,9 @@ export class BuzzArrivalWatch {
 		watcher.listingsApplied = listing;
 		watcher.participantsByChannel = new Map(
 			conversations.map((conversation) => [conversation.channelID, conversation.participantPubkeyHexes]),
+		);
+		watcher.conversationKindByChannel = new Map(
+			conversations.map((conversation): [string, ConversationKind] => [conversation.channelID, conversation.isDM ? "dm" : "group"]),
 		);
 		const joinedChannelIDs = [...watcher.participantsByChannel.keys()].filter(
 			(channelID) => !watcher.subscribedChannelIDs.has(channelID),
@@ -239,8 +254,10 @@ export class BuzzArrivalWatch {
 		this.remember(event.id);
 		const arrival: Arrival = {
 			conversationID: channelID,
+			...conversationKindOf(watcher, channelID),
 			messageID: event.id,
 			authorExternalID: event.pubkey,
+			...this.authorshipOf(event),
 			recipientExternalIDs: watcher.participantsByChannel.get(channelID) ?? [],
 			...arrivalPreviewOf(event),
 			...(watcher.listingsApplied === watcher.listingsStarted
@@ -265,14 +282,21 @@ export class BuzzArrivalWatch {
 		this.remember(event.id);
 		const arrival: Arrival = {
 			conversationID: channelID,
+			...conversationKindOf(watcher, channelID),
 			messageID,
 			authorExternalID: event.pubkey,
+			...this.authorshipOf(event),
 			recipientExternalIDs,
 			...arrivalPreviewOf(event),
 		};
 		void this.dependencies
 			.tell(this.arrivalsURL, arrival)
 			.catch((reason) => reportWatchFailure(`edit of ${messageID} in ${channelID}`, reason));
+	}
+
+	private authorshipOf(event: BuzzEvent): { authorIsTheAgent?: true } {
+		const agentExternalID = this.dependencies.agentExternalID;
+		return agentExternalID && event.pubkey === agentExternalID ? { authorIsTheAgent: true } : {};
 	}
 
 	private remember(eventID: string): void {
@@ -292,6 +316,11 @@ export class BuzzArrivalWatch {
 	private nowSeconds(): number {
 		return Math.floor(this.dependencies.now() / 1000);
 	}
+}
+
+function conversationKindOf(watcher: Watcher, channelID: string): { conversationKind?: ConversationKind } {
+	const conversationKind = watcher.conversationKindByChannel.get(channelID);
+	return conversationKind ? { conversationKind } : {};
 }
 
 async function postToTheRelay(url: string, heard: Arrival | Typing | Withdrawal): Promise<void> {

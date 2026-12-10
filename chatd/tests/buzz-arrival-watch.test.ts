@@ -61,6 +61,10 @@ function conversation(channelID: string, participants: string[]): UserConversati
 	return { channelID, name: "", isDM: true, isPrivate: true, participantPubkeyHexes: participants };
 }
 
+function group(channelID: string, participants: string[]): UserConversation {
+	return { ...conversation(channelID, participants), isDM: false };
+}
+
 function message(id: string, channelID: string, author: string, createdAtMilliseconds: number): BuzzEvent {
 	return {
 		id,
@@ -94,7 +98,11 @@ function deliverTo(relay: FakeRelay, channelID: string, event: BuzzEvent): void 
 	}
 }
 
-function harness(conversationsBySecret: Map<string, UserConversation[]>, listing: () => Promise<void> = async () => {}) {
+function harness(
+	conversationsBySecret: Map<string, UserConversation[]>,
+	listing: () => Promise<void> = async () => {},
+	agentExternalID?: string,
+) {
 	const relays = new Map<string, FakeRelay>();
 	const told: Arrival[] = [];
 	const typed: Typing[] = [];
@@ -120,6 +128,7 @@ function harness(conversationsBySecret: Map<string, UserConversation[]>, listing
 			withdrawn.push(withdrawal);
 		},
 		now: () => now,
+		agentExternalID,
 	});
 	return {
 		watch,
@@ -154,6 +163,7 @@ describe("watching a person's conversations for arriving messages", () => {
 		expect(told).toEqual([
 			{
 				conversationID: "dm-1",
+				conversationKind: "dm",
 				messageID: "m-1",
 				authorExternalID: "alice",
 				recipientExternalIDs: ["alice", "bob"],
@@ -242,8 +252,43 @@ describe("watching a person's conversations for arriving messages", () => {
 		]);
 	});
 
+	test("an arriving message says whether its conversation is a direct message or a group", async () => {
+		const { watch, relays, told, now } = harness(
+			new Map([[aliceSecret, [conversation("dm-1", ["alice", "bob"]), group("group-1", ["alice", "bob", "carol"])]]]),
+		);
+		await watch.watch(aliceSecret, arrivalsURL);
+		const relay = openedRelay(relays, aliceSecret);
+
+		deliverTo(relay, "dm-1", message("m-dm", "dm-1", "bob", now()));
+		deliverTo(relay, "group-1", message("m-group", "group-1", "bob", now()));
+
+		expect(told.map((arrival) => [arrival.messageID, arrival.conversationKind])).toEqual([
+			["m-dm", "dm"],
+			["m-group", "group"],
+		]);
+	});
+
+	test("an arriving message says when the company's agent wrote it, by the agent's own key", async () => {
+		const { watch, relays, told, now } = harness(
+			new Map([[aliceSecret, [conversation("dm-agent", ["alice", "agent-key"]), conversation("dm-1", ["alice", "bob"])]]]),
+			async () => {},
+			"agent-key",
+		);
+		await watch.watch(aliceSecret, arrivalsURL);
+		const relay = openedRelay(relays, aliceSecret);
+
+		deliverTo(relay, "dm-agent", message("m-agent", "dm-agent", "agent-key", now()));
+		deliverTo(relay, "dm-1", message("m-person", "dm-1", "bob", now()));
+
+		expect(told.map((arrival) => [arrival.messageID, arrival.authorIsTheAgent])).toEqual([
+			["m-agent", true],
+			["m-person", undefined],
+		]);
+		expect(told[1]).not.toHaveProperty("authorIsTheAgent");
+	});
+
 	test("an edit tells the people it calls on again, under the message it changed", async () => {
-		const room = conversation("channel-1", ["alice", "bob", "carol"]);
+		const room = group("channel-1", ["alice", "bob", "carol"]);
 		const { watch, relays, told, now } = harness(new Map([[aliceSecret, [room]]]));
 		await watch.watch(aliceSecret, arrivalsURL);
 		const edit: BuzzEvent = {
@@ -258,6 +303,7 @@ describe("watching a person's conversations for arriving messages", () => {
 		expect(told).toEqual([
 			{
 				conversationID: "channel-1",
+				conversationKind: "group",
 				messageID: "m-1",
 				authorExternalID: "alice",
 				recipientExternalIDs: ["bob"],
