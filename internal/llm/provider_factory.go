@@ -63,6 +63,7 @@ func endpointTierProviderFactory(tiers map[string][]config.ModelEndpointConfigur
 				provider = rungProvider
 				continue
 			}
+			rungProvider.HandTransientFailuresBack()
 			provider = FallbackLanguageModelProvider{
 				PrimaryProvider:           rungProvider,
 				FallbackProvider:          provider,
@@ -75,7 +76,7 @@ func endpointTierProviderFactory(tiers map[string][]config.ModelEndpointConfigur
 	}
 }
 
-func endpointProvider(endpointConfiguration config.ModelEndpointConfiguration) (LanguageModelProvider, error) {
+func endpointProvider(endpointConfiguration config.ModelEndpointConfiguration) (*openaicompatible.Provider, error) {
 	apiKey, errorValue := endpointAPIKey(endpointConfiguration)
 	if errorValue != nil {
 		return nil, errorValue
@@ -83,6 +84,7 @@ func endpointProvider(endpointConfiguration config.ModelEndpointConfiguration) (
 	provider, errorValue := openaicompatible.Endpoint{
 		URL:             endpointConfiguration.Endpoint,
 		ModelName:       endpointConfiguration.Model,
+		FallbackModels:  endpointConfiguration.FallbackModels,
 		APIKey:          apiKey,
 		ProviderOrder:   endpointConfiguration.ProviderOrder,
 		ProviderSort:    endpointConfiguration.ProviderSort,

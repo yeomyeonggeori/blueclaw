@@ -110,6 +110,7 @@ type LanguageModelConfiguration struct {
 type ModelEndpointConfiguration struct {
 	Endpoint             string   `json:"endpoint"`
 	Model                string   `json:"model"`
+	FallbackModels       []string `json:"fallbackModels,omitempty"`
 	APIKeyPath           string   `json:"apiKeyPath,omitempty"`
 	APIKeyEnvironment    string   `json:"apiKeyEnvironment,omitempty"`
 	ProviderOrder        []string `json:"providerOrder,omitempty"`
