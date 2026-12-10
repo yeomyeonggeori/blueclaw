@@ -95,7 +95,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 		private readonly adapter: BuzzAdapter,
 		private readonly settings: BuzzPersonalSettings,
 	) {
-		this.arrivals = createBuzzArrivalWatch(settings.relayURL, settings.authTagJSON);
+		this.arrivals = createBuzzArrivalWatch(settings.relayURL, settings.authTagJSON, adapter.botPubkey);
 	}
 
 	async watchArrivals(
