@@ -41,6 +41,7 @@ type TaskLauncher struct {
 	companyLocaleProvider         func() string
 	approvalGate                  *approvalgate.Gate
 	observeTask                   func(TaskLaunchRequest) func(TaskLaunchResult, error)
+	rehearsal                     *Rehearsal
 }
 
 func (taskLauncher *TaskLauncher) UseTaskObserver(observer func(TaskLaunchRequest) func(TaskLaunchResult, error)) {
@@ -723,6 +724,7 @@ func (taskLauncher *TaskLauncher) agentTurnRequestForLaunch(request TaskLaunchRe
 		AgentIdentity:              taskLauncher.agentIdentity(),
 		Voice:                      request.voice,
 		CheckpointSender:           request.CheckpointSender,
+		AvailableSkills:            taskLauncher.selectableLearnedSkills(request.RequesterPersonID),
 	}
 	turnRequest.HostInstruction = hostInstructionForRequest(turnRequest)
 	if requesterPersona := persona.RenderUserInstruction(request.requesterPersona); requesterPersona != "" {
@@ -800,7 +802,8 @@ func (taskLauncher *TaskLauncher) toolCatalogRequestForLaunch(request TaskLaunch
 		ProfileName:   profileName,
 		Prompt:        request.Prompt,
 		RecordCatalog: request.RecordCatalog,
-		ToolCallGate: taskLauncher.approvalGate.TurnGate(approvalgate.TurnContext{
+		Rehearsal:     taskLauncher.rehearsal,
+		ToolCallGate: taskLauncher.toolCallGateFor(approvalgate.TurnContext{
 			RequesterPersonID: request.RequesterPersonID,
 			RequesterEmail:    request.RequesterEmail,
 			ResponseLanguage:  request.ResponseLanguage,
@@ -889,4 +892,16 @@ func personAccessForLaunch(request TaskLaunchRequest) policy.PersonAccess {
 		personAccess.PersonID = strings.TrimSpace(request.RequesterPersonID)
 	}
 	return personAccess
+}
+
+func (taskLauncher *TaskLauncher) toolCallGateFor(turnContext approvalgate.TurnContext) toolcontract.ToolCallGate {
+	if taskLauncher.rehearsal != nil {
+		return heldEffectGate{}
+	}
+	return taskLauncher.approvalGate.TurnGate(turnContext)
+}
+
+func (taskLauncher *TaskLauncher) selectableLearnedSkills(requesterPersonID string) []agentcontract.SkillInstruction {
+	learnedSkills := taskLauncher.toolCatalogBuilder.learnedSkillsFor(ToolCatalogRequest{RequesterPersonID: requesterPersonID, Rehearsal: taskLauncher.rehearsal})
+	return learnedSkillInstructions(rehearsedSkills(learnedSkills))
 }

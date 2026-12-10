@@ -27,9 +27,10 @@ func (failingLearningModel) GenerateStructuredResponse(context.Context, model.St
 }
 
 type blockingLearningModel struct {
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
+	decision string
+	entered  chan struct{}
+	release  chan struct{}
+	once     sync.Once
 }
 
 func (model *blockingLearningModel) GenerateResponse(context.Context, string) (string, error) {
@@ -39,7 +40,7 @@ func (reviewModel *blockingLearningModel) GenerateStructuredResponse(ctx context
 	reviewModel.once.Do(func() { close(reviewModel.entered) })
 	select {
 	case <-reviewModel.release:
-		return model.StructuredResponse{Content: `{"action":"keep","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","soulDocument":"","evidenceIDs":[],"reason":"keep"}`}, nil
+		return model.StructuredResponse{Content: reviewModel.decision}, nil
 	case <-ctx.Done():
 		return model.StructuredResponse{}, ctx.Err()
 	}
@@ -113,12 +114,13 @@ func TestCoordinatorDoesNotCommitWhenForegroundTaskStartsDuringReview(t *testing
 	if errorValue := store.UpdateSettings(Settings{Enabled: true, ActiveLimit: 20}); errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	model := &blockingLearningModel{entered: make(chan struct{}), release: make(chan struct{})}
+	model := &blockingLearningModel{decision: createMeetingNotesDecision("task-3"), entered: make(chan struct{}), release: make(chan struct{})}
 	coordinator, errorValue := NewCoordinator(root, store, Reviewer{Model: model}, nil)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	_ = coordinator.Observe(Experience{TaskID: "task-3", Audience: "company", Outcome: []byte(`{"ok":true}`)})
+	coordinator.UseRehearsal(&skillAwareRehearser{}, Judge{Model: preferFollowedProcedureOn("회의록")})
+	_ = coordinator.Observe(Experience{TaskID: "task-3", Audience: "company", Request: "회의록 정리해줘", Outcome: []byte(`{"ok":true}`)})
 	coordinator.state.LastObserved = time.Now().UTC().Add(-6 * time.Minute)
 	coordinator.state.LastReview = time.Now().UTC().Add(-2 * time.Hour)
 	done := make(chan error, 1)
@@ -316,7 +318,7 @@ func TestCoordinatorClaimBatchKeepsSerializedEvidenceWithinBudget(t *testing.T) 
 		if errorValue := coordinator.Observe(Experience{
 			TaskID:   fmt.Sprintf("task-%d", taskNumber),
 			Audience: "company",
-			Request:  strings.Repeat("request ", 3000),
+			Request:  strings.Repeat("x", 30000),
 			Outcome:  []byte(`{"ok":true}`),
 		}); errorValue != nil {
 			t.Fatal(errorValue)
@@ -329,8 +331,8 @@ func TestCoordinatorClaimBatchKeepsSerializedEvidenceWithinBudget(t *testing.T) 
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	if len(batch) != 2 || len(coordinator.state.Pending) != 18 {
-		t.Fatalf("expected byte-bounded batch of two with eighteen pending, got batch=%d pending=%d", len(batch), len(coordinator.state.Pending))
+	if len(batch) != 3 || len(coordinator.state.Pending) != 17 {
+		t.Fatalf("expected byte-bounded batch of three with seventeen pending, got batch=%d pending=%d", len(batch), len(coordinator.state.Pending))
 	}
 	serializedBytes := 0
 	for _, experience := range batch {

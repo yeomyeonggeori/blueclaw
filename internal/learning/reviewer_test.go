@@ -36,14 +36,3 @@ func TestReviewerRejectsUnsupportedEvidenceProposal(t *testing.T) {
 		t.Fatal("expected invented evidence to be rejected")
 	}
 }
-
-func TestReviewerSecondAssessmentRejectsProposal(t *testing.T) {
-	model := &syntheticReviewerModel{responses: []string{
-		`{"action":"soul","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","soulDocument":"{\"schemaVersion\":1}","evidenceIDs":["task-1"],"reason":"observed pattern"}`,
-		`{"supported":false,"reason":"isolated evidence"}`,
-	}}
-	decision, traces, errorValue := (Reviewer{Model: model}).Review(context.Background(), ReviewInput{Experience: []Experience{{TaskID: "task-1", Audience: "company"}}, Soul: []byte(`{"schemaVersion":1}`)})
-	if errorValue != nil || decision.Action != "keep" || len(traces) != 2 || model.calls != 2 {
-		t.Fatalf("unexpected assessment result: %+v %v", decision, errorValue)
-	}
-}

@@ -39,7 +39,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) refreshRecordIndex(request ToolCat
 		return ""
 	}
 	key := source + "\x00" + strings.ToLower(strings.TrimSpace(request.RequesterEmail))
-	cursor, isDue, failure := toolCatalogBuilder.recordIndexRefreshes.begin(key, time.Now())
+	cursor, isDue, failure := toolCatalogBuilder.caches.recordIndexRefreshes.begin(key, time.Now())
 	if !isDue {
 		return failure
 	}
@@ -48,7 +48,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) refreshRecordIndex(request ToolCat
 		ctx, cancel := context.WithTimeout(context.Background(), recordIndexRefreshTimeout)
 		defer cancel()
 		reached, errorValue := listIntoRecordIndex(ctx, request, index, source, cursor)
-		toolCatalogBuilder.recordIndexRefreshes.finish(key, reached, errorValue)
+		toolCatalogBuilder.caches.recordIndexRefreshes.finish(key, reached, errorValue)
 	}()
 	return failure
 }

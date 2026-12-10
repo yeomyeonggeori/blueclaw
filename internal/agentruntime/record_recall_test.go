@@ -163,7 +163,7 @@ func waitForRecordIndexRefresh(t *testing.T, toolCatalogBuilder *ToolCatalogBuil
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if !toolCatalogBuilder.recordIndexRefreshes.isAnyRunning() {
+		if !toolCatalogBuilder.caches.recordIndexRefreshes.isAnyRunning() {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -222,7 +222,7 @@ func TestRecordIndexListsOnlyWhatChangedSinceItsLastListing(t *testing.T) {
 	toolCatalogBuilder.recallFromTheRecord(ctx, request, rentQuestion, recallReachAtLaunch)
 	waitForRecordIndexRefresh(t, toolCatalogBuilder)
 	toolCatalogBuilder.recallFromTheRecord(ctx, request, rentQuestion, recallReachAtLaunch)
-	toolCatalogBuilder.recordIndexRefreshes.makeDue()
+	toolCatalogBuilder.caches.recordIndexRefreshes.makeDue()
 	toolCatalogBuilder.recallFromTheRecord(ctx, request, rentQuestion, recallReachAtLaunch)
 	waitForRecordIndexRefresh(t, toolCatalogBuilder)
 

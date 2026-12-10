@@ -38,6 +38,7 @@ type agentKernel struct {
 	toolCatalog                       toolCatalogEndpoint
 	harness                           agentcontract.Harness
 	harnessName                       string
+	rehearsalStage                    func() agentruntime.RehearsalStage
 	skillRetriever                    agentcontract.SkillRetriever
 	refreshSkillIndex                 func(context.Context)
 	startupError                      error
@@ -92,6 +93,7 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	kernel.harnessName = harnessName
 	kernel.startupError = selectionError
 	kernel.harness, kernel.skillRetriever = startAgentHarness(runtimeConfiguration, harnessFactory, kernel, services)
+	kernel.rehearsalStage = rehearsalStageOf(runtimeConfiguration, harnessFactory, kernel, services)
 	kernel.refreshSkillIndex = newSkillIndexRefresher(kernel.skillRetriever, kernel.instructionBundleLoader)
 	return kernel
 }

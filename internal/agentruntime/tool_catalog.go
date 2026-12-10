@@ -51,11 +51,7 @@ type ToolCatalogBuilder struct {
 
 	recordCatalog                   RecordCatalogClient
 	recordCatalogDivergenceReporter func(RecordCatalogDivergence)
-	recordCatalogMutex              sync.Mutex
-	recordCatalogByRequester        map[string]discoveredCatalog
-	recordIndexRefreshes            recordIndexRefreshes
-
-	taskContextMutex sync.Mutex
+	caches                          *toolCatalogCaches
 
 	scriptHost               *ScriptHost
 	scriptHostURL            string
@@ -70,6 +66,7 @@ type toolHandlerContext struct {
 }
 
 type ToolCatalogRequest struct {
+	Rehearsal                  *Rehearsal
 	ProfileName                string
 	ToolCallGate               toolcontract.ToolCallGate
 	Prompt                     string
@@ -111,10 +108,24 @@ type historyToolInput struct {
 	Limit         int    `json:"limit"`
 }
 
+type toolCatalogCaches struct {
+	recordCatalogMutex       sync.Mutex
+	recordCatalogByRequester map[string]discoveredCatalog
+	recordIndexRefreshes     recordIndexRefreshes
+	taskContextMutex         sync.Mutex
+}
+
 func NewToolCatalogBuilder() *ToolCatalogBuilder {
 	return &ToolCatalogBuilder{
 		workspaceRootPath: "/workspace",
+		caches:            &toolCatalogCaches{},
 	}
+}
+
+func (toolCatalogBuilder *ToolCatalogBuilder) onTaskRunService(taskRunService *task.TaskRunService) *ToolCatalogBuilder {
+	sibling := *toolCatalogBuilder
+	sibling.taskRunService = taskRunService
+	return &sibling
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) UseCompanyProvider(companyProvider func() agentcontract.CompanyContext) {

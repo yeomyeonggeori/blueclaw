@@ -403,11 +403,13 @@ A briefing run may call only `task_list`, `event_list`, `conversation_history`, 
 
 ## Learning
 
-Learning is a background review that turns finished work into learned skills and soul revisions.
+Learning is a background review that turns finished work into learned skills.
 
-It is off until enabled in `/admin/api/agent-learning/settings`. The worker checks every minute and reviews only when no foreground task is active, at least five minutes after the last observation and an hour after the last review, at most three times per UTC day. A batch holds at most 20 experiences from a single audience and 48 KiB of evidence, so evidence never crosses between audiences.
+It is off until enabled in `/admin/api/agent-learning/settings`. The worker checks every minute and reviews only when no foreground task is active, at least five minutes after the last observation and an hour after the last review, at most three times per UTC day. A batch holds at most 20 experiences from a single audience and 96 KiB of evidence, so evidence never crosses between audiences. Each experience keeps the request, how the task ended and an excerpt of every ledger event, with the excerpt budget split evenly so the write a task ended on is kept as surely as the reads before it.
 
-The reviewer answers with a closed schema: `keep`, `create`, `revise`, `replace`, `retire` or `soul`, citing 1 to 20 evidence IDs, and an independent assessment turns an unsupported change into `keep`. At most 20 learned skills are active, each capped at 8 KiB and 300 lines. Soul revisions are appended to `.blueclaw/state/persona/soul-history.json`. Operators list, retire, restore and protect learned skills and read the soul history under `/admin/api/agent-learning/*`.
+The reviewer answers with a closed schema: `keep`, `create`, `revise`, `replace`, `retire` or `soul`, citing 1 to 20 evidence IDs. A skill change then has to survive a rehearsal. The cited requests, and up to two other recent requests from the same person, run again through the real launcher twice: once with the current learned skills and once with the proposed ones. A rehearsal keeps a ledger of its own, runs reads as the requester, and holds every other call, recording what it would have done. A judge model compares each pair without being told which run carries the change. The change is adopted when a rehearsal of the evidence went better and no rehearsal went worse, and a retirement is adopted when nothing went worse. Each review record keeps its trials and the reason.
+
+Only the bundled harness rehearses, because an external harness answers tool calls through a gate of its own; under any other harness nothing is adopted. A soul change is recorded for an administrator and never applied by the reviewer. Adopted skills carry the verification `rehearsed` and join the skills the agent chooses from on every turn, while learned skills from before rehearsal stay reachable through `skill_search`. At most 20 learned skills are active, each capped at 8 KiB and 300 lines. Operators list, retire, restore and protect learned skills and read the soul history under `/admin/api/agent-learning/*`.
 
 ## ACP sessions
 

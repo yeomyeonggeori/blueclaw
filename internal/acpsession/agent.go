@@ -61,6 +61,12 @@ func (session openSession) catalog() agentruntime.RecordCatalogClient {
 	return session.recordCatalog
 }
 
+func (agent *Agent) sessionCatalog(sessionID acp.SessionId) agentruntime.RecordCatalogClient {
+	agent.mutex.RLock()
+	defer agent.mutex.RUnlock()
+	return agent.sessions[sessionID].catalog()
+}
+
 type Agent struct {
 	taskLauncher       TaskLauncher
 	directory          PersonDirectory

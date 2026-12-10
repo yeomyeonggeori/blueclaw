@@ -73,9 +73,9 @@ func (toolCatalogBuilder *ToolCatalogBuilder) discoveredRecordTools(request Tool
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) freshDiscovery(requesterEmail string) ([]capability.ToolDescriptor, bool) {
-	toolCatalogBuilder.recordCatalogMutex.Lock()
-	defer toolCatalogBuilder.recordCatalogMutex.Unlock()
-	cached, isKnown := toolCatalogBuilder.recordCatalogByRequester[requesterEmail]
+	toolCatalogBuilder.caches.recordCatalogMutex.Lock()
+	defer toolCatalogBuilder.caches.recordCatalogMutex.Unlock()
+	cached, isKnown := toolCatalogBuilder.caches.recordCatalogByRequester[requesterEmail]
 	if !isKnown || time.Since(cached.discoveredAt) > recordCatalogDiscoveryAge {
 		return nil, false
 	}
@@ -83,12 +83,12 @@ func (toolCatalogBuilder *ToolCatalogBuilder) freshDiscovery(requesterEmail stri
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) keepDiscovery(requesterEmail string, descriptors []capability.ToolDescriptor) {
-	toolCatalogBuilder.recordCatalogMutex.Lock()
-	defer toolCatalogBuilder.recordCatalogMutex.Unlock()
-	if toolCatalogBuilder.recordCatalogByRequester == nil {
-		toolCatalogBuilder.recordCatalogByRequester = map[string]discoveredCatalog{}
+	toolCatalogBuilder.caches.recordCatalogMutex.Lock()
+	defer toolCatalogBuilder.caches.recordCatalogMutex.Unlock()
+	if toolCatalogBuilder.caches.recordCatalogByRequester == nil {
+		toolCatalogBuilder.caches.recordCatalogByRequester = map[string]discoveredCatalog{}
 	}
-	toolCatalogBuilder.recordCatalogByRequester[requesterEmail] = discoveredCatalog{
+	toolCatalogBuilder.caches.recordCatalogByRequester[requesterEmail] = discoveredCatalog{
 		descriptors:  descriptors,
 		discoveredAt: time.Now(),
 	}
