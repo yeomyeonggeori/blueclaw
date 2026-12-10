@@ -6,6 +6,7 @@
         {
           "endpoint": "${BLUECLAW_MODEL_ENDPOINT}",
           "model": "${BLUECLAW_MODEL}",
+          "fallbackModels": [],
           "apiKeyEnvironment": "OPENROUTER_API_KEY",
           "providerSort": "throughput",
           "reasoningEffort": "minimal"
@@ -15,6 +16,7 @@
         {
           "endpoint": "${BLUECLAW_MODEL_ENDPOINT}",
           "model": "${BLUECLAW_MODEL}",
+          "fallbackModels": [],
           "apiKeyEnvironment": "OPENROUTER_API_KEY",
           "providerSort": "throughput",
           "reasoningEffort": "low"
@@ -24,6 +26,7 @@
         {
           "endpoint": "${BLUECLAW_MODEL_ENDPOINT}",
           "model": "${BLUECLAW_MODEL}",
+          "fallbackModels": [],
           "apiKeyEnvironment": "OPENROUTER_API_KEY",
           "providerSort": "throughput",
           "reasoningEffort": "medium"
@@ -33,6 +36,7 @@
         {
           "endpoint": "${BLUECLAW_MODEL_ENDPOINT}",
           "model": "${BLUECLAW_MODEL}",
+          "fallbackModels": [],
           "apiKeyEnvironment": "OPENROUTER_API_KEY",
           "providerSort": "throughput",
           "reasoningEffort": "high"
@@ -42,6 +46,7 @@
         {
           "endpoint": "${BLUECLAW_MODEL_ENDPOINT}",
           "model": "${BLUECLAW_MODEL}",
+          "fallbackModels": [],
           "apiKeyEnvironment": "OPENROUTER_API_KEY",
           "providerSort": "throughput",
           "reasoningEffort": "xhigh"
@@ -51,6 +56,7 @@
         {
           "endpoint": "${BLUECLAW_MODEL_ENDPOINT}",
           "model": "${BLUECLAW_MODEL}",
+          "fallbackModels": [],
           "apiKeyEnvironment": "OPENROUTER_API_KEY",
           "providerSort": "throughput",
           "reasoningEffort": "max"
