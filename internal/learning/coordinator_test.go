@@ -5,14 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/yeomyeonggeori/blueclaw/internal/persona"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
@@ -27,9 +25,10 @@ func (failingLearningModel) GenerateStructuredResponse(context.Context, model.St
 }
 
 type blockingLearningModel struct {
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
+	decision string
+	entered  chan struct{}
+	release  chan struct{}
+	once     sync.Once
 }
 
 func (model *blockingLearningModel) GenerateResponse(context.Context, string) (string, error) {
@@ -39,7 +38,7 @@ func (reviewModel *blockingLearningModel) GenerateStructuredResponse(ctx context
 	reviewModel.once.Do(func() { close(reviewModel.entered) })
 	select {
 	case <-reviewModel.release:
-		return model.StructuredResponse{Content: `{"action":"keep","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","soulDocument":"","evidenceIDs":[],"reason":"keep"}`}, nil
+		return model.StructuredResponse{Content: reviewModel.decision}, nil
 	case <-ctx.Done():
 		return model.StructuredResponse{}, ctx.Err()
 	}
@@ -82,7 +81,7 @@ func TestCoordinatorReviewPersistsEvidenceCursorAcrossRestart(t *testing.T) {
 	if errorValue := store.UpdateSettings(Settings{Enabled: true, ActiveLimit: 20}); errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	model := &syntheticReviewerModel{responses: []string{`{"action":"keep","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","soulDocument":"","evidenceIDs":[],"reason":"keep"}`}}
+	model := &syntheticReviewerModel{responses: []string{`{"action":"keep","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","evidenceIDs":[],"reason":"keep"}`}}
 	coordinator, errorValue := NewCoordinator(root, store, Reviewer{Model: model}, nil)
 	if errorValue != nil {
 		t.Fatal(errorValue)
@@ -113,12 +112,13 @@ func TestCoordinatorDoesNotCommitWhenForegroundTaskStartsDuringReview(t *testing
 	if errorValue := store.UpdateSettings(Settings{Enabled: true, ActiveLimit: 20}); errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	model := &blockingLearningModel{entered: make(chan struct{}), release: make(chan struct{})}
+	model := &blockingLearningModel{decision: createMeetingNotesDecision("task-3"), entered: make(chan struct{}), release: make(chan struct{})}
 	coordinator, errorValue := NewCoordinator(root, store, Reviewer{Model: model}, nil)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	_ = coordinator.Observe(Experience{TaskID: "task-3", Audience: "company", Outcome: []byte(`{"ok":true}`)})
+	coordinator.UseRehearsal(&skillAwareRehearser{}, Judge{Model: preferFollowedProcedureOn("회의록")})
+	_ = coordinator.Observe(Experience{TaskID: "task-3", Audience: "company", Request: "회의록 정리해줘", Outcome: []byte(`{"ok":true}`)})
 	coordinator.state.LastObserved = time.Now().UTC().Add(-6 * time.Minute)
 	coordinator.state.LastReview = time.Now().UTC().Add(-2 * time.Hour)
 	done := make(chan error, 1)
@@ -164,36 +164,6 @@ func TestCoordinatorRecoversInFlightBatchAfterRestart(t *testing.T) {
 	}
 	if len(restarted.state.InFlight) != 0 || len(restarted.state.Pending) != 1 || len(restarted.state.ReviewedIDs) != 0 {
 		t.Fatalf("in-flight batch was not recovered: %+v", restarted.state)
-	}
-}
-
-func TestCoordinatorRequeuesBatchWhenSoulCannotBeRead(t *testing.T) {
-	root := t.TempDir()
-	store, errorValue := Open(filepath.Join(root, "skills.json"), 20)
-	if errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	if errorValue := store.UpdateSettings(Settings{Enabled: true, ActiveLimit: 20}); errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	if errorValue := os.WriteFile(filepath.Join(root, persona.SoulFileName), []byte(`{"schemaVersion":1,"unknown":true}`), 0o600); errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	coordinator, errorValue := NewCoordinator(root, store, Reviewer{Model: failingLearningModel{}}, nil)
-	if errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	if errorValue := coordinator.Observe(Experience{TaskID: "invalid-soul", Audience: "company", Outcome: []byte(`{"ok":true}`)}); errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	now := time.Now().UTC()
-	coordinator.state.LastObserved = now.Add(-6 * time.Minute)
-	coordinator.state.LastReview = now.Add(-2 * time.Hour)
-	if errorValue := coordinator.ReviewPending(context.Background(), now); errorValue == nil {
-		t.Fatal("expected invalid soul failure")
-	}
-	if len(coordinator.state.InFlight) != 0 || len(coordinator.state.Pending) != 1 || coordinator.state.Pending[0].TaskID != "invalid-soul" {
-		t.Fatalf("soul failure lost evidence: %+v", coordinator.state)
 	}
 }
 
@@ -316,7 +286,7 @@ func TestCoordinatorClaimBatchKeepsSerializedEvidenceWithinBudget(t *testing.T) 
 		if errorValue := coordinator.Observe(Experience{
 			TaskID:   fmt.Sprintf("task-%d", taskNumber),
 			Audience: "company",
-			Request:  strings.Repeat("request ", 3000),
+			Request:  strings.Repeat("x", 30000),
 			Outcome:  []byte(`{"ok":true}`),
 		}); errorValue != nil {
 			t.Fatal(errorValue)
@@ -329,8 +299,8 @@ func TestCoordinatorClaimBatchKeepsSerializedEvidenceWithinBudget(t *testing.T) 
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	if len(batch) != 2 || len(coordinator.state.Pending) != 18 {
-		t.Fatalf("expected byte-bounded batch of two with eighteen pending, got batch=%d pending=%d", len(batch), len(coordinator.state.Pending))
+	if len(batch) != 3 || len(coordinator.state.Pending) != 17 {
+		t.Fatalf("expected byte-bounded batch of three with seventeen pending, got batch=%d pending=%d", len(batch), len(coordinator.state.Pending))
 	}
 	serializedBytes := 0
 	for _, experience := range batch {
@@ -392,7 +362,7 @@ func TestCoordinatorOverviewShowsEveryAudienceAndReviewsWithoutTraces(t *testing
 	if errorValue := store.UpdateSettings(Settings{Enabled: true, ActiveLimit: 20}); errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	keep := `{"action":"keep","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","soulDocument":"","evidenceIDs":[],"reason":"no durable improvement"}`
+	keep := `{"action":"keep","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","evidenceIDs":[],"reason":"no durable improvement"}`
 	coordinator, errorValue := NewCoordinator(root, store, Reviewer{Model: &syntheticReviewerModel{responses: []string{keep}}}, nil)
 	if errorValue != nil {
 		t.Fatal(errorValue)

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
 	"github.com/yeomyeonggeori/blueclaw/internal/mcpserver"
 )
@@ -49,6 +50,14 @@ func (routes *SessionRoutes) routeFor(platform string, conversationID string) (s
 	defer routes.mutex.RUnlock()
 	route, isFound := routes.routes[conversationKey(platform, conversationID)]
 	return route, isFound
+}
+
+func (routes *SessionRoutes) RecordCatalogFor(platform string, conversationID string) agentruntime.RecordCatalogClient {
+	route, isFound := routes.routeFor(platform, conversationID)
+	if !isFound {
+		return nil
+	}
+	return route.agent.sessionCatalog(route.sessionID)
 }
 
 func (routes *SessionRoutes) Serves(platform string, conversationID string) bool {

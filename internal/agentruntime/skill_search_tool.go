@@ -151,7 +151,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) registerSkillSearchTool(toolRegist
 func (toolCatalogBuilder *ToolCatalogBuilder) searchSkills(toolContext context.Context, input skillSearchToolInput, handlerContext toolHandlerContext, availableToolSet *toolcontract.ToolSet) (toolcontract.ToolResult, error) {
 	instructionBundle := toolCatalogBuilder.instructionBundleLoader()
 	visibleInstructions := agentcontract.VisibleSkillInstructionsForRequester(instructionBundle.Skills, handlerContext.request.PersonAccess.Circles)
-	visibleInstructions = mergeLearnedSkillInstructions(visibleInstructions, toolCatalogBuilder.learnedSkills(handlerContext.request.RequesterPersonID))
+	visibleInstructions = mergeLearnedSkillInstructions(visibleInstructions, learnedSkillInstructions(toolCatalogBuilder.learnedSkillsFor(handlerContext.request)))
 	availableInstructions := toolCatalogBuilder.skillRetriever.Available(agentcontract.AgentRequest{ToolSet: availableToolSet}, visibleInstructions)
 	if strings.TrimSpace(input.Name) != "" {
 		return skillSearchNameResult(availableInstructions, input.Name), nil
@@ -164,13 +164,27 @@ func (toolCatalogBuilder *ToolCatalogBuilder) searchSkills(toolContext context.C
 	return successfulSkillSearchResult(searchSkillSearchResult(availableInstructions, retrievalResult, searchSkillResultLimit(input.Limit))), nil
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) learnedSkills(requesterPersonID string) []agentcontract.SkillInstruction {
-	if toolCatalogBuilder.learnedSkillLoader == nil || strings.TrimSpace(requesterPersonID) == "" {
+func (toolCatalogBuilder *ToolCatalogBuilder) learnedSkillsFor(request ToolCatalogRequest) []learning.Skill {
+	if request.Rehearsal != nil {
+		return rehearsedSkills(request.Rehearsal.LearnedSkills)
+	}
+	if toolCatalogBuilder.learnedSkillLoader == nil || strings.TrimSpace(request.RequesterPersonID) == "" {
 		return nil
 	}
-	audience := "person:" + strings.TrimSpace(requesterPersonID)
-	return learnedSkillInstructions(toolCatalogBuilder.learnedSkillLoader(audience))
+	return rehearsedSkills(toolCatalogBuilder.learnedSkillLoader(learningAudiencePersonPrefix + strings.TrimSpace(request.RequesterPersonID)))
 }
+
+func rehearsedSkills(skills []learning.Skill) []learning.Skill {
+	rehearsed := []learning.Skill{}
+	for _, learnedSkill := range skills {
+		if learnedSkill.Verification == learning.VerificationRehearsed {
+			rehearsed = append(rehearsed, learnedSkill)
+		}
+	}
+	return rehearsed
+}
+
+const learnedSkillNamePrefix = "learned/"
 
 func learnedSkillInstructions(skills []learning.Skill) []agentcontract.SkillInstruction {
 	instructions := make([]agentcontract.SkillInstruction, 0, len(skills))
@@ -185,12 +199,12 @@ func learnedSkillInstructions(skills []learning.Skill) []agentcontract.SkillInst
 		}
 		digest := sha256.Sum256([]byte(instruction))
 		instructions = append(instructions, agentcontract.SkillInstruction{
-			Name:        "learned/" + learnedSkill.ID,
+			Name:        learnedSkillNamePrefix + learnedSkill.ID,
 			Description: firstNonEmptyString(strings.TrimSpace(learnedSkill.Description), strings.TrimSpace(parsed.Description)),
 			Prompt:      instruction,
 			Source: agentcontract.InstructionSource{
 				Path:      "learned://" + learnedSkill.Audience + "/" + learnedSkill.ID + "/SKILL.md",
-				SkillName: "learned/" + learnedSkill.ID,
+				SkillName: learnedSkillNamePrefix + learnedSkill.ID,
 				ByteSize:  len([]byte(instruction)),
 				SHA256:    fmt.Sprintf("%x", digest),
 			},

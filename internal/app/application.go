@@ -155,7 +155,7 @@ func newApplicationComponents(runtimeConfiguration config.RuntimeConfiguration, 
 	components.memory = newMemoryComponents(runtimeConfiguration, components.kernel, components.services, components.directory.identityService, logger)
 	useMemoryMergingPersonRepository(&components)
 	components.learningStore, components.startupError = openLearningStore(runtimeConfiguration.Terminal.WorkspaceRootPath)
-	learningCoordinator, learningError := newLearningCoordinator(runtimeConfiguration, components.learningStore, components.kernel.taskTierLanguageModels.Low, logger)
+	learningCoordinator, learningError := newLearningCoordinator(runtimeConfiguration, components.learningStore, components.kernel.taskTierLanguageModels.High, logger)
 	components.learningCoordinator = learningCoordinator
 	components.startupError = firstNonNilError(components.startupError, learningError)
 	components.backupCoordinator = backup.NewCoordinator(buildBackupManifest(runtimeConfiguration, components.foundation.database))
@@ -179,6 +179,7 @@ func newApplicationComponents(runtimeConfiguration config.RuntimeConfiguration, 
 	components.toolCatalogBuilder.UseToolSelector(components.kernel.toolSelector)
 	components.taskLauncher = newTaskLauncher(runtimeConfiguration, components.foundation, components.directory, components.kernel, components.services, components.toolCatalogBuilder)
 	components.taskLauncher.UseTaskObserver(learningTaskObserver(components.learningCoordinator, components.services.taskRunService))
+	rehearser := useRehearsedLearning(components.learningCoordinator, components.taskLauncher, components.kernel)
 	components.schedulePoller = newSchedulePoller(runtimeConfiguration, components.services, components.directory.identityService, components.taskLauncher, components.taskIntakeController, logger)
 	configureBriefings(components.schedulePoller, runtimeConfiguration, components.directory, components.kernel, logger)
 	logger.Info("application.initializing", "stage", "connector_runtime")
@@ -193,6 +194,9 @@ func newApplicationComponents(runtimeConfiguration config.RuntimeConfiguration, 
 	components.connectorRuntime.RegisterAdapter(apiconnector.NewAdapter(components.directory.identityService, components.agentReplyStore))
 	components.connectorEventHandler = httpserver.NewConnectorEventHandler(components.connectorRuntime, inbound.admitsConnectorHTTPEvent())
 	components.acpSessionServer = newACPSessionServer(inbound, components.kernel, components.directory, components.taskLauncher, components.connectorRuntime, components.services.taskRunService, components.trustedClock, logger)
+	if rehearser != nil && components.acpSessionServer != nil {
+		rehearser.UseRecordCatalogs(components.acpSessionServer.RecordCatalogFor)
+	}
 	logger.Info("application.initializing", "stage", "router")
 	components.protocolIdentity = newProtocolIdentity(runtimeConfiguration, components.kernel.capabilityClient)
 	components.startupError = firstNonNilError(components.foundation.startupError, components.kernel.startupError, components.startupError)

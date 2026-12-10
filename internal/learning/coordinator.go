@@ -13,7 +13,13 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/persona"
 )
 
-const maxReviewEvidenceBytes = 48 * 1024
+const (
+	maxReviewEvidenceBytes   = 96 * 1024
+	maximumRecentExperiences = 40
+	maximumPastReviews       = 5
+	reviewTimeout            = 20 * time.Minute
+	followWindow             = 24 * time.Hour
+)
 
 type SoulRevision = persona.SoulRevision
 
@@ -21,6 +27,7 @@ type ReviewRecord struct {
 	ID       string        `json:"id"`
 	Audience string        `json:"audience"`
 	Decision Decision      `json:"decision"`
+	Adoption *Adoption     `json:"adoption,omitempty"`
 	Traces   []ReviewTrace `json:"traces,omitempty"`
 	Error    string        `json:"error,omitempty"`
 }
@@ -29,6 +36,7 @@ type reflectionState struct {
 	Pending      []Experience `json:"pending"`
 	InFlight     []Experience `json:"inFlight,omitempty"`
 	ReviewedIDs  []string     `json:"reviewedIDs"`
+	Recent       []Experience `json:"recent,omitempty"`
 	LastObserved time.Time    `json:"lastObserved"`
 	LastReview   time.Time    `json:"lastReview"`
 	ReviewDay    string       `json:"reviewDay"`
@@ -39,6 +47,8 @@ type Coordinator struct {
 	mutex       sync.Mutex
 	store       *Store
 	reviewer    Reviewer
+	rehearser   Rehearser
+	judge       Judge
 	root        string
 	state       reflectionState
 	tools       func() []string
@@ -51,6 +61,13 @@ func (coordinator *Coordinator) UseAvailableTools(tools func() []string) {
 	coordinator.mutex.Lock()
 	defer coordinator.mutex.Unlock()
 	coordinator.tools = tools
+}
+
+func (coordinator *Coordinator) UseRehearsal(rehearser Rehearser, judge Judge) {
+	coordinator.mutex.Lock()
+	defer coordinator.mutex.Unlock()
+	coordinator.rehearser = rehearser
+	coordinator.judge = judge
 }
 
 func (coordinator *Coordinator) IsEnabled() bool {
@@ -114,9 +131,26 @@ func (coordinator *Coordinator) Observe(experience Experience) error {
 		return errors.New("learning evidence budget reached")
 	}
 	state := coordinator.state
+	experience.Follows = previousInConversation(append(append(append([]Experience{}, state.Recent...), state.InFlight...), state.Pending...), experience)
 	state.Pending = append(append([]Experience{}, state.Pending...), experience)
 	state.LastObserved = time.Now().UTC()
 	return coordinator.saveState(state)
+}
+
+func previousInConversation(earlier []Experience, experience Experience) string {
+	previous := Experience{}
+	for _, candidate := range earlier {
+		if experience.Origin.ConversationID == "" || candidate.Audience != experience.Audience || candidate.Origin.Platform != experience.Origin.Platform || candidate.Origin.ConversationID != experience.Origin.ConversationID {
+			continue
+		}
+		if experience.RecordedAt.Sub(candidate.RecordedAt) > followWindow || candidate.RecordedAt.After(experience.RecordedAt) {
+			continue
+		}
+		if previous.TaskID == "" || candidate.RecordedAt.After(previous.RecordedAt) {
+			previous = candidate
+		}
+	}
+	return previous.TaskID
 }
 
 func (coordinator *Coordinator) Run(ctx context.Context) {
@@ -140,27 +174,23 @@ func (coordinator *Coordinator) ReviewPending(ctx context.Context, now time.Time
 		return errorValue
 	}
 	defer func() { coordinator.mutex.Lock(); coordinator.reviewing = false; coordinator.mutex.Unlock() }()
-	soul, errorValue := persona.ReadSoulDocument(coordinator.root)
-	if os.IsNotExist(errorValue) {
-		soul = []byte(`{"schemaVersion":1}`)
-	} else if errorValue != nil {
-		return coordinator.requeuePreparationFailure(batch, errorValue)
-	}
-	if _, errorValue := persona.ParseSoul(soul); errorValue != nil {
-		return coordinator.requeuePreparationFailure(batch, errorValue)
-	}
-	input := ReviewInput{Experience: batch, Soul: soul, Skills: coordinator.store.List(batch[0].Audience, false), ActiveLimit: coordinator.store.Settings().ActiveLimit}
+	input := ReviewInput{Experience: batch, Skills: coordinator.store.List(batch[0].Audience, false), ActiveLimit: coordinator.store.Settings().ActiveLimit, History: coordinator.pastReviews(batch[0].Audience)}
 	if coordinator.tools != nil {
 		input.AvailableTools = coordinator.tools()
 	}
 	for _, experience := range batch {
 		input.AvailableTools = append(input.AvailableTools, experience.Tools...)
 	}
-	reviewContext, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	reviewContext, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
 	decision, traces, reviewError := coordinator.reviewer.Review(reviewContext, input)
 	record := ReviewRecord{ID: now.UTC().Format("20060102T150405.000000000"), Audience: batch[0].Audience, Decision: decision, Traces: traces}
-	if reviewError == nil {
+	if reviewError == nil && decision.Action != "keep" {
+		adoption, trialTraces := coordinator.rehearse(reviewContext, decision, input)
+		record.Adoption = &adoption
+		record.Traces = append(record.Traces, trialTraces...)
+	}
+	if reviewError == nil && record.Adoption != nil && record.Adoption.Adopted {
 		coordinator.mutex.Lock()
 		learningEnabled := coordinator.store != nil && coordinator.store.Settings().Enabled
 		foregroundActive := coordinator.activeTasks > 0
@@ -186,13 +216,6 @@ func (coordinator *Coordinator) ReviewPending(ctx context.Context, now time.Time
 	return reviewError
 }
 
-func (coordinator *Coordinator) requeuePreparationFailure(batch []Experience, reviewError error) error {
-	if requeueError := coordinator.requeueBatch(batch); requeueError != nil {
-		return fmt.Errorf("%w; requeue failed: %v", reviewError, requeueError)
-	}
-	return reviewError
-}
-
 func (coordinator *Coordinator) requeueBatch(batch []Experience) error {
 	coordinator.mutex.Lock()
 	defer coordinator.mutex.Unlock()
@@ -210,6 +233,10 @@ func (coordinator *Coordinator) completeBatch(batch []Experience) error {
 	state.ReviewedIDs = append([]string{}, state.ReviewedIDs...)
 	for _, experience := range batch {
 		state.ReviewedIDs = append(state.ReviewedIDs, experience.TaskID)
+	}
+	state.Recent = append(append([]Experience{}, state.Recent...), batch...)
+	if len(state.Recent) > maximumRecentExperiences {
+		state.Recent = state.Recent[len(state.Recent)-maximumRecentExperiences:]
 	}
 	if len(state.ReviewedIDs) > 2000 {
 		state.ReviewedIDs = state.ReviewedIDs[len(state.ReviewedIDs)-2000:]
@@ -272,39 +299,12 @@ func (coordinator *Coordinator) claimBatch(now time.Time) ([]Experience, error) 
 }
 
 func (coordinator *Coordinator) applyDecisionLocked(decision Decision, input ReviewInput) error {
-	if decision.Action == "keep" {
-		return nil
-	}
-	if decision.Action == "soul" {
-		return coordinator.applySoulLocked(decision, input.Soul)
-	}
-	skill := Skill{ID: decision.SkillID, Version: decision.ExpectedVersion, Audience: input.Experience[0].Audience, Description: decision.Description, Instruction: decision.Instruction, EvidenceIDs: decision.EvidenceIDs, Reason: decision.Reason, Verification: "evidence-reviewed", Status: "active"}
+	skill := Skill{ID: decision.SkillID, Version: decision.ExpectedVersion, Audience: input.Experience[0].Audience, Description: decision.Description, Instruction: decision.Instruction, EvidenceIDs: decision.EvidenceIDs, Reason: decision.Reason, Verification: VerificationRehearsed, Status: "active"}
 	expectedVersion := decision.ExpectedVersion
 	if decision.Action == "replace" {
 		expectedVersion = decision.ReplaceVersion
 	}
 	_, errorValue := coordinator.store.ApplyDecision(StoreDecision{Action: decision.Action, Skill: skill, ID: decision.SkillID, ReplaceID: decision.ReplaceID, ExpectedVersion: expectedVersion})
-	return errorValue
-}
-
-func (coordinator *Coordinator) applySoulLocked(decision Decision, expected json.RawMessage) error {
-	document, errorValue := persona.ParseSoul([]byte(decision.SoulDocument))
-	if errorValue != nil {
-		return errorValue
-	}
-	canonical, errorValue := persona.CanonicalSoul(document)
-	if errorValue != nil {
-		return errorValue
-	}
-	history, errorValue := persona.ReadSoulHistory(coordinator.root)
-	if errorValue != nil {
-		return errorValue
-	}
-	current := history[len(history)-1]
-	if string(current.Document) != string(expected) {
-		return errors.New("soul changed during reflection")
-	}
-	_, errorValue = persona.AppendSoulRevision(coordinator.root, current.Version, canonical, decision.Reason, decision.EvidenceIDs, "reflection", "")
 	return errorValue
 }
 
@@ -429,5 +429,95 @@ func readReviewWithoutTraces(path string) (ReviewRecord, error) {
 		return ReviewRecord{}, fmt.Errorf("learning review %s is invalid: %w", filepath.Base(path), errorValue)
 	}
 	review.Traces = nil
+	if review.Adoption != nil {
+		for trialIndex := range review.Adoption.Trials {
+			for pairIndex := range review.Adoption.Trials[trialIndex].Pairs {
+				review.Adoption.Trials[trialIndex].Pairs[pairIndex].Base = nil
+				review.Adoption.Trials[trialIndex].Pairs[pairIndex].Candidate = nil
+			}
+		}
+	}
 	return review, nil
+}
+
+func (coordinator *Coordinator) rehearse(ctx context.Context, decision Decision, input ReviewInput) (Adoption, []ReviewTrace) {
+	coordinator.mutex.Lock()
+	rehearser, judge, recent := coordinator.rehearser, coordinator.judge, append([]Experience{}, coordinator.state.Recent...)
+	coordinator.mutex.Unlock()
+	if rehearser == nil {
+		return Adoption{Reason: "no rehearsal stage is available to verify the change"}, nil
+	}
+	candidateSkills, errorValue := skillsAfter(input.Skills, decision, input.Experience[0].Audience)
+	if errorValue != nil {
+		return Adoption{Reason: errorValue.Error()}, nil
+	}
+	trials := []Trial{}
+	traces := []ReviewTrace{}
+	for _, planned := range planTrials(decision, input.Experience, recent) {
+		trial, trace := runTrial(ctx, rehearser, judge, planned, input, candidateSkills, changedSkillIDs(decision))
+		trials = append(trials, trial)
+		traces = append(traces, trace...)
+		if trial.Verdict != VerdictHelped && trial.Verdict != VerdictSame {
+			break
+		}
+	}
+	return adoptionOf(decision.Action, trials), traces
+}
+
+func runTrial(ctx context.Context, rehearser Rehearser, judge Judge, planned plannedTrial, input ReviewInput, candidateSkills []Skill, changed []string) (Trial, []ReviewTrace) {
+	first, traces := runTrialPair(ctx, rehearser, judge, planned.experience, input, candidateSkills, changed, 0)
+	trial := Trial{TaskID: planned.experience.TaskID, Role: planned.role, Pairs: []TrialPair{first}}
+	if first.Reached && planned.needsConfirmation(first.Verdict) {
+		confirmation, confirmationTraces := runTrialPair(ctx, rehearser, judge, planned.experience, input, candidateSkills, changed, 1)
+		trial.Pairs = append(trial.Pairs, confirmation)
+		traces = append(traces, confirmationTraces...)
+	}
+	trial.Verdict = verdictOfPairs(trial.Pairs)
+	return trial, traces
+}
+
+func runTrialPair(ctx context.Context, rehearser Rehearser, judge Judge, experience Experience, input ReviewInput, candidateSkills []Skill, changed []string, pairIndex int) (TrialPair, []ReviewTrace) {
+	pair := TrialPair{Verdict: VerdictUnrehearsed}
+	base, errorValue := rehearser.Rehearse(ctx, experience, input.Skills)
+	if errorValue != nil {
+		pair.Reason = "the current skills could not be rehearsed: " + errorValue.Error()
+		return pair, nil
+	}
+	pair.Base = base.Outcome
+	candidate, errorValue := rehearser.Rehearse(ctx, experience, candidateSkills)
+	if errorValue != nil {
+		pair.Reason = "the proposed skills could not be rehearsed: " + errorValue.Error()
+		return pair, nil
+	}
+	pair.Candidate = candidate.Outcome
+	pair.Reached = reachesAny(changed, base, candidate)
+	if !pair.Reached {
+		pair.Verdict, pair.Reason = VerdictSame, "the changed skill reached neither run, so any difference is not its doing"
+		return pair, nil
+	}
+	verdict, reason, trace, errorValue := judge.Compare(ctx, Comparison{Experience: experience, History: input.Experience, Base: base.Outcome, Candidate: candidate.Outcome, CandidateFirst: pairIndex%2 == 1})
+	if errorValue != nil {
+		pair.Reason = "the rehearsals could not be compared: " + errorValue.Error()
+		return pair, []ReviewTrace{trace}
+	}
+	pair.Verdict, pair.Reason = verdict, reason
+	return pair, []ReviewTrace{trace}
+}
+
+func (coordinator *Coordinator) pastReviews(audience string) []PastReview {
+	reviews, errorValue := coordinator.readReviews()
+	if errorValue != nil {
+		return nil
+	}
+	past := []PastReview{}
+	for _, review := range reviews {
+		if review.Audience != audience || review.Adoption == nil {
+			continue
+		}
+		past = append(past, PastReview{Action: review.Decision.Action, SkillID: review.Decision.SkillID, Reason: review.Decision.Reason, Adopted: review.Adoption.Adopted, Rehearsal: review.Adoption.Reason})
+	}
+	if len(past) > maximumPastReviews {
+		past = past[len(past)-maximumPastReviews:]
+	}
+	return past
 }

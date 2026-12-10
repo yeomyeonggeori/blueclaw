@@ -379,6 +379,11 @@ type VirtualSessionHarness struct {
 
 	schedules      *virtualSchedules
 	scheduleRunner agentruntime.ScheduleRunner
+
+	taskLauncher       *agentruntime.TaskLauncher
+	toolCatalogBuilder *agentruntime.ToolCatalogBuilder
+	rehearser          *agentruntime.Rehearser
+	capabilityService  *virtualCapabilityService
 }
 
 type virtualLanguageModelRequestRecorder interface {
@@ -934,7 +939,7 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	changeChecks := &scenarioChangeChecks{}
 	intakeDecisionModel := scenarioIntakeDecisionModel(scenario, turnScript, firstAvailableLanguageModel(intakeLanguageModel, highLanguageModel))
 	scenarioReader := scenarioApprovalReplyReader(scenario, intakeDecisionModel)
-	agentHarness, skillRetriever := virtualSessionAgentHarnessFactory(harnessdriver.Dependencies{
+	harnessDependencies := harnessdriver.Dependencies{
 		TaskRunStore: taskRunService,
 		TaskTierLanguageModels: agentcontract.TaskTierLanguageModels{
 			Low:    lowLanguageModel,
@@ -949,7 +954,8 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 		EmbeddingProvider:           scenario.EmbeddingProvider,
 		EmbeddingModelName:          scenario.EmbeddingModel,
 		DecisionModel:               scenarioHarnessDecisionModel(scenario, intakeDecisionModel, scenarioLoopDecisionModel(scenario, scriptedModel, changeChecks)),
-	})
+	}
+	agentHarness, skillRetriever := virtualSessionAgentHarnessFactory(harnessDependencies)
 
 	identityService := identity.NewIdentityService(virtualPolicyProjection(scenario.RequesterIsAdmin))
 	runtime := connectors.NewConnectorRuntime(identityService, agentHarness, taskRunService, taskEventService, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})))
@@ -968,11 +974,12 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	runtime.UseTaskRunService(taskRunService)
 	cleanup := func() { os.Remove(workspacePath) }
 	var capabilityClient capability.Client
+	var capabilityService *virtualCapabilityService
 	capabilityToolNames := virtualCapabilityToolNames(scenario)
 	if len(capabilityToolNames) > 0 {
 		var capabilityCleanup func()
 		var errorValue error
-		capabilityClient, capabilityCleanup, errorValue = startVirtualCapabilityServer(capabilityToolNames, workspacePath, scenario)
+		capabilityClient, capabilityService, capabilityCleanup, errorValue = startVirtualCapabilityServer(capabilityToolNames, workspacePath, scenario)
 		if errorValue != nil {
 			return nil, errorValue
 		}
@@ -1046,6 +1053,11 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 
 		schedules:      schedules,
 		scheduleRunner: agentruntime.NewScheduleRunner(virtualTaskLauncher),
+
+		taskLauncher:       virtualTaskLauncher,
+		toolCatalogBuilder: toolCatalogBuilder,
+		rehearser:          agentruntime.NewRehearser(virtualTaskLauncher, virtualRehearsalStage(harnessDependencies, highLanguageModel)),
+		capabilityService:  capabilityService,
 	}, nil
 }
 
@@ -1568,7 +1580,7 @@ func setOfNames(names []string) map[string]bool {
 	return set
 }
 
-func startVirtualCapabilityServer(toolNames []string, workspacePath string, scenario VirtualSessionScenario) (capability.Client, func(), error) {
+func startVirtualCapabilityServer(toolNames []string, workspacePath string, scenario VirtualSessionScenario) (capability.Client, *virtualCapabilityService, func(), error) {
 	service := &virtualCapabilityService{
 		toolNameByName:   setOfNames(toolNames),
 		workspacePath:    workspacePath,
@@ -1580,7 +1592,7 @@ func startVirtualCapabilityServer(toolNames []string, workspacePath string, scen
 	return capability.Client{
 		Endpoint:   server.URL,
 		HTTPClient: server.Client(),
-	}, server.Close, nil
+	}, service, server.Close, nil
 }
 
 func (service *virtualCapabilityService) handleRequest(responseWriter http.ResponseWriter, request *http.Request) {
@@ -2670,9 +2682,17 @@ func streamProgressObserver(writer io.Writer) func(task.RawTurnEvent) {
 }
 
 func (harness *VirtualSessionHarness) Run(ctx context.Context) (VirtualSessionResult, error) {
+	defer harness.Close()
+	return harness.RunTurns(ctx)
+}
+
+func (harness *VirtualSessionHarness) Close() {
 	if harness.cleanup != nil {
-		defer harness.cleanup()
+		harness.cleanup()
 	}
+}
+
+func (harness *VirtualSessionHarness) RunTurns(ctx context.Context) (VirtualSessionResult, error) {
 	if harness.scenario.ProgressWriter != nil {
 		unregisterProgress := harness.taskEventService.RegisterTurnObserver(streamProgressObserver(harness.scenario.ProgressWriter))
 		defer unregisterProgress()

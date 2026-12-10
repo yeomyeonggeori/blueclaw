@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
 )
 
 type Server struct {
@@ -21,6 +22,10 @@ type Server struct {
 }
 
 const socketMode = 0o660
+
+func (server *Server) RecordCatalogFor(platform string, conversationID string) agentruntime.RecordCatalogClient {
+	return server.sessionRoutes.RecordCatalogFor(platform, conversationID)
+}
 
 func NewServer(socketPath string, collaborators Collaborators, sessionRoutes *SessionRoutes, logger *slog.Logger) *Server {
 	return &Server{

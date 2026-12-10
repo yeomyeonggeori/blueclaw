@@ -70,8 +70,8 @@ func (toolCatalogBuilder *ToolCatalogBuilder) writeTaskContext(ctx context.Conte
 	if contextPath == "" {
 		return nil
 	}
-	toolCatalogBuilder.taskContextMutex.Lock()
-	defer toolCatalogBuilder.taskContextMutex.Unlock()
+	toolCatalogBuilder.caches.taskContextMutex.Lock()
+	defer toolCatalogBuilder.caches.taskContextMutex.Unlock()
 	document := toolCatalogBuilder.taskContextFor(request, toolcontract.TaskRunIDFromContext(ctx))
 	document.Records = append(recordedTaskRecords(ctx, actor, contextPath), newRecords...)
 	if errorValue := actor.MkdirAll(ctx, filepath.Dir(contextPath)); errorValue != nil {
