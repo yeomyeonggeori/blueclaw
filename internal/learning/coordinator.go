@@ -190,7 +190,8 @@ func (coordinator *Coordinator) ReviewPending(ctx context.Context, now time.Time
 	}
 	reviewContext, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
-	decision, traces, reviewError := coordinator.reviewerRecordedOn(batch[len(batch)-1].TaskID).Review(reviewContext, input)
+	newest := batch[len(batch)-1]
+	decision, traces, reviewError := coordinator.reviewer.Review(coordinator.modelCallLedger().on(reviewContext, newest.TaskID, PurposeReview), input)
 	record := ReviewRecord{ID: now.UTC().Format("20060102T150405.000000000"), Audience: batch[0].Audience, Decision: decision, Traces: traces}
 	if reviewError == nil && decision.Action != "keep" {
 		adoption, trialTraces := coordinator.rehearse(reviewContext, decision, input)
@@ -447,12 +448,10 @@ func readReviewWithoutTraces(path string) (ReviewRecord, error) {
 	return review, nil
 }
 
-func (coordinator *Coordinator) reviewerRecordedOn(taskID string) Reviewer {
+func (coordinator *Coordinator) modelCallLedger() ModelCallLedger {
 	coordinator.mutex.Lock()
 	defer coordinator.mutex.Unlock()
-	reviewer := coordinator.reviewer
-	reviewer.Model = coordinator.modelCalls.recording(reviewer.Model, taskID, PurposeReview)
-	return reviewer
+	return coordinator.modelCalls
 }
 
 type trialStage struct {
@@ -462,15 +461,9 @@ type trialStage struct {
 }
 
 func (stage trialStage) rehearse(ctx context.Context, experience Experience, skills []Skill) (Rehearsal, error) {
-	rehearsal, errorValue := stage.rehearser.Rehearse(ctx, experience, skills)
+	rehearsal, errorValue := stage.rehearser.Rehearse(stage.modelCalls.on(ctx, experience.TaskID, PurposeRehearsal), experience, skills)
 	stage.modelCalls.record(experience.TaskID, PurposeRehearsal, rehearsal.ModelCalls...)
 	return rehearsal, errorValue
-}
-
-func (stage trialStage) judgeRecordedOn(taskID string) Judge {
-	judge := stage.judge
-	judge.Model = stage.modelCalls.recording(judge.Model, taskID, PurposeJudgment)
-	return judge
 }
 
 func (coordinator *Coordinator) rehearse(ctx context.Context, decision Decision, input ReviewInput) (Adoption, []ReviewTrace) {
@@ -529,7 +522,7 @@ func runTrialPair(ctx context.Context, stage trialStage, experience Experience, 
 		pair.Verdict, pair.Reason = VerdictSame, "the changed skill reached neither run, so any difference is not its doing"
 		return pair, nil
 	}
-	verdict, reason, trace, errorValue := stage.judgeRecordedOn(experience.TaskID).Compare(ctx, Comparison{Experience: experience, History: input.Experience, Base: base.Outcome, Candidate: candidate.Outcome, CandidateFirst: pairIndex%2 == 1})
+	verdict, reason, trace, errorValue := stage.judge.Compare(stage.modelCalls.on(ctx, experience.TaskID, PurposeJudgment), Comparison{Experience: experience, History: input.Experience, Base: base.Outcome, Candidate: candidate.Outcome, CandidateFirst: pairIndex%2 == 1})
 	if errorValue != nil {
 		pair.Reason = "the rehearsals could not be compared: " + errorValue.Error()
 		return pair, []ReviewTrace{trace}

@@ -13,7 +13,7 @@ func rehearsalStageOf(runtimeConfiguration config.RuntimeConfiguration, harnessF
 		return nil
 	}
 	return func() agentruntime.RehearsalStage {
-		taskRunService, modelCalls := agentruntime.NewRehearsalLedger()
+		taskRunService, modelCalls := agentruntime.NewRehearsalTaskRuns()
 		stageServices := services
 		stageServices.taskRunService = taskRunService
 		stageServices.repositories.llmCall = nil

@@ -1,22 +1,16 @@
 package learning
 
 import (
-	"strings"
+	"context"
 
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
-	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
 const (
-	purposePrefix    = "learning."
-	PurposeReview    = purposePrefix + "review"
-	PurposeRehearsal = purposePrefix + "rehearsal"
-	PurposeJudgment  = purposePrefix + "judgment"
+	PurposeReview    = "learning.review"
+	PurposeRehearsal = "learning.rehearsal"
+	PurposeJudgment  = "learning.judgment"
 )
-
-func IsLearningPurpose(purpose string) bool {
-	return strings.HasPrefix(purpose, purposePrefix)
-}
 
 type ModelCallLedger func(taskID string, record agentcontract.LLMCallRecord)
 
@@ -30,11 +24,11 @@ func (ledger ModelCallLedger) record(taskID string, purpose string, records ...a
 	}
 }
 
-func (ledger ModelCallLedger) recording(languageModel model.LanguageModelProvider, taskID string, purpose string) model.LanguageModelProvider {
+func (ledger ModelCallLedger) on(ctx context.Context, taskID string, purpose string) context.Context {
 	if ledger == nil {
-		return languageModel
+		return ctx
 	}
-	return agentcontract.ObserveLanguageModel(languageModel, func(record agentcontract.LLMCallRecord) {
+	return agentcontract.WithLLMCallObserver(ctx, func(record agentcontract.LLMCallRecord) {
 		ledger.record(taskID, purpose, record)
 	})
 }

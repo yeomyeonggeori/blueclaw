@@ -28,7 +28,7 @@ type ModelCallCapture struct {
 	records map[string]agentcontract.LLMCallRecord
 }
 
-func NewRehearsalLedger() (*task.TaskRunService, *ModelCallCapture) {
+func NewRehearsalTaskRuns() (*task.TaskRunService, *ModelCallCapture) {
 	modelCalls := &ModelCallCapture{records: map[string]agentcontract.LLMCallRecord{}}
 	taskEventService := task.NewTaskEventService()
 	taskEventService.UseLLMCallRepository(modelCalls)
