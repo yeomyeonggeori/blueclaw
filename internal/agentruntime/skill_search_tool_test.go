@@ -160,7 +160,10 @@ func TestSkillSearchLoadsOnlyCurrentRequestersLearnedSkills(t *testing.T) {
 		if audience != "person:person-1" {
 			return []learning.Skill{{ID: "person-2-secret", Audience: audience, Description: "wrong audience", Instruction: "secret", Status: "active"}}
 		}
-		return []learning.Skill{{ID: "learned-procedure", Audience: audience, Version: 2, Description: "Learned procedure", Instruction: "Version two instructions.", Status: "active"}}
+		return []learning.Skill{
+			{ID: "learned-procedure", Audience: audience, Version: 2, Description: "Learned procedure", Instruction: "Version two instructions.", Status: "active", Verification: learning.VerificationRehearsed},
+			{ID: "never-rehearsed", Audience: audience, Version: 1, Description: "Reviewed before rehearsal existed", Instruction: "Unverified instructions.", Status: "active", Verification: "evidence-reviewed"},
+		}
 	})
 	toolSet := toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default", RequesterPersonID: "person-1"})
 	result := invokeSkillSearch(t, toolSet, json.RawMessage(`{"name":"learned/learned-procedure"}`))
@@ -172,6 +175,9 @@ func TestSkillSearchLoadsOnlyCurrentRequestersLearnedSkills(t *testing.T) {
 	}
 	if _, isFound := findSkillInstructionByName(retriever.instructions, "person-2-secret"); isFound {
 		t.Fatal("another person's learned skill was exposed")
+	}
+	if unrehearsed, _ := toolSet.Invoke(context.Background(), toolcontract.ToolInvocation{ToolName: toolcontract.SkillSearchToolName, Input: json.RawMessage(`{"name":"learned/never-rehearsed"}`)}); !unrehearsed.Failed() {
+		t.Fatal("a learned skill that never passed a rehearsal was offered through skill_search")
 	}
 }
 

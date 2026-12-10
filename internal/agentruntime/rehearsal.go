@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/learning"
@@ -38,24 +39,74 @@ func (rehearser *Rehearser) UseRecordCatalogs(recordCatalogs func(platform strin
 	rehearser.recordCatalogs = recordCatalogs
 }
 
-func (rehearser *Rehearser) Rehearse(ctx context.Context, experience learning.Experience, skills []learning.Skill) (json.RawMessage, error) {
+func (rehearser *Rehearser) Rehearse(ctx context.Context, experience learning.Experience, skills []learning.Skill) (learning.Rehearsal, error) {
 	request, errorValue := rehearser.requestFor(experience)
 	if errorValue != nil {
-		return nil, errorValue
+		return learning.Rehearsal{}, errorValue
 	}
+	rehearsal, hasTurnRun, errorValue := rehearser.rehearseOnce(ctx, request, skills)
+	if errorValue == nil && !hasTurnRun {
+		return learning.Rehearsal{}, errors.New("the rehearsed turn never ran")
+	}
+	return rehearsal, errorValue
+}
+
+func (rehearser *Rehearser) rehearseOnce(ctx context.Context, request TaskLaunchRequest, skills []learning.Skill) (learning.Rehearsal, bool, error) {
 	stage := rehearser.stageFor()
 	if stage.Harness == nil || stage.TaskRunService == nil || stage.LaunchFailureCompleter == nil {
-		return nil, errors.New("the rehearsal stage has no harness, ledger or failure completer")
+		return learning.Rehearsal{}, false, errors.New("the rehearsal stage has no harness, ledger or failure completer")
 	}
 	result, launchError := rehearser.launcher.rehearsingOn(stage, skills).launchTask(ctx, request)
 	taskRun := result.TurnResult.TaskRun
-	return learning.OutcomeOf(learning.RecordedRun{
+	events := stage.TaskRunService.ListTaskEvent(taskRun.TaskRunID)
+	outcome := learning.OutcomeOf(learning.RecordedRun{
 		TaskRun:       taskRun,
 		FinishMessage: result.TurnResult.FinishMessage,
 		ToolNames:     result.ToolNames,
-		Events:        stage.TaskRunService.ListTaskEvent(taskRun.TaskRunID),
+		Events:        events,
 		LaunchError:   launchError,
-	}), nil
+	})
+	rehearsal := learning.Rehearsal{Outcome: outcome, Reached: learnedSkillsReached(events)}
+	return rehearsal, launchError == nil && !hasLaunchStepError(events), nil
+}
+
+func learnedSkillsReached(events []agentcontract.TaskEvent) []string {
+	reached := []string{}
+	skillSearchRequested := agentcontract.ToolTaskEventName(toolcontract.SkillSearchToolName, agentcontract.ToolTaskEventRequestedSuffix)
+	for _, event := range events {
+		names := []string{}
+		switch event.Name {
+		case agentcontract.TaskEventAgentInstructionsLoaded:
+			var loaded struct {
+				ActiveGoal agentcontract.ActiveGoal `json:"activeGoal"`
+			}
+			if json.Unmarshal([]byte(event.Body), &loaded) == nil {
+				names = loaded.ActiveGoal.SelectedSkillNames
+			}
+		case skillSearchRequested:
+			var requested struct {
+				Input skillSearchToolInput `json:"input"`
+			}
+			if json.Unmarshal([]byte(event.Body), &requested) == nil {
+				names = []string{requested.Input.Name}
+			}
+		}
+		for _, name := range names {
+			if id, isLearned := strings.CutPrefix(strings.TrimSpace(name), learnedSkillNamePrefix); isLearned && !slices.Contains(reached, id) {
+				reached = append(reached, id)
+			}
+		}
+	}
+	return reached
+}
+
+func hasLaunchStepError(events []agentcontract.TaskEvent) bool {
+	for _, event := range events {
+		if event.Name == agentcontract.TaskEventAgentLaunchStepError {
+			return true
+		}
+	}
+	return false
 }
 
 func (rehearser *Rehearser) requestFor(experience learning.Experience) (TaskLaunchRequest, error) {

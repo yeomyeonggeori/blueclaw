@@ -2,7 +2,6 @@ package learning
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +9,12 @@ import (
 )
 
 type Rehearser interface {
-	Rehearse(ctx context.Context, experience Experience, skills []Skill) (json.RawMessage, error)
+	Rehearse(ctx context.Context, experience Experience, skills []Skill) (Rehearsal, error)
+}
+
+type Rehearsal struct {
+	Outcome json.RawMessage
+	Reached []string
 }
 
 const (
@@ -26,8 +30,6 @@ const (
 
 	maximumEvidenceTrials   = 2
 	maximumRegressionTrials = 3
-	evidencePairs           = 2
-	regressionPairs         = 1
 )
 
 type Trial struct {
@@ -38,6 +40,7 @@ type Trial struct {
 }
 
 type TrialPair struct {
+	Reached   bool            `json:"reached"`
 	Verdict   string          `json:"verdict"`
 	Reason    string          `json:"reason"`
 	Base      json.RawMessage `json:"base,omitempty"`
@@ -55,23 +58,43 @@ type plannedTrial struct {
 	role       string
 }
 
-func (planned plannedTrial) pairs() int {
-	if planned.role == TrialRoleEvidence {
-		return evidencePairs
-	}
-	return regressionPairs
+func (planned plannedTrial) needsConfirmation(verdict string) bool {
+	return verdict == VerdictHurt || (verdict == VerdictHelped && planned.role == TrialRoleEvidence)
 }
 
 func verdictOfPairs(pairs []TrialPair) string {
-	for _, failing := range []string{VerdictUnrehearsed, VerdictHurt} {
-		if countPairs(pairs, failing) > 0 {
-			return failing
-		}
+	if countPairs(pairs, VerdictUnrehearsed) > 0 {
+		return VerdictUnrehearsed
 	}
-	if len(pairs) > 0 && countPairs(pairs, VerdictHelped) == len(pairs) {
-		return VerdictHelped
+	if len(pairs) < 2 {
+		return VerdictSame
+	}
+	first, confirmation := pairs[0], pairs[1]
+	if !confirmation.Reached && first.Verdict == VerdictHurt {
+		return VerdictHurt
+	}
+	if confirmation.Reached && confirmation.Verdict == first.Verdict {
+		return first.Verdict
 	}
 	return VerdictSame
+}
+
+func changedSkillIDs(decision Decision) []string {
+	if decision.Action == "replace" {
+		return []string{decision.SkillID, decision.ReplaceID}
+	}
+	return []string{decision.SkillID}
+}
+
+func reachesAny(changed []string, rehearsals ...Rehearsal) bool {
+	for _, rehearsal := range rehearsals {
+		for _, id := range rehearsal.Reached {
+			if containsString(changed, id) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func countPairs(pairs []TrialPair, verdict string) int {
@@ -220,9 +243,4 @@ func indexOfSkill(skills []Skill, id string) int {
 		}
 	}
 	return -1
-}
-
-func isCandidateShownFirst(taskID string) bool {
-	digest := sha256.Sum256([]byte(taskID))
-	return digest[0]%2 == 0
 }

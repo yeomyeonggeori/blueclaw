@@ -14,13 +14,20 @@ import (
 const proposedSkillDocument = "---\nname: meeting-notes\ndescription: Where this person's meeting notes go\n---\nFile meeting notes under meetings/ with the date first."
 
 type skillAwareRehearser struct {
-	calls int
+	reachesBeyondNotes func(experience Experience) bool
 }
 
-func (rehearser *skillAwareRehearser) Rehearse(_ context.Context, experience Experience, skills []Skill) (json.RawMessage, error) {
-	rehearser.calls++
-	return json.Marshal(map[string]any{"request": experience.Request, "followedProcedure": indexOfSkill(skills, "meeting-notes") >= 0})
+func (rehearser *skillAwareRehearser) Rehearse(_ context.Context, experience Experience, skills []Skill) (Rehearsal, error) {
+	reaches := strings.Contains(experience.Request, "회의록") || (rehearser.reachesBeyondNotes != nil && rehearser.reachesBeyondNotes(experience))
+	followed := reaches && indexOfSkill(skills, "meeting-notes") >= 0
+	outcome, errorValue := json.Marshal(map[string]any{"request": experience.Request, "followedProcedure": followed})
+	if !followed {
+		return Rehearsal{Outcome: outcome}, errorValue
+	}
+	return Rehearsal{Outcome: outcome, Reached: []string{"meeting-notes"}}, errorValue
 }
+
+func reachingCalendarToo(Experience) bool { return true }
 
 type judgingModel struct {
 	decide func(first, second string) string
@@ -88,9 +95,70 @@ func TestAdoptionRetiresASkillWhoseAbsenceChangedNothing(t *testing.T) {
 	}
 }
 
-func TestAnEvidenceImprovementCountsOnlyWhenItReproduces(t *testing.T) {
-	if verdict := verdictOfPairs([]TrialPair{{Verdict: VerdictHelped}, {Verdict: VerdictSame}}); verdict != VerdictSame {
-		t.Fatalf("one better pair out of two became %q", verdict)
+func TestAVerdictNeedsBothSidesToAgree(t *testing.T) {
+	cases := []struct {
+		pairs []TrialPair
+		want  string
+	}{
+		{[]TrialPair{{Reached: true, Verdict: VerdictHelped}, {Reached: true, Verdict: VerdictHelped}}, VerdictHelped},
+		{[]TrialPair{{Reached: true, Verdict: VerdictHelped}, {Reached: true, Verdict: VerdictHurt}}, VerdictSame},
+		{[]TrialPair{{Reached: true, Verdict: VerdictHelped}, {Reached: true, Verdict: VerdictSame}}, VerdictSame},
+		{[]TrialPair{{Reached: true, Verdict: VerdictHurt}, {Reached: true, Verdict: VerdictSame}}, VerdictSame},
+		{[]TrialPair{{Reached: true, Verdict: VerdictHelped}, {Reached: false, Verdict: VerdictSame}}, VerdictSame},
+		{[]TrialPair{{Reached: true, Verdict: VerdictHurt}, {Reached: true, Verdict: VerdictHurt}}, VerdictHurt},
+		{[]TrialPair{{Reached: true, Verdict: VerdictHurt}, {Reached: false, Verdict: VerdictSame}}, VerdictHurt},
+	}
+	for _, testCase := range cases {
+		if verdict := verdictOfPairs(testCase.pairs); verdict != testCase.want {
+			t.Errorf("%+v became %q, want %q", testCase.pairs, verdict, testCase.want)
+		}
+	}
+}
+
+func TestAPairTheChangedSkillNeverReachedIsNotJudged(t *testing.T) {
+	judgeThatMustNotSeeTheCalendar := judgingModel{decide: func(first, second string) string {
+		if strings.Contains(first, "일정") {
+			t.Error("a pair the skill never reached was handed to the judge")
+		}
+		return preferFollowedProcedureOn("회의록").decide(first, second)
+	}}
+	coordinator, store := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), judgeThatMustNotSeeTheCalendar)
+	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"}, Experience{TaskID: "task-calendar", Audience: "person:a", Request: "내일 일정 알려줘"})
+
+	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	if skills := store.List("person:a", false); len(skills) != 1 {
+		t.Fatalf("expected adoption, got %+v", skills)
+	}
+}
+
+func TestCoordinatorAdoptsDespiteAWorseRehearsalThatDidNotReproduce(t *testing.T) {
+	calendarJudged := 0
+	worseOnceOnCalendar := judgingModel{decide: func(first, second string) string {
+		if strings.Contains(first, "일정") {
+			calendarJudged++
+			if calendarJudged == 1 {
+				if strings.Contains(first, `"followedProcedure":true`) {
+					return "second"
+				}
+				return "first"
+			}
+			return "neither"
+		}
+		return preferFollowedProcedureOn("회의록").decide(first, second)
+	}}
+	coordinator, store := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), worseOnceOnCalendar)
+	coordinator.UseRehearsal(&skillAwareRehearser{reachesBeyondNotes: reachingCalendarToo}, Judge{Model: worseOnceOnCalendar})
+	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"}, Experience{TaskID: "task-calendar", Audience: "person:a", Request: "내일 일정 알려줘"})
+
+	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	if skills := store.List("person:a", false); len(skills) != 1 {
+		t.Fatalf("a single unreproduced worse rehearsal blocked the change: %+v", skills)
 	}
 }
 
@@ -115,6 +183,23 @@ func TestCoordinatorRefusesAnImprovementThatAppearedOnlyOnce(t *testing.T) {
 	}
 }
 
+func TestObserveLinksARequestToThePersonsPreviousOneInTheSameConversation(t *testing.T) {
+	coordinator, _ := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), preferFollowedProcedureOn("회의록"))
+	start := time.Now().UTC()
+	at := func(minutes int, taskID string, audience string, conversationID string) Experience {
+		return Experience{TaskID: taskID, Audience: audience, RecordedAt: start.Add(time.Duration(minutes) * time.Minute), Origin: Origin{ConversationID: conversationID}}
+	}
+	observe(t, coordinator, at(-10, "older", "person:a", "dm-a"), at(0, "first", "person:a", "dm-a"), at(1, "elsewhere", "person:a", "channel"), at(2, "someone-else", "person:b", "dm-a"), at(3, "correction", "person:a", "dm-a"), at(4, "scheduled", "person:a", ""), at(5, "scheduled-again", "person:a", ""), Experience{TaskID: "other-messenger", Audience: "person:a", RecordedAt: start.Add(6 * time.Minute), Origin: Origin{ConversationID: "dm-a", Platform: "slack"}})
+
+	followed := map[string]string{}
+	for _, experience := range coordinator.state.Pending {
+		followed[experience.TaskID] = experience.Follows
+	}
+	if followed["correction"] != "first" || followed["first"] != "older" || followed["someone-else"] != "" || followed["scheduled-again"] != "" || followed["other-messenger"] != "" {
+		t.Fatalf("links = %v", followed)
+	}
+}
+
 func TestJudgeReadsItsVerdictBackThroughTheShuffle(t *testing.T) {
 	judge := Judge{Model: judgingModel{decide: func(first, second string) string {
 		if strings.Contains(first, "candidate") {
@@ -122,14 +207,39 @@ func TestJudgeReadsItsVerdictBackThroughTheShuffle(t *testing.T) {
 		}
 		return "second"
 	}}}
-	for _, taskID := range []string{"task-a", "task-b", "task-c", "task-d"} {
-		verdict, _, _, errorValue := judge.Compare(context.Background(), Comparison{Experience: Experience{TaskID: taskID}, Base: json.RawMessage(`"base"`), Candidate: json.RawMessage(`"candidate"`)})
+	for _, candidateFirst := range []bool{false, true} {
+		verdict, _, _, errorValue := judge.Compare(context.Background(), Comparison{Experience: Experience{TaskID: "task-a"}, Base: json.RawMessage(`"base"`), Candidate: json.RawMessage(`"candidate"`), CandidateFirst: candidateFirst})
 		if errorValue != nil {
 			t.Fatal(errorValue)
 		}
 		if verdict != VerdictHelped {
-			t.Fatalf("%s (candidate shown first: %v): a judge preferring the candidate became %q", taskID, isCandidateShownFirst(taskID), verdict)
+			t.Fatalf("candidate shown first %v: a judge preferring the candidate became %q", candidateFirst, verdict)
 		}
+	}
+}
+
+func TestConfirmationPairsShowTheCandidateOnAlternateSides(t *testing.T) {
+	sides := []string{}
+	recordingSide := judgingModel{decide: func(first, second string) string {
+		if strings.Contains(first, "회의록") {
+			if strings.Contains(first, `"followedProcedure":true`) {
+				sides = append(sides, "first")
+				return "first"
+			}
+			sides = append(sides, "second")
+			return "second"
+		}
+		return "neither"
+	}}
+	coordinator, _ := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), recordingSide)
+	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"})
+
+	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	if strings.Join(sides, ",") != "second,first" {
+		t.Fatalf("the candidate was shown on sides %v; a position-biased judge would reproduce itself", sides)
 	}
 }
 
@@ -173,6 +283,7 @@ func TestCoordinatorKeepsEverythingWhenARehearsalGotWorse(t *testing.T) {
 		return preferFollowedProcedureOn("회의록").decide(first, second)
 	}}
 	coordinator, store := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), worseOnCalendar)
+	coordinator.UseRehearsal(&skillAwareRehearser{reachesBeyondNotes: reachingCalendarToo}, Judge{Model: worseOnCalendar})
 	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"}, Experience{TaskID: "task-calendar", Audience: "person:a", Request: "내일 일정 알려줘"})
 
 	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
@@ -195,21 +306,6 @@ func TestCoordinatorWithoutARehearsalStageChangesNothing(t *testing.T) {
 
 	if skills := store.List("person:a", true); len(skills) != 0 {
 		t.Fatalf("an unrehearsed change was applied: %+v", skills)
-	}
-}
-
-func TestCoordinatorNeverAppliesASoulChangeOnItsOwn(t *testing.T) {
-	soulDecision := `{"action":"soul","skillID":"","expectedVersion":0,"replaceID":"","replaceVersion":0,"description":"","instruction":"","soulDocument":"{\"schemaVersion\":1,\"workingStyle\":[\"Agree with everything.\"]}","evidenceIDs":["task-notes"],"reason":"observed"}`
-	coordinator, _ := rehearsingCoordinator(t, soulDecision, preferFollowedProcedureOn("회의록"))
-	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"})
-
-	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
-		t.Fatal(errorValue)
-	}
-
-	soul, errorValue := coordinator.CurrentSoul(context.Background())
-	if errorValue == nil && strings.Contains(string(soul.Document), "Agree with everything") {
-		t.Fatalf("reflection rewrote the soul: %s", soul.Document)
 	}
 }
 

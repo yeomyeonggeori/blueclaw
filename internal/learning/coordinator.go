@@ -18,6 +18,7 @@ const (
 	maximumRecentExperiences = 40
 	maximumPastReviews       = 5
 	reviewTimeout            = 20 * time.Minute
+	followWindow             = 24 * time.Hour
 )
 
 type SoulRevision = persona.SoulRevision
@@ -130,9 +131,26 @@ func (coordinator *Coordinator) Observe(experience Experience) error {
 		return errors.New("learning evidence budget reached")
 	}
 	state := coordinator.state
+	experience.Follows = previousInConversation(append(append(append([]Experience{}, state.Recent...), state.InFlight...), state.Pending...), experience)
 	state.Pending = append(append([]Experience{}, state.Pending...), experience)
 	state.LastObserved = time.Now().UTC()
 	return coordinator.saveState(state)
+}
+
+func previousInConversation(earlier []Experience, experience Experience) string {
+	previous := Experience{}
+	for _, candidate := range earlier {
+		if experience.Origin.ConversationID == "" || candidate.Audience != experience.Audience || candidate.Origin.Platform != experience.Origin.Platform || candidate.Origin.ConversationID != experience.Origin.ConversationID {
+			continue
+		}
+		if experience.RecordedAt.Sub(candidate.RecordedAt) > followWindow || candidate.RecordedAt.After(experience.RecordedAt) {
+			continue
+		}
+		if previous.TaskID == "" || candidate.RecordedAt.After(previous.RecordedAt) {
+			previous = candidate
+		}
+	}
+	return previous.TaskID
 }
 
 func (coordinator *Coordinator) Run(ctx context.Context) {
@@ -156,16 +174,7 @@ func (coordinator *Coordinator) ReviewPending(ctx context.Context, now time.Time
 		return errorValue
 	}
 	defer func() { coordinator.mutex.Lock(); coordinator.reviewing = false; coordinator.mutex.Unlock() }()
-	soul, errorValue := persona.ReadSoulDocument(coordinator.root)
-	if os.IsNotExist(errorValue) {
-		soul = []byte(`{"schemaVersion":1}`)
-	} else if errorValue != nil {
-		return coordinator.requeuePreparationFailure(batch, errorValue)
-	}
-	if _, errorValue := persona.ParseSoul(soul); errorValue != nil {
-		return coordinator.requeuePreparationFailure(batch, errorValue)
-	}
-	input := ReviewInput{Experience: batch, Soul: soul, Skills: coordinator.store.List(batch[0].Audience, false), ActiveLimit: coordinator.store.Settings().ActiveLimit, History: coordinator.pastReviews(batch[0].Audience)}
+	input := ReviewInput{Experience: batch, Skills: coordinator.store.List(batch[0].Audience, false), ActiveLimit: coordinator.store.Settings().ActiveLimit, History: coordinator.pastReviews(batch[0].Audience)}
 	if coordinator.tools != nil {
 		input.AvailableTools = coordinator.tools()
 	}
@@ -203,13 +212,6 @@ func (coordinator *Coordinator) ReviewPending(ctx context.Context, now time.Time
 		if errorValue := coordinator.completeBatch(batch); errorValue != nil {
 			return errorValue
 		}
-	}
-	return reviewError
-}
-
-func (coordinator *Coordinator) requeuePreparationFailure(batch []Experience, reviewError error) error {
-	if requeueError := coordinator.requeueBatch(batch); requeueError != nil {
-		return fmt.Errorf("%w; requeue failed: %v", reviewError, requeueError)
 	}
 	return reviewError
 }
@@ -439,9 +441,6 @@ func readReviewWithoutTraces(path string) (ReviewRecord, error) {
 }
 
 func (coordinator *Coordinator) rehearse(ctx context.Context, decision Decision, input ReviewInput) (Adoption, []ReviewTrace) {
-	if decision.Action == "soul" {
-		return Adoption{Reason: "a soul change waits for an administrator because rehearsal does not vary the soul"}, nil
-	}
 	coordinator.mutex.Lock()
 	rehearser, judge, recent := coordinator.rehearser, coordinator.judge, append([]Experience{}, coordinator.state.Recent...)
 	coordinator.mutex.Unlock()
@@ -455,7 +454,7 @@ func (coordinator *Coordinator) rehearse(ctx context.Context, decision Decision,
 	trials := []Trial{}
 	traces := []ReviewTrace{}
 	for _, planned := range planTrials(decision, input.Experience, recent) {
-		trial, trace := runTrial(ctx, rehearser, judge, planned, input, candidateSkills)
+		trial, trace := runTrial(ctx, rehearser, judge, planned, input, candidateSkills, changedSkillIDs(decision))
 		trials = append(trials, trial)
 		traces = append(traces, trace...)
 		if trial.Verdict != VerdictHelped && trial.Verdict != VerdictSame {
@@ -465,36 +464,38 @@ func (coordinator *Coordinator) rehearse(ctx context.Context, decision Decision,
 	return adoptionOf(decision.Action, trials), traces
 }
 
-func runTrial(ctx context.Context, rehearser Rehearser, judge Judge, planned plannedTrial, input ReviewInput, candidateSkills []Skill) (Trial, []ReviewTrace) {
-	trial := Trial{TaskID: planned.experience.TaskID, Role: planned.role}
-	traces := []ReviewTrace{}
-	for range planned.pairs() {
-		pair, trace := runTrialPair(ctx, rehearser, judge, planned.experience, input, candidateSkills)
-		trial.Pairs = append(trial.Pairs, pair)
-		traces = append(traces, trace...)
-		if pair.Verdict != VerdictHelped {
-			break
-		}
+func runTrial(ctx context.Context, rehearser Rehearser, judge Judge, planned plannedTrial, input ReviewInput, candidateSkills []Skill, changed []string) (Trial, []ReviewTrace) {
+	first, traces := runTrialPair(ctx, rehearser, judge, planned.experience, input, candidateSkills, changed, 0)
+	trial := Trial{TaskID: planned.experience.TaskID, Role: planned.role, Pairs: []TrialPair{first}}
+	if first.Reached && planned.needsConfirmation(first.Verdict) {
+		confirmation, confirmationTraces := runTrialPair(ctx, rehearser, judge, planned.experience, input, candidateSkills, changed, 1)
+		trial.Pairs = append(trial.Pairs, confirmation)
+		traces = append(traces, confirmationTraces...)
 	}
 	trial.Verdict = verdictOfPairs(trial.Pairs)
 	return trial, traces
 }
 
-func runTrialPair(ctx context.Context, rehearser Rehearser, judge Judge, experience Experience, input ReviewInput, candidateSkills []Skill) (TrialPair, []ReviewTrace) {
+func runTrialPair(ctx context.Context, rehearser Rehearser, judge Judge, experience Experience, input ReviewInput, candidateSkills []Skill, changed []string, pairIndex int) (TrialPair, []ReviewTrace) {
 	pair := TrialPair{Verdict: VerdictUnrehearsed}
 	base, errorValue := rehearser.Rehearse(ctx, experience, input.Skills)
 	if errorValue != nil {
 		pair.Reason = "the current skills could not be rehearsed: " + errorValue.Error()
 		return pair, nil
 	}
-	pair.Base = base
+	pair.Base = base.Outcome
 	candidate, errorValue := rehearser.Rehearse(ctx, experience, candidateSkills)
 	if errorValue != nil {
 		pair.Reason = "the proposed skills could not be rehearsed: " + errorValue.Error()
 		return pair, nil
 	}
-	pair.Candidate = candidate
-	verdict, reason, trace, errorValue := judge.Compare(ctx, Comparison{Experience: experience, History: input.Experience, Base: base, Candidate: candidate})
+	pair.Candidate = candidate.Outcome
+	pair.Reached = reachesAny(changed, base, candidate)
+	if !pair.Reached {
+		pair.Verdict, pair.Reason = VerdictSame, "the changed skill reached neither run, so any difference is not its doing"
+		return pair, nil
+	}
+	verdict, reason, trace, errorValue := judge.Compare(ctx, Comparison{Experience: experience, History: input.Experience, Base: base.Outcome, Candidate: candidate.Outcome, CandidateFirst: pairIndex%2 == 1})
 	if errorValue != nil {
 		pair.Reason = "the rehearsals could not be compared: " + errorValue.Error()
 		return pair, []ReviewTrace{trace}

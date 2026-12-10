@@ -3,6 +3,7 @@ package agentruntime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -53,17 +54,62 @@ func TestHeldEffectGateRunsReadsAndHoldsEveryOtherCall(t *testing.T) {
 }
 
 type rehearsedTurnHarness struct {
-	skillNames []string
-	askResult  toolcontract.ToolResult
+	skillNames      []string
+	hostInstruction string
+	askResult       toolcontract.ToolResult
 }
 
 func (harness *rehearsedTurnHarness) RunTurn(ctx context.Context, request agentcontract.AgentTurnRequest) (agentcontract.AgentTurnResult, error) {
 	for _, skill := range request.AvailableSkills {
 		harness.skillNames = append(harness.skillNames, skill.Name)
 	}
+	harness.hostInstruction = request.HostInstruction
 	result, errorValue := request.ToolSet.Invoke(toolcontract.WithTaskRunID(ctx, request.ExistingTaskRunID), toolcontract.ToolInvocation{ToolName: toolcontract.AskInputToolName, Input: json.RawMessage(`{"question":"which folder?"}`)})
 	harness.askResult = result
 	return agentcontract.AgentTurnResult{TaskRun: agentcontract.TaskRun{TaskRunID: request.ExistingTaskRunID, Status: agentcontract.TaskStatusCompleted}, FinishMessage: "filed"}, errorValue
+}
+
+type unreachableModelHarness struct {
+	failuresLeft int
+}
+
+func (harness *unreachableModelHarness) RunTurn(_ context.Context, request agentcontract.AgentTurnRequest) (agentcontract.AgentTurnResult, error) {
+	if harness.failuresLeft > 0 {
+		harness.failuresLeft--
+		return agentcontract.AgentTurnResult{}, errors.New("model endpoint returned 400")
+	}
+	return agentcontract.AgentTurnResult{TaskRun: agentcontract.TaskRun{TaskRunID: request.ExistingTaskRunID, Status: agentcontract.TaskStatusCompleted}, FinishMessage: "filed"}, nil
+}
+
+func rehearserOver(harness agentcontract.Harness) *Rehearser {
+	builder := NewToolCatalogBuilder()
+	realRuns := task.NewTaskRunService(task.NewTaskEventService())
+	builder.UseTaskRunService(realRuns)
+	return NewRehearser(NewTaskLauncher(harness, realRuns, builder), func() RehearsalStage {
+		stageRuns := task.NewTaskRunService(task.NewTaskEventService())
+		return RehearsalStage{Harness: harness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, nil)}
+	})
+}
+
+func TestARehearsalThatNeverRunsIsNotAnOutcome(t *testing.T) {
+	outcome, errorValue := rehearserOver(&unreachableModelHarness{failuresLeft: 1}).Rehearse(context.Background(), learning.Experience{TaskID: "task-1", Audience: "person:person-1", Request: "회의록 정리해줘"}, nil)
+
+	if errorValue == nil {
+		t.Fatalf("a turn that never ran was handed to the judge as an outcome: %s", outcome)
+	}
+}
+
+func TestLearnedSkillsReachedAreReadFromTheLedger(t *testing.T) {
+	events := []agentcontract.TaskEvent{
+		{Name: agentcontract.TaskEventAgentInstructionsLoaded, Body: `{"activeGoal":{"selectedSkillNames":["learned/meeting-notes","calendar"]}}`},
+		{Name: agentcontract.ToolTaskEventName(toolcontract.SkillSearchToolName, agentcontract.ToolTaskEventRequestedSuffix), Body: `{"input":{"name":"learned/followups"}}`},
+	}
+
+	reached := learnedSkillsReached(events)
+
+	if strings.Join(reached, ",") != "meeting-notes,followups" {
+		t.Fatalf("reached = %v", reached)
+	}
 }
 
 func TestRehearsalRunsOnItsOwnLedgerWithTheSkillsItWasGiven(t *testing.T) {
@@ -99,7 +145,7 @@ func TestRehearsalRunsOnItsOwnLedgerWithTheSkillsItWasGiven(t *testing.T) {
 	if strings.Join(harness.skillNames, ",") != "learned/meeting-notes" {
 		t.Fatalf("the agent could choose %v, want only the rehearsed learned skill", harness.skillNames)
 	}
-	if !strings.Contains(string(outcome), "filed") {
+	if !strings.Contains(string(outcome.Outcome), "filed") {
 		t.Fatalf("the rehearsal outcome lost the reply: %s", outcome)
 	}
 }

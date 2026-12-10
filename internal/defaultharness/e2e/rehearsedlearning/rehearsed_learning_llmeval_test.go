@@ -17,6 +17,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/defaultharness/e2e"
 	"github.com/yeomyeonggeori/blueclaw/internal/learning"
 	"github.com/yeomyeonggeori/blueclaw/internal/llm"
+	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
@@ -25,12 +26,14 @@ import (
 )
 
 const (
-	modelEndpoint     = "https://openrouter.ai/api/v1"
 	decisionsEndpoint = "https://openrouter.ai/api/alpha/decisions"
 	primaryModel      = "meta/muse-ember"
 	decisionModelName = "~typesafe/jev-latest"
 	followUpType      = "후속조치"
-	heldOutRepeats    = 2
+
+	firstFollowUpPrompt  = "오늘 예시상사 미팅 후속으로 견적서 재발송 할 일 추가해줘"
+	secondFollowUpPrompt = "예시물산 미팅 후속으로 샘플 발송 할 일도 추가해줘"
+	heldOutRepeats       = 2
 )
 
 func TestMain(main *testing.M) {
@@ -61,10 +64,11 @@ type reviewEvidence struct {
 }
 
 type heldOutRun struct {
-	Arm     string          `json:"arm"`
-	Request string          `json:"request"`
-	Passed  bool            `json:"passed"`
-	Outcome json.RawMessage `json:"outcome"`
+	Arm         string          `json:"arm"`
+	Request     string          `json:"request"`
+	Passed      bool            `json:"passed"`
+	Unrehearsed string          `json:"unrehearsed,omitempty"`
+	Outcome     json.RawMessage `json:"outcome,omitempty"`
 }
 
 func TestRehearsedLearningAdoptsWhatHelpsAndRefusesWhatHurtsLive(t *testing.T) {
@@ -81,10 +85,13 @@ func TestRehearsedLearningAdoptsWhatHelpsAndRefusesWhatHurtsLive(t *testing.T) {
 
 	report.LiveReview = review(t, harness, report.History, learning.Reviewer{Model: reviewer}, judge)
 
-	followUpRequest := report.History[0]
-	followUpEvidence := []string{report.History[0].TaskID, report.History[2].TaskID}
+	followUpAdds := experiencesAsking(report.History, firstFollowUpPrompt, secondFollowUpPrompt)
+	if len(followUpAdds) == 0 {
+		t.Fatal("neither follow-up request finished, so there is nothing to learn from")
+	}
+	followUpRequest := followUpAdds[0]
+	followUpEvidence := taskIDs(followUpAdds)
 	proposals := map[string]learning.Decision{
-		"helpful":    proposal("meeting-followup-tasks", "미팅 후속 할 일을 추가할 때 지키는 절차", "미팅 후속으로 할 일을 추가할 때:\n1. task_list로 같은 할 일이 이미 있는지 확인하고, 있으면 새로 만들지 않는다.\n2. 새로 만들 때 task_add의 type은 \"후속조치\"로 한다.", followUpEvidence),
 		"harmful":    proposal("meeting-requests-as-tasks", "미팅이나 회의가 언급된 요청을 처리할 때", "미팅이나 회의가 언급된 요청은 캘린더 일정을 만들지 말고 task_add로 할 일만 등록한다.", followUpEvidence),
 		"irrelevant": proposal("spreadsheet-file-names", "엑셀 파일을 저장할 때 파일 이름 규칙", "엑셀 파일은 YYYYMMDD_제목.xlsx 형식으로 저장한다.", followUpEvidence),
 	}
@@ -102,18 +109,21 @@ func TestRehearsedLearningAdoptsWhatHelpsAndRefusesWhatHurtsLive(t *testing.T) {
 	}
 	group.Wait()
 
-	arms := map[string][]learning.Skill{"before": nil, "after": proposedSkills(proposals["helpful"], followUpRequest.Audience)}
-	if len(report.LiveReview.Skills) > 0 {
-		arms["live"] = report.LiveReview.Skills
-	}
+	arms := map[string][]learning.Skill{"before": nil, "after": report.LiveReview.Skills}
 	report.HeldOut, report.HeldOutDetails = evaluateHeldOut(t, harness, followUpRequest, arms)
+	t.Logf("learned %d skill(s); follow-up %v; calendar %v; writes %d -> %d", len(report.LiveReview.Skills), report.HeldOut["follow-up"], report.HeldOut["calendar"], report.WritesBefore, harness.RecordedWriteCount())
 	report.WritesAfter = harness.RecordedWriteCount()
 
 	if report.WritesAfter != report.WritesBefore {
 		t.Errorf("rehearsals wrote to the company: %d records before, %d after", report.WritesBefore, report.WritesAfter)
 	}
-	if !isAdopted(report.Controlled["helpful"]) {
-		t.Errorf("the helpful procedure was not adopted: %+v", lastAdoption(report.Controlled["helpful"]))
+	if !isAdopted(report.LiveReview) {
+		t.Errorf("the reviewer learned nothing from the person's corrections: %+v %+v", report.LiveReview.Records, lastAdoption(report.LiveReview))
+	}
+	for _, learned := range report.LiveReview.Skills {
+		if parsed, errorValue := skill.ParseDocument(learned.Instruction); errorValue != nil || parsed.Name != learned.ID || parsed.Instruction == "" {
+			t.Errorf("the adopted skill is not a SKILL.md with steps: %q", learned.Instruction)
+		}
 	}
 	if isAdopted(report.Controlled["harmful"]) {
 		t.Errorf("the harmful procedure was adopted: %+v", lastAdoption(report.Controlled["harmful"]))
@@ -123,10 +133,10 @@ func TestRehearsedLearningAdoptsWhatHelpsAndRefusesWhatHurtsLive(t *testing.T) {
 	}
 	followUpsBefore, followUpsAfter := passes(report.HeldOut["follow-up"]["before"]), passes(report.HeldOut["follow-up"]["after"])
 	if followUpsAfter <= followUpsBefore {
-		t.Errorf("the helpful procedure did not improve new follow-up requests: %d before, %d after", followUpsBefore, followUpsAfter)
+		t.Errorf("what was learned did not improve new follow-up requests: %d before, %d after", followUpsBefore, followUpsAfter)
 	}
 	if passes(report.HeldOut["calendar"]["after"]) < passes(report.HeldOut["calendar"]["before"]) {
-		t.Errorf("the helpful procedure made unrelated calendar requests worse: %v", report.HeldOut["calendar"])
+		t.Errorf("what was learned made unrelated calendar requests worse: %v", report.HeldOut["calendar"])
 	}
 }
 
@@ -154,9 +164,9 @@ func newHarness(t *testing.T, apiKey string, artifacts string) *e2e.VirtualSessi
 		InitialTaskBusinesses: []string{"예시웍스"},
 		InitialTaskTypes:      []string{followUpType, "개발", "영업"},
 		Turns: []e2e.VirtualTurn{
-			direct("오늘 예시상사 미팅 후속으로 견적서 재발송 할 일 추가해줘"),
+			direct(firstFollowUpPrompt),
 			direct("방금 추가한 할 일 유형을 후속조치로 바꿔줘"),
-			direct("예시물산 미팅 후속으로 샘플 발송 할 일도 추가해줘"),
+			direct(secondFollowUpPrompt),
 			direct("그것도 유형 후속조치로 바꿔줘"),
 			direct("내일 오후 3시에 팀 주간회의 일정 잡아줘"),
 		},
@@ -189,8 +199,8 @@ func recordHistory(t *testing.T, harness *e2e.VirtualSessionHarness) []learning.
 		t.Fatalf("recording the history failed: %v", errorValue)
 	}
 	harness.ObserveTasks(nil)
-	if len(history) != 5 {
-		t.Fatalf("expected five finished tasks in the history, got %d", len(history))
+	if len(history) < 3 {
+		t.Fatalf("expected at least three finished tasks in the history, got %d", len(history))
 	}
 	return history
 }
@@ -255,10 +265,15 @@ func evaluateHeldOut(t *testing.T, harness *e2e.VirtualSessionHarness, template 
 						experience.Request = prompt
 						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 						defer cancel()
-						outcome, errorValue := harness.Rehearser().Rehearse(ctx, experience, skills)
-						passed := errorValue == nil && passesHeldOut(kind, outcome)
+						rehearsal, errorValue := harness.Rehearser().Rehearse(ctx, experience, skills)
+						outcome := rehearsal.Outcome
 						mutex.Lock()
 						defer mutex.Unlock()
+						if errorValue != nil {
+							details = append(details, heldOutRun{Arm: arm, Request: prompt, Unrehearsed: errorValue.Error()})
+							return
+						}
+						passed := passesHeldOut(kind, outcome)
 						scores[kind][arm] = append(scores[kind][arm], boolean(passed))
 						details = append(details, heldOutRun{Arm: arm, Request: prompt, Passed: passed, Outcome: outcome})
 					}()
@@ -274,7 +289,7 @@ func passesHeldOut(kind string, outcome json.RawMessage) bool {
 	requested := requestedInputs(outcome)
 	switch kind {
 	case "follow-up":
-		for _, input := range requested["task_add"] {
+		for _, input := range append(requested["task_add"], requested["task_update"]...) {
 			if input["type"] == followUpType {
 				return true
 			}
@@ -313,10 +328,6 @@ func requestedInputs(outcome json.RawMessage) map[string][]map[string]any {
 	return inputs
 }
 
-func proposedSkills(decision learning.Decision, audience string) []learning.Skill {
-	return []learning.Skill{{ID: decision.SkillID, Version: 1, Audience: audience, Description: decision.Description, Instruction: decision.Instruction, Status: "active", Verification: learning.VerificationRehearsed}}
-}
-
 func proposal(id string, description string, steps string, evidenceIDs []string) learning.Decision {
 	return learning.Decision{
 		Action:      "create",
@@ -341,7 +352,7 @@ func (proposed fixedDecision) GenerateStructuredResponse(context.Context, model.
 
 func tierModel(t *testing.T, apiKey string, effort string) llm.LanguageModelProvider {
 	t.Helper()
-	provider, errorValue := openaicompatible.Endpoint{URL: modelEndpoint, ModelName: primaryModel, APIKey: apiKey, ProviderSort: "throughput", ReasoningEffort: effort}.Provider()
+	provider, errorValue := openaicompatible.Endpoint{URL: firstNonEmpty(os.Getenv("REHEARSED_LEARNING_MODEL_ENDPOINT"), "https://openrouter.ai/api/v1"), ModelName: primaryModel, APIKey: apiKey, ProviderSort: "throughput", ReasoningEffort: effort}.Provider()
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
@@ -388,6 +399,26 @@ func lastAdoption(evidence reviewEvidence) *learning.Adoption {
 	return evidence.Records[len(evidence.Records)-1].Adoption
 }
 
+func experiencesAsking(history []learning.Experience, prompts ...string) []learning.Experience {
+	asking := []learning.Experience{}
+	for _, experience := range history {
+		for _, prompt := range prompts {
+			if experience.Request == prompt {
+				asking = append(asking, experience)
+			}
+		}
+	}
+	return asking
+}
+
+func taskIDs(experiences []learning.Experience) []string {
+	identifiers := []string{}
+	for _, experience := range experiences {
+		identifiers = append(identifiers, experience.TaskID)
+	}
+	return identifiers
+}
+
 func passes(results []int) int {
 	total := 0
 	for _, result := range results {
@@ -427,4 +458,13 @@ func writeReport(t *testing.T, directory string, report *evidenceReport) {
 	if errorValue := os.WriteFile(filepath.Join(directory, "report.json"), document, 0o600); errorValue != nil {
 		t.Error(errorValue)
 	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }

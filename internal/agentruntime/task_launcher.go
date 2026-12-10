@@ -726,7 +726,7 @@ func (taskLauncher *TaskLauncher) agentTurnRequestForLaunch(request TaskLaunchRe
 		CheckpointSender:           request.CheckpointSender,
 		AvailableSkills:            taskLauncher.selectableLearnedSkills(request.RequesterPersonID),
 	}
-	turnRequest.HostInstruction = hostInstructionForRequest(turnRequest)
+	turnRequest.HostInstruction = hostInstructionForRequest(turnRequest, taskLauncher.rehearsal != nil)
 	if requesterPersona := persona.RenderUserInstruction(request.requesterPersona); requesterPersona != "" {
 		turnRequest.HostInstruction += "\n\n" + requesterPersona
 	}
@@ -903,5 +903,5 @@ func (taskLauncher *TaskLauncher) toolCallGateFor(turnContext approvalgate.TurnC
 
 func (taskLauncher *TaskLauncher) selectableLearnedSkills(requesterPersonID string) []agentcontract.SkillInstruction {
 	learnedSkills := taskLauncher.toolCatalogBuilder.learnedSkillsFor(ToolCatalogRequest{RequesterPersonID: requesterPersonID, Rehearsal: taskLauncher.rehearsal})
-	return learnedSkillInstructions(rehearsedSkills(learnedSkills))
+	return learnedSkillInstructions(learnedSkills)
 }

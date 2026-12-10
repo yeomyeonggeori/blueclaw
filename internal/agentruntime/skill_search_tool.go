@@ -166,12 +166,12 @@ func (toolCatalogBuilder *ToolCatalogBuilder) searchSkills(toolContext context.C
 
 func (toolCatalogBuilder *ToolCatalogBuilder) learnedSkillsFor(request ToolCatalogRequest) []learning.Skill {
 	if request.Rehearsal != nil {
-		return request.Rehearsal.LearnedSkills
+		return rehearsedSkills(request.Rehearsal.LearnedSkills)
 	}
 	if toolCatalogBuilder.learnedSkillLoader == nil || strings.TrimSpace(request.RequesterPersonID) == "" {
 		return nil
 	}
-	return toolCatalogBuilder.learnedSkillLoader(learningAudiencePersonPrefix + strings.TrimSpace(request.RequesterPersonID))
+	return rehearsedSkills(toolCatalogBuilder.learnedSkillLoader(learningAudiencePersonPrefix + strings.TrimSpace(request.RequesterPersonID)))
 }
 
 func rehearsedSkills(skills []learning.Skill) []learning.Skill {
@@ -183,6 +183,8 @@ func rehearsedSkills(skills []learning.Skill) []learning.Skill {
 	}
 	return rehearsed
 }
+
+const learnedSkillNamePrefix = "learned/"
 
 func learnedSkillInstructions(skills []learning.Skill) []agentcontract.SkillInstruction {
 	instructions := make([]agentcontract.SkillInstruction, 0, len(skills))
@@ -197,12 +199,12 @@ func learnedSkillInstructions(skills []learning.Skill) []agentcontract.SkillInst
 		}
 		digest := sha256.Sum256([]byte(instruction))
 		instructions = append(instructions, agentcontract.SkillInstruction{
-			Name:        "learned/" + learnedSkill.ID,
+			Name:        learnedSkillNamePrefix + learnedSkill.ID,
 			Description: firstNonEmptyString(strings.TrimSpace(learnedSkill.Description), strings.TrimSpace(parsed.Description)),
 			Prompt:      instruction,
 			Source: agentcontract.InstructionSource{
 				Path:      "learned://" + learnedSkill.Audience + "/" + learnedSkill.ID + "/SKILL.md",
-				SkillName: "learned/" + learnedSkill.ID,
+				SkillName: learnedSkillNamePrefix + learnedSkill.ID,
 				ByteSize:  len([]byte(instruction)),
 				SHA256:    fmt.Sprintf("%x", digest),
 			},
