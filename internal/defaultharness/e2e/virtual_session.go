@@ -119,12 +119,8 @@ var virtualGeneratedDescriptorToolNames = []string{
 	"message_delete",
 	"document_read",
 	"image_read",
-	"browser_open",
-	"browser_click",
-	"browser_fill",
-	"browser_select",
-	"browser_press",
-	"browser_wait",
+	"browser_read",
+	"browser_act",
 	"browser_handoff",
 	"task_vocabulary_set",
 	virtualChannelArchiveToolName,
@@ -1730,10 +1726,8 @@ func (service *virtualCapabilityService) response(toolName string, requestBody [
 			}},
 		}
 		return virtualCapabilitySuccess(toolName, result)
-	case "browser_open", "browser_fill", "browser_select", "browser_press", "browser_wait":
-		return virtualCapabilitySuccess(toolName, virtualBrowserResult(toolName, virtualCapabilityInput(requestBody)))
-	case "browser_click":
-		return virtualBrowserClickResponse(requestBody)
+	case "browser_read", "browser_act":
+		return virtualBrowserCommandsResponse(toolName, requestBody)
 	case "browser_handoff":
 		return virtualBrowserHandoffResponse(requestBody)
 	case virtualChannelArchiveToolName, virtualChannelRestoreToolName:
@@ -1774,25 +1768,42 @@ func (service *virtualCapabilityService) response(toolName string, requestBody [
 	}
 }
 
-func virtualBrowserResult(toolName string, input map[string]any) map[string]any {
-	capturedAt := "2026-10-01T09:00:00Z"
-	target := firstVirtualString(stringValue(input["target"]), stringValue(input["ref"]), stringValue(input["selector"]))
-	switch toolName {
-	case "browser_open":
-		url := stringValue(input["url"])
-		return map[string]any{
-			"url":             url,
-			"requestedURL":    url,
-			"title":           "Signup",
-			"snapshotText":    "- textbox \"Name\" [ref=e2]\n- combobox \"Team\" [ref=e3]\n- button \"Send\" [ref=e1]",
-			"interactiveRefs": []string{"@e1", "@e2", "@e3"},
-			"capturedAt":      capturedAt,
-		}
-	case "browser_press":
-		return map[string]any{"ok": true, "action": "press", "capturedAt": capturedAt}
-	default:
-		return map[string]any{"ok": true, "action": strings.TrimPrefix(toolName, "browser_"), "target": target, "capturedAt": capturedAt}
+const virtualSignupSnapshot = `{"success":true,"data":{"origin":"https://forms.example.test/signup","snapshot":"- textbox \"Name\" [ref=e2]\n- combobox \"Team\" [ref=e3]\n- button \"Send\" [ref=e1]"},"error":null}`
+
+func virtualBrowserCommandsResponse(toolName string, requestBody []byte) string {
+	commandLines := virtualCommandLines(virtualCapabilityInput(requestBody)["commands"])
+	if toolName == "browser_act" && clicksSomething(commandLines) && !virtualInvokeContextOf(requestBody).carriesAnApproval() {
+		return virtualWithheldClickResponse(toolName)
 	}
+	return virtualCapabilitySuccess(toolName, map[string]any{"output": virtualBrowserOutput(commandLines)})
+}
+
+func virtualCommandLines(value any) [][]string {
+	lines, _ := value.([]any)
+	commandLines := [][]string{}
+	for _, line := range lines {
+		commandLines = append(commandLines, stringSliceValue(line))
+	}
+	return commandLines
+}
+
+func clicksSomething(commandLines [][]string) bool {
+	for _, line := range commandLines {
+		if len(line) > 0 && line[0] == "click" {
+			return true
+		}
+	}
+	return false
+}
+
+func virtualBrowserOutput(commandLines [][]string) string {
+	blocks := []string{}
+	for index, line := range commandLines {
+		asked, _ := json.Marshal(line)
+		blocks = append(blocks, fmt.Sprintf("[%d of %d] %s\n{\"success\":true,\"data\":{},\"error\":null}", index+1, len(commandLines), asked))
+	}
+	blocks = append(blocks, "the screen after the last act, read with [\"snapshot\",\"-i\"]:\n"+virtualSignupSnapshot)
+	return strings.Join(blocks, "\n\n")
 }
 
 func virtualMessageContextResult() map[string]any {

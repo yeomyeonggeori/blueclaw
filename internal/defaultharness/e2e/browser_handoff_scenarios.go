@@ -10,7 +10,7 @@ import (
 const virtualHandoffID = "virtual-handoff-1"
 
 func BrowserHandoffScenario(artifactDirectoryPath string) VirtualSessionScenario {
-	browserToolNames := []string{"browser_open", "browser_handoff"}
+	browserToolNames := []string{"browser_act", "browser_handoff"}
 	return VirtualSessionScenario{
 		Name:                  "browser_handoff",
 		ArtifactDirectoryPath: artifactDirectoryPath,
@@ -22,7 +22,7 @@ func BrowserHandoffScenario(artifactDirectoryPath string) VirtualSessionScenario
 			Prompt:                 "https://portal.example.com 에서 지난달 청구서 받아줘",
 			RouterRequiredEvidence: browserToolNames,
 			ActionResponses: []string{
-				actionCallTool("browser_open", `{"url":"https://portal.example.com/invoices"}`),
+				actionCallTool("browser_act", `{"commands":[["open","https://portal.example.com/invoices"]]}`),
 				actionCallTool("browser_handoff", `{"step":"sign in to the vendor portal"}`),
 			},
 			ExpectedEventCounts: []VirtualEventCount{
@@ -38,7 +38,7 @@ func BrowserHandoffScenario(artifactDirectoryPath string) VirtualSessionScenario
 			IsThread:       threadReply(),
 			RouterApproval: "approve",
 			ActionResponses: []string{
-				actionCallTool("browser_open", `{"url":"https://portal.example.com/invoices"}`),
+				actionCallTool("browser_act", `{"commands":[["open","https://portal.example.com/invoices"]]}`),
 				actionFinishMessage("로그인된 상태로 청구서 목록을 열었습니다."),
 			},
 			ExpectedEventCounts: []VirtualEventCount{
