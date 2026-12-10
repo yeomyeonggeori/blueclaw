@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
 type Rehearser interface {
@@ -13,8 +15,9 @@ type Rehearser interface {
 }
 
 type Rehearsal struct {
-	Outcome json.RawMessage
-	Reached []string
+	Outcome    json.RawMessage
+	Reached    []string
+	ModelCalls []agentcontract.LLMCallRecord
 }
 
 const (

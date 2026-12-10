@@ -3,11 +3,14 @@ package learning
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
@@ -21,10 +24,11 @@ func (rehearser *skillAwareRehearser) Rehearse(_ context.Context, experience Exp
 	reaches := strings.Contains(experience.Request, "회의록") || (rehearser.reachesBeyondNotes != nil && rehearser.reachesBeyondNotes(experience))
 	followed := reaches && indexOfSkill(skills, "meeting-notes") >= 0
 	outcome, errorValue := json.Marshal(map[string]any{"request": experience.Request, "followedProcedure": followed})
+	modelCalls := []agentcontract.LLMCallRecord{{Kind: "structured"}}
 	if !followed {
-		return Rehearsal{Outcome: outcome}, errorValue
+		return Rehearsal{Outcome: outcome, ModelCalls: modelCalls}, errorValue
 	}
-	return Rehearsal{Outcome: outcome, Reached: []string{"meeting-notes"}}, errorValue
+	return Rehearsal{Outcome: outcome, Reached: []string{"meeting-notes"}, ModelCalls: modelCalls}, errorValue
 }
 
 func reachingCalendarToo(Experience) bool { return true }
@@ -269,6 +273,22 @@ func TestCoordinatorAdoptsAChangeOnlyWhenItsRehearsalWentBetter(t *testing.T) {
 	skills := store.List("person:a", false)
 	if len(skills) != 1 || skills[0].Verification != VerificationRehearsed {
 		t.Fatalf("expected the rehearsed skill to be adopted, got %+v", skills)
+	}
+}
+
+func TestEveryModelCallOfAReviewIsRecordedOnTheTaskItServed(t *testing.T) {
+	coordinator, _ := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), preferFollowedProcedureOn("회의록"))
+	recorded := map[string]bool{}
+	coordinator.UseModelCallLedger(func(taskID string, record agentcontract.LLMCallRecord) { recorded[taskID+" "+record.Purpose] = true })
+	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"}, Experience{TaskID: "task-calendar", Audience: "person:a", Request: "내일 일정 알려줘"})
+
+	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	served := slices.Sorted(maps.Keys(recorded))
+	if strings.Join(served, ",") != "task-calendar learning.rehearsal,task-calendar learning.review,task-notes learning.judgment,task-notes learning.rehearsal" {
+		t.Fatalf("recorded %v", served)
 	}
 }
 

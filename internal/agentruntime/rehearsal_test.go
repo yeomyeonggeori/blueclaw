@@ -11,6 +11,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/learning"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
+	"github.com/yeomyeonggeori/blueprotocol/model"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
@@ -86,8 +87,8 @@ func rehearserOver(harness agentcontract.Harness) *Rehearser {
 	realRuns := task.NewTaskRunService(task.NewTaskEventService())
 	builder.UseTaskRunService(realRuns)
 	return NewRehearser(NewTaskLauncher(harness, realRuns, builder), func() RehearsalStage {
-		stageRuns := task.NewTaskRunService(task.NewTaskEventService())
-		return RehearsalStage{Harness: harness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, nil)}
+		stageRuns, modelCalls := NewRehearsalLedger()
+		return RehearsalStage{Harness: harness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, nil), ModelCalls: modelCalls}
 	})
 }
 
@@ -95,7 +96,20 @@ func TestARehearsalThatNeverRunsIsNotAnOutcome(t *testing.T) {
 	outcome, errorValue := rehearserOver(&unreachableModelHarness{failuresLeft: 1}).Rehearse(context.Background(), learning.Experience{TaskID: "task-1", Audience: "person:person-1", Request: "회의록 정리해줘"}, nil)
 
 	if errorValue == nil {
-		t.Fatalf("a turn that never ran was handed to the judge as an outcome: %s", outcome)
+		t.Fatalf("a turn that never ran was handed to the judge as an outcome: %+v", outcome)
+	}
+}
+
+func TestARehearsalHandsBackEveryModelCallItsLedgerHeard(t *testing.T) {
+	stageRuns, modelCalls := NewRehearsalLedger()
+	taskRun := stageRuns.CreateTaskRunWithOrigin("person-1", task.TaskRunOrigin{}, "회의록 정리해줘")
+	stageRuns.AppendLLMCall(taskRun.TaskRunID, agentcontract.LLMCallRecord{Kind: "structured", Exchange: &model.WireExchange{}})
+	stageRuns.AppendLLMCall(taskRun.TaskRunID, agentcontract.LLMCallRecord{Kind: "chat"})
+
+	records := modelCalls.recordsOf(stageRuns.ListTaskEvent(taskRun.TaskRunID))
+
+	if len(records) != 2 || records[0].Exchange == nil || records[1].Kind != "chat" {
+		t.Fatalf("records = %+v", records)
 	}
 }
 
@@ -121,10 +135,10 @@ func TestRehearsalRunsOnItsOwnLedgerWithTheSkillsItWasGiven(t *testing.T) {
 		return nil
 	})
 	launcher := NewTaskLauncher(&rehearsedTurnHarness{}, realRuns, builder)
-	stageRuns := task.NewTaskRunService(task.NewTaskEventService())
+	stageRuns, modelCalls := NewRehearsalLedger()
 	harness := &rehearsedTurnHarness{}
 	rehearser := NewRehearser(launcher, func() RehearsalStage {
-		return RehearsalStage{Harness: harness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, nil)}
+		return RehearsalStage{Harness: harness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, nil), ModelCalls: modelCalls}
 	})
 	skills := []learning.Skill{
 		{ID: "meeting-notes", Audience: "person:person-1", Description: "Where meeting notes go", Instruction: "---\nname: meeting-notes\ndescription: Where meeting notes go\n---\nFile them under meetings.", Status: "active", Verification: learning.VerificationRehearsed},
@@ -146,6 +160,6 @@ func TestRehearsalRunsOnItsOwnLedgerWithTheSkillsItWasGiven(t *testing.T) {
 		t.Fatalf("the agent could choose %v, want only the rehearsed learned skill", harness.skillNames)
 	}
 	if !strings.Contains(string(outcome.Outcome), "filed") {
-		t.Fatalf("the rehearsal outcome lost the reply: %s", outcome)
+		t.Fatalf("the rehearsal outcome lost the reply: %+v", outcome)
 	}
 }

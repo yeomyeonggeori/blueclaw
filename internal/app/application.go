@@ -155,7 +155,7 @@ func newApplicationComponents(runtimeConfiguration config.RuntimeConfiguration, 
 	components.memory = newMemoryComponents(runtimeConfiguration, components.kernel, components.services, components.directory.identityService, logger)
 	useMemoryMergingPersonRepository(&components)
 	components.learningStore, components.startupError = openLearningStore(runtimeConfiguration.Terminal.WorkspaceRootPath)
-	learningCoordinator, learningError := newLearningCoordinator(runtimeConfiguration, components.learningStore, components.kernel.taskTierLanguageModels.High, logger)
+	learningCoordinator, learningError := newLearningCoordinator(runtimeConfiguration, components.learningStore, components.kernel.learningLanguageModel, logger)
 	components.learningCoordinator = learningCoordinator
 	components.startupError = firstNonNilError(components.startupError, learningError)
 	components.backupCoordinator = backup.NewCoordinator(buildBackupManifest(runtimeConfiguration, components.foundation.database))
@@ -172,6 +172,7 @@ func newApplicationComponents(runtimeConfiguration config.RuntimeConfiguration, 
 		components.learningCoordinator.UseAvailableTools(func() []string {
 			return components.toolCatalogBuilder.AvailableToolNames()
 		})
+		components.learningCoordinator.UseModelCallLedger(components.services.taskRunService.AppendLLMCall)
 		components.learningCoordinator.Report = func(errorValue error) {
 			logger.Error("learning.review_failed", "error", errorValue.Error())
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
 	"github.com/yeomyeonggeori/blueclaw/internal/identity"
+	"github.com/yeomyeonggeori/blueclaw/internal/learning"
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
@@ -160,6 +162,29 @@ func TestTaskMonitorHandlerIncludeTotalReturnsCostSummaries(t *testing.T) {
 	}
 	if dailySummary.CostUSD < 0.019999 || dailySummary.CostUSD > 0.020001 {
 		t.Fatalf("expected daily cost 0.02, got %.6f", dailySummary.CostUSD)
+	}
+}
+
+func TestATaskRunSaysHowMuchOfItsCostWentToLearningFromIt(t *testing.T) {
+	taskEventService := task.NewTaskEventService()
+	taskRunService := task.NewTaskRunService(taskEventService)
+	taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "회의록 정리해줘")
+	taskRunService.AppendLLMCall(taskRun.TaskRunID, agentcontract.LLMCallRecord{Kind: "structured", CostUSD: 0.01})
+	taskRunService.AppendLLMCall(taskRun.TaskRunID, agentcontract.LLMCallRecord{Kind: "structured", CostUSD: 0.002, Purpose: learning.PurposeRehearsal})
+	handler := TaskMonitorHandler{TaskRunService: taskRunService, TaskEventService: taskEventService}
+	responseRecorder := httptest.NewRecorder()
+
+	handler.HandleListTaskRun(responseRecorder, httptest.NewRequest(http.MethodGet, "/admin/api/task?includeCost=true", nil))
+
+	var taskRuns []struct {
+		LLMCostUSD      float64 `json:"llmCostUSD"`
+		LearningCostUSD float64 `json:"learningCostUSD"`
+	}
+	if errorValue := json.Unmarshal(responseRecorder.Body.Bytes(), &taskRuns); errorValue != nil || len(taskRuns) != 1 {
+		t.Fatalf("response = %s", responseRecorder.Body.String())
+	}
+	if costs := taskRuns[0]; math.Abs(costs.LLMCostUSD-0.012) > 1e-9 || math.Abs(costs.LearningCostUSD-0.002) > 1e-9 {
+		t.Fatalf("costs = %+v", costs)
 	}
 }
 

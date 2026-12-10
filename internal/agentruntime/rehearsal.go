@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/learning"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
@@ -19,6 +20,43 @@ type RehearsalStage struct {
 	Harness                agentcontract.Harness
 	TaskRunService         *task.TaskRunService
 	LaunchFailureCompleter LaunchFailureCompleter
+	ModelCalls             *ModelCallCapture
+}
+
+type ModelCallCapture struct {
+	mutex   sync.Mutex
+	records map[string]agentcontract.LLMCallRecord
+}
+
+func NewRehearsalLedger() (*task.TaskRunService, *ModelCallCapture) {
+	modelCalls := &ModelCallCapture{records: map[string]agentcontract.LLMCallRecord{}}
+	taskEventService := task.NewTaskEventService()
+	taskEventService.UseLLMCallRepository(modelCalls)
+	return task.NewTaskRunService(taskEventService), modelCalls
+}
+
+func (capture *ModelCallCapture) InsertLLMCall(taskEvent agentcontract.TaskEvent, record agentcontract.LLMCallRecord) error {
+	capture.mutex.Lock()
+	defer capture.mutex.Unlock()
+	capture.records[taskEvent.TaskEventID] = record
+	return nil
+}
+
+func (capture *ModelCallCapture) recordsOf(events []agentcontract.TaskEvent) []agentcontract.LLMCallRecord {
+	capture.mutex.Lock()
+	defer capture.mutex.Unlock()
+	records := []agentcontract.LLMCallRecord{}
+	for _, event := range events {
+		if event.Name != agentcontract.TaskEventLLMCall {
+			continue
+		}
+		record, isCaptured := capture.records[event.TaskEventID]
+		if !isCaptured && json.Unmarshal([]byte(event.Body), &record) != nil {
+			continue
+		}
+		records = append(records, record)
+	}
+	return records
 }
 
 type Rehearsal struct {
@@ -46,15 +84,15 @@ func (rehearser *Rehearser) Rehearse(ctx context.Context, experience learning.Ex
 	}
 	rehearsal, hasTurnRun, errorValue := rehearser.rehearseOnce(ctx, request, skills)
 	if errorValue == nil && !hasTurnRun {
-		return learning.Rehearsal{}, errors.New("the rehearsed turn never ran")
+		return learning.Rehearsal{ModelCalls: rehearsal.ModelCalls}, errors.New("the rehearsed turn never ran")
 	}
 	return rehearsal, errorValue
 }
 
 func (rehearser *Rehearser) rehearseOnce(ctx context.Context, request TaskLaunchRequest, skills []learning.Skill) (learning.Rehearsal, bool, error) {
 	stage := rehearser.stageFor()
-	if stage.Harness == nil || stage.TaskRunService == nil || stage.LaunchFailureCompleter == nil {
-		return learning.Rehearsal{}, false, errors.New("the rehearsal stage has no harness, ledger or failure completer")
+	if stage.Harness == nil || stage.TaskRunService == nil || stage.LaunchFailureCompleter == nil || stage.ModelCalls == nil {
+		return learning.Rehearsal{}, false, errors.New("the rehearsal stage has no harness, ledger, failure completer or model call capture")
 	}
 	result, launchError := rehearser.launcher.rehearsingOn(stage, skills).launchTask(ctx, request)
 	taskRun := result.TurnResult.TaskRun
@@ -66,7 +104,7 @@ func (rehearser *Rehearser) rehearseOnce(ctx context.Context, request TaskLaunch
 		Events:        events,
 		LaunchError:   launchError,
 	})
-	rehearsal := learning.Rehearsal{Outcome: outcome, Reached: learnedSkillsReached(events)}
+	rehearsal := learning.Rehearsal{Outcome: outcome, Reached: learnedSkillsReached(events), ModelCalls: stage.ModelCalls.recordsOf(events)}
 	return rehearsal, launchError == nil && !hasLaunchStepError(events), nil
 }
 
