@@ -87,7 +87,7 @@ func rehearserOver(harness agentcontract.Harness) *Rehearser {
 	realRuns := task.NewTaskRunService(task.NewTaskEventService())
 	builder.UseTaskRunService(realRuns)
 	return NewRehearser(NewTaskLauncher(harness, realRuns, builder), func() RehearsalStage {
-		stageRuns, modelCalls := NewRehearsalLedger()
+		stageRuns, modelCalls := NewRehearsalTaskRuns()
 		return RehearsalStage{Harness: harness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, nil), ModelCalls: modelCalls}
 	})
 }
@@ -101,7 +101,7 @@ func TestARehearsalThatNeverRunsIsNotAnOutcome(t *testing.T) {
 }
 
 func TestARehearsalHandsBackEveryModelCallItsLedgerHeard(t *testing.T) {
-	stageRuns, modelCalls := NewRehearsalLedger()
+	stageRuns, modelCalls := NewRehearsalTaskRuns()
 	taskRun := stageRuns.CreateTaskRunWithOrigin("person-1", task.TaskRunOrigin{}, "회의록 정리해줘")
 	stageRuns.AppendLLMCall(taskRun.TaskRunID, agentcontract.LLMCallRecord{Kind: "structured", Exchange: &model.WireExchange{}})
 	stageRuns.AppendLLMCall(taskRun.TaskRunID, agentcontract.LLMCallRecord{Kind: "chat"})
@@ -135,7 +135,7 @@ func TestRehearsalRunsOnItsOwnLedgerWithTheSkillsItWasGiven(t *testing.T) {
 		return nil
 	})
 	launcher := NewTaskLauncher(&rehearsedTurnHarness{}, realRuns, builder)
-	stageRuns, modelCalls := NewRehearsalLedger()
+	stageRuns, modelCalls := NewRehearsalTaskRuns()
 	harness := &rehearsedTurnHarness{}
 	rehearser := NewRehearser(launcher, func() RehearsalStage {
 		return RehearsalStage{Harness: harness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, nil), ModelCalls: modelCalls}

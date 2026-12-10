@@ -13,7 +13,7 @@ import (
 
 func virtualRehearsalStage(dependencies harnessdriver.Dependencies, failureLanguageModel llm.LanguageModelProvider) func() agentruntime.RehearsalStage {
 	return func() agentruntime.RehearsalStage {
-		stageRuns, modelCalls := agentruntime.NewRehearsalLedger()
+		stageRuns, modelCalls := agentruntime.NewRehearsalTaskRuns()
 		stageDependencies := dependencies
 		stageDependencies.TaskRunStore = stageRuns
 		stageHarness, _ := virtualSessionAgentHarnessFactory(stageDependencies)

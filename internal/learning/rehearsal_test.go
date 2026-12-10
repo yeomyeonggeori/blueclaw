@@ -276,10 +276,28 @@ func TestCoordinatorAdoptsAChangeOnlyWhenItsRehearsalWentBetter(t *testing.T) {
 	}
 }
 
+type sideCallingRehearser struct {
+	skillAwareRehearser
+	sideModel model.LanguageModelProvider
+}
+
+func (rehearser *sideCallingRehearser) Rehearse(ctx context.Context, experience Experience, skills []Skill) (Rehearsal, error) {
+	if _, errorValue := rehearser.sideModel.GenerateResponse(ctx, "word the failure"); errorValue != nil {
+		return Rehearsal{}, errorValue
+	}
+	return rehearser.skillAwareRehearser.Rehearse(ctx, experience, skills)
+}
+
 func TestEveryModelCallOfAReviewIsRecordedOnTheTaskItServed(t *testing.T) {
+	tasklessCalls := 0
+	recordedWithoutATask := func(languageModel model.LanguageModelProvider) model.LanguageModelProvider {
+		return agentcontract.ObserveLanguageModel(languageModel, func(agentcontract.LLMCallRecord) { tasklessCalls++ })
+	}
 	coordinator, _ := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), preferFollowedProcedureOn("회의록"))
+	coordinator.reviewer.Model = recordedWithoutATask(coordinator.reviewer.Model)
+	coordinator.UseRehearsal(&sideCallingRehearser{sideModel: recordedWithoutATask(judgingModel{})}, Judge{Model: recordedWithoutATask(preferFollowedProcedureOn("회의록"))})
 	recorded := map[string]bool{}
-	coordinator.UseModelCallLedger(func(taskID string, record agentcontract.LLMCallRecord) { recorded[taskID+" "+record.Purpose] = true })
+	coordinator.UseModelCallLedger(func(taskID string, record agentcontract.LLMCallRecord) { recorded[taskID+" "+record.Purpose+" "+record.Kind] = true })
 	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"}, Experience{TaskID: "task-calendar", Audience: "person:a", Request: "내일 일정 알려줘"})
 
 	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
@@ -287,8 +305,8 @@ func TestEveryModelCallOfAReviewIsRecordedOnTheTaskItServed(t *testing.T) {
 	}
 
 	served := slices.Sorted(maps.Keys(recorded))
-	if strings.Join(served, ",") != "task-calendar learning.rehearsal,task-calendar learning.review,task-notes learning.judgment,task-notes learning.rehearsal" {
-		t.Fatalf("recorded %v", served)
+	if strings.Join(served, ",") != "task-calendar learning.rehearsal structured,task-calendar learning.rehearsal text,task-calendar learning.review structured,task-notes learning.judgment structured,task-notes learning.rehearsal structured,task-notes learning.rehearsal text" || tasklessCalls != 0 {
+		t.Fatalf("recorded %v, %d without a task", served, tasklessCalls)
 	}
 }
 

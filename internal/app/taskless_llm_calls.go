@@ -39,20 +39,6 @@ func (recorder tasklessLLMCallRecorder) observer() agentcontract.LLMCallObserver
 	return func(record agentcontract.LLMCallRecord) { recorder(nil, record) }
 }
 
-type recordedLanguageModels struct {
-	taskTier agentcontract.TaskTierLanguageModels
-	intake   model.LanguageModelProvider
-	learning model.LanguageModelProvider
-}
-
-func recordLanguageModels(taskTier agentcontract.TaskTierLanguageModels, intake model.LanguageModelProvider, recordTaskless agentcontract.LLMCallObserver) recordedLanguageModels {
-	return recordedLanguageModels{
-		taskTier: observedTaskTierLanguageModels(taskTier, recordTaskless),
-		intake:   observedLanguageModel(intake, recordTaskless),
-		learning: taskTier.High,
-	}
-}
-
 func observedTaskTierLanguageModels(languageModels agentcontract.TaskTierLanguageModels, observe agentcontract.LLMCallObserver) agentcontract.TaskTierLanguageModels {
 	return agentcontract.TaskTierLanguageModels{
 		XLow:   observedLanguageModel(languageModels.XLow, observe),
