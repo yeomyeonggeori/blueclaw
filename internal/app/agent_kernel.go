@@ -28,6 +28,7 @@ type agentKernel struct {
 	agentPersonaProvider              func() persona.Agent
 	languageModelRuntimeConfiguration config.RuntimeConfiguration
 	taskTierLanguageModels            agentcontract.TaskTierLanguageModels
+	learningLanguageModel             model.LanguageModelProvider
 	capabilityClient                  capability.Client
 	capabilityRegistry                *agentruntime.CapabilityRegistry
 	embeddingClient                   llm.ConfiguredEmbedder
@@ -58,9 +59,7 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	logRejectedPersonaDocuments(logger, startupInstructions.RejectedDocuments)
 	taskTierLanguageModels, taskModelsError := resolveTaskTierLanguageModelProviders(runtimeConfiguration, logger)
 	intakeLanguageModel, intakeModelError := resolveIntakeLanguageModelProvider(runtimeConfiguration, logger)
-	recordTasklessCall := newTasklessLLMCallRecorder(services.repositories.llmCall, logger).observer()
-	taskTierLanguageModels = observedTaskTierLanguageModels(taskTierLanguageModels, recordTasklessCall)
-	intakeLanguageModel = observedLanguageModel(intakeLanguageModel, recordTasklessCall)
+	languageModels := recordLanguageModels(taskTierLanguageModels, intakeLanguageModel, newTasklessLLMCallRecorder(services.repositories.llmCall, logger).observer())
 	kernel := agentKernel{
 		instructionBundleLoader: func() agentcontract.InstructionBundle {
 			return loadAgentInstructionBundle(runtimeConfiguration, capabilityRegistry)
@@ -72,8 +71,9 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 			return loadAgentPersona(runtimeConfiguration)
 		},
 		languageModelRuntimeConfiguration: runtimeConfiguration,
-		taskTierLanguageModels:            taskTierLanguageModels,
-		intakeLanguageModelProvider:       intakeLanguageModel,
+		taskTierLanguageModels:            languageModels.taskTier,
+		learningLanguageModel:             languageModels.learning,
+		intakeLanguageModelProvider:       languageModels.intake,
 		languageModelError:                firstNonNilError(taskModelsError, intakeModelError),
 		capabilityClient:                  capabilityClient,
 		capabilityRegistry:                capabilityRegistry,

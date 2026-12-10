@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/identity"
+	"github.com/yeomyeonggeori/blueclaw/internal/learning"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
@@ -28,13 +29,15 @@ type taskRunListItem struct {
 	task.TaskRun
 	RequesterDisplayName   string  `json:"requesterDisplayName,omitempty"`
 	LLMCostUSD             float64 `json:"llmCostUSD,omitempty"`
+	LearningCostUSD        float64 `json:"learningCostUSD,omitempty"`
 	LLMCallCount           int     `json:"llmCallCount,omitempty"`
 	HasUndeliveredQuestion bool    `json:"hasUndeliveredQuestion,omitempty"`
 }
 
 type taskRunCostSummary struct {
-	CostUSD      float64
-	LLMCallCount int
+	CostUSD         float64
+	LearningCostUSD float64
+	LLMCallCount    int
 }
 
 type taskDailyCostSummary struct {
@@ -198,6 +201,7 @@ func (taskMonitorHandler TaskMonitorHandler) decorateTaskRunWithCost(taskRun tas
 		TaskRun:                taskRun,
 		RequesterDisplayName:   taskMonitorHandler.resolveRequesterDisplayName(taskRun.RequesterPersonID),
 		LLMCostUSD:             costSummary.CostUSD,
+		LearningCostUSD:        costSummary.LearningCostUSD,
 		LLMCallCount:           costSummary.LLMCallCount,
 		HasUndeliveredQuestion: taskMonitorHandler.hasUndeliveredQuestion(taskRun),
 	}
@@ -228,13 +232,16 @@ func (taskMonitorHandler TaskMonitorHandler) taskRunCostSummaries(taskRuns []tas
 		return costSummaries
 	}
 	for _, taskEvent := range taskMonitorHandler.TaskEventService.ListTaskEventByNameForTaskRuns(taskRunIDs(taskRuns), agentcontract.TaskEventLLMCall) {
-		costUSD, isLLMCall := llmCallCostUSD(taskEvent)
+		cost, isLLMCall := llmCallCostOf(taskEvent)
 		if !isLLMCall {
 			continue
 		}
 		summary := costSummaries[taskEvent.TaskRunID]
 		summary.LLMCallCount += 1
-		summary.CostUSD += costUSD
+		summary.CostUSD += cost.costUSD
+		if learning.IsLearningPurpose(cost.purpose) {
+			summary.LearningCostUSD += cost.costUSD
+		}
 		costSummaries[taskEvent.TaskRunID] = summary
 	}
 	return costSummaries
@@ -285,24 +292,27 @@ func taskRunIDs(taskRuns []task.TaskRun) []string {
 	return taskRunIDs
 }
 
-func llmCallCostUSD(taskEvent task.TaskEvent) (float64, bool) {
+type llmCallCost struct {
+	costUSD float64
+	purpose string
+}
+
+func llmCallCostOf(taskEvent task.TaskEvent) (llmCallCost, bool) {
 	if taskEvent.Name != agentcontract.TaskEventLLMCall {
-		return 0, false
+		return llmCallCost{}, false
 	}
 	var body struct {
 		CostUSD               float64 `json:"costUSD"`
 		UpstreamInferenceCost float64 `json:"upstreamInferenceCostUSD"`
+		Purpose               string  `json:"purpose"`
 	}
 	if errorValue := json.Unmarshal([]byte(taskEvent.Body), &body); errorValue != nil {
-		return 0, true
+		return llmCallCost{}, true
 	}
 	if body.CostUSD > 0 {
-		return body.CostUSD, true
+		return llmCallCost{costUSD: body.CostUSD, purpose: body.Purpose}, true
 	}
-	if body.UpstreamInferenceCost > 0 {
-		return body.UpstreamInferenceCost, true
-	}
-	return 0, true
+	return llmCallCost{costUSD: max(body.UpstreamInferenceCost, 0), purpose: body.Purpose}, true
 }
 
 func selectTaskRunList(taskRuns []task.TaskRun, status string, requesterPersonID string) []task.TaskRun {

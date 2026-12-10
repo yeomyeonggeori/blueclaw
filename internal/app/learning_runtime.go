@@ -34,7 +34,7 @@ func useRehearsedLearning(coordinator *learning.Coordinator, taskLauncher *agent
 		return nil
 	}
 	rehearser := agentruntime.NewRehearser(taskLauncher, kernel.rehearsalStage)
-	coordinator.UseRehearsal(rehearser, learning.Judge{Model: kernel.taskTierLanguageModels.High})
+	coordinator.UseRehearsal(rehearser, learning.Judge{Model: kernel.learningLanguageModel})
 	return rehearser
 }
 

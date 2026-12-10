@@ -6,7 +6,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/harnessdriver"
 	"github.com/yeomyeonggeori/blueclaw/internal/harnessselection"
 	"github.com/yeomyeonggeori/blueclaw/internal/launchfailure"
-	"github.com/yeomyeonggeori/blueclaw/internal/task"
 )
 
 func rehearsalStageOf(runtimeConfiguration config.RuntimeConfiguration, harnessFactory harnessdriver.Factory, kernel agentKernel, services taskServices) func() agentruntime.RehearsalStage {
@@ -14,7 +13,7 @@ func rehearsalStageOf(runtimeConfiguration config.RuntimeConfiguration, harnessF
 		return nil
 	}
 	return func() agentruntime.RehearsalStage {
-		taskRunService := task.NewTaskRunService(task.NewTaskEventService())
+		taskRunService, modelCalls := agentruntime.NewRehearsalLedger()
 		stageServices := services
 		stageServices.taskRunService = taskRunService
 		stageServices.repositories.llmCall = nil
@@ -23,6 +22,7 @@ func rehearsalStageOf(runtimeConfiguration config.RuntimeConfiguration, harnessF
 			Harness:                harness,
 			TaskRunService:         taskRunService,
 			LaunchFailureCompleter: launchfailure.NewCompleter(taskRunService, kernel.taskTierLanguageModels.High),
+			ModelCalls:             modelCalls,
 		}
 	}
 }
