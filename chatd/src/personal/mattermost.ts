@@ -18,6 +18,7 @@ import {
 	type KeptMedia,
 	type PersonalInbox,
 	type PersonalMessageMatch,
+	type PersonalMessageChanges,
 	type PersonalMessagePage,
 	type PersonalPerson,
 	type PersonalReaction,
@@ -275,6 +276,7 @@ class MattermostPersonalGateway implements PersonalGateway {
 		conversationID: string,
 		before?: string,
 	): Promise<PersonalMessagePage> {
+		const readAt = new Date().toISOString();
 		const query = before ? `&before=${encodeURIComponent(before)}` : "";
 		const page = await this.ask<{ order: string[]; posts: Record<string, MattermostPost> }>(
 			actor,
@@ -287,7 +289,11 @@ class MattermostPersonalGateway implements PersonalGateway {
 			.reverse()
 			.map(asMessage);
 		const { kept, hasOlder } = withinBudget(oldestFirst);
-		return { messages: kept, hasMoreBefore: hasOlder || page.order.length >= pageSize };
+		return { messages: kept, hasMoreBefore: hasOlder || page.order.length >= pageSize, readAt };
+	}
+
+	async listMessageChanges(): Promise<PersonalMessageChanges> {
+		return { messages: [], withdrawnIDs: [], hasMoreSince: true, readAt: new Date().toISOString() };
 	}
 
 	async sendMessage(

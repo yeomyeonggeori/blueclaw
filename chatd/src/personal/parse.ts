@@ -28,6 +28,7 @@ export type PersonRequest = {
 	emoji?: string;
 	before?: string;
 	until?: string;
+	since?: string;
 	excludeConversationIDs?: string[];
 	conversationIDs?: string[];
 	query?: string;
@@ -102,6 +103,7 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		emoji: optionalText(record, "emoji"),
 		before: optionalText(record, "before"),
 		until: optionalText(record, "until"),
+		since: optionalText(record, "since"),
 		excludeConversationIDs: optionalStringList(record, "excludeConversationIDs"),
 		conversationIDs: optionalStringList(record, "conversationIDs"),
 		query: optionalText(record, "query"),
