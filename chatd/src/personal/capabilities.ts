@@ -138,7 +138,10 @@ export const personCapabilities: Record<string, PersonCapability> = {
 	},
 	"person.messages.list": async (gateway, body, agentExternalID) => {
 		const request = parsePersonRequest(body);
-		return await gateway.listMessages(request.actor, requireConversation(request), request.before, agentExternalID);
+		const conversationID = requireConversation(request);
+		const since = optionalTime(request.since, "since");
+		if (since) return await gateway.listMessageChanges(request.actor, conversationID, since, agentExternalID);
+		return await gateway.listMessages(request.actor, conversationID, request.before, agentExternalID);
 	},
 	"person.messages.search": async (gateway, body) => {
 		const request = parsePersonRequest(body);

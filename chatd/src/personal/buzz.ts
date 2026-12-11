@@ -23,6 +23,7 @@ import {
 	deleteChannelMessageAsUser,
 	editChannelMessageAsUser,
 	ensureUserDirectMessageChannel,
+	listChannelChangesAsUser,
 	listChannelMessagesAsUser,
 	listUserConversations,
 	profilePictureURLAsUser,
@@ -66,6 +67,7 @@ import {
 	type PersonalInbox,
 	type PersonalMessage,
 	type PersonalMessageMatch,
+	type PersonalMessageChanges,
 	type PersonalMessagePage,
 	type PersonalPerson,
 	ReadRefused,
@@ -85,6 +87,11 @@ export function createBuzzPersonalGateway(
 ): PersonalGateway {
 	return new BuzzPersonalGateway(adapter, settings);
 }
+
+const messagesReadAtOnce = 50;
+
+// NIP-01 created_at is the publishing client's clock, not the relay's.
+const publisherClockAllowanceSeconds = 120;
 
 class BuzzPersonalGateway implements PersonalGateway {
 	readonly platform = "buzz";
@@ -377,18 +384,43 @@ class BuzzPersonalGateway implements PersonalGateway {
 		agentExternalID?: string,
 	): Promise<PersonalMessagePage> {
 		this.require(actor);
-		const wanted = 50;
+		const readAt = new Date().toISOString();
 		const page = await listChannelMessagesAsUser({
 			relayURL: this.settings.relayURL,
 			userSecretHex: actor.secret,
 			channelID: conversationID,
-			limit: wanted,
+			limit: messagesReadAtOnce,
 			before,
 			authTagJSON: this.settings.authTagJSON,
 		});
 		return {
 			messages: page.messages.map((message) => personalMessageOf(message, agentExternalID)),
 			hasMoreBefore: page.hasMoreBefore,
+			readAt,
+		};
+	}
+
+	async listMessageChanges(
+		actor: ActorCredential,
+		conversationID: string,
+		since: Date,
+		agentExternalID?: string,
+	): Promise<PersonalMessageChanges> {
+		this.require(actor);
+		const readAt = new Date().toISOString();
+		const changes = await listChannelChangesAsUser({
+			relayURL: this.settings.relayURL,
+			userSecretHex: actor.secret,
+			channelID: conversationID,
+			sinceSeconds: Math.floor(since.getTime() / 1000) - publisherClockAllowanceSeconds,
+			limit: messagesReadAtOnce,
+			authTagJSON: this.settings.authTagJSON,
+		});
+		return {
+			messages: changes.messages.map((message) => personalMessageOf(message, agentExternalID)),
+			withdrawnIDs: changes.withdrawnIDs,
+			hasMoreSince: changes.hasMoreSince,
+			readAt,
 		};
 	}
 

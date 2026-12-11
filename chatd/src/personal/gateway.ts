@@ -119,6 +119,14 @@ export type PersonalInbox = {
 export type PersonalMessagePage = {
 	messages: PersonalMessage[];
 	hasMoreBefore: boolean;
+	readAt: string;
+};
+
+export type PersonalMessageChanges = {
+	messages: PersonalMessage[];
+	withdrawnIDs: string[];
+	hasMoreSince: boolean;
+	readAt: string;
 };
 
 export type CredentialField = {
@@ -237,6 +245,12 @@ export interface PersonalGateway {
 		before?: string,
 		agentExternalID?: string,
 	): Promise<PersonalMessagePage>;
+	listMessageChanges(
+		actor: ActorCredential,
+		conversationID: string,
+		since: Date,
+		agentExternalID?: string,
+	): Promise<PersonalMessageChanges>;
 	searchMessages(actor: ActorCredential, conversationID: string, query: string): Promise<PersonalMessageMatch[]>;
 	sendMessage(
 		actor: ActorCredential,

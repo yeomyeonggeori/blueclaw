@@ -112,6 +112,21 @@ describe("person capabilities", () => {
 		expect(seen).toHaveLength(0);
 	});
 
+	test("messages asked for since a moment say so when the messenger cannot tell what changed", async () => {
+		const seen = recordFetches(() => ({ order: [], posts: {} }));
+
+		const answer = await (
+			await call("person.messages.list", {
+				actor: { kind: "mattermost-token", secret: "the-person-token" },
+				conversationID: "channel-1",
+				since: "2026-12-11T00:00:00.000Z",
+			})
+		).json();
+
+		expect(answer).toMatchObject({ messages: [], withdrawnIDs: [], hasMoreSince: true });
+		expect(seen).toHaveLength(0);
+	});
+
 	test("a conversation list asked for by name holds only those conversations", async () => {
 		recordFetches((url) => {
 			if (url.endsWith("/users/me/teams")) return [{ id: "team-1" }];

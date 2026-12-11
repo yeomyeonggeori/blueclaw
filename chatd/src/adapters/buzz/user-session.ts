@@ -12,7 +12,7 @@ import {
 } from "./types.ts";
 import { rolesOnRoster } from "./user-channels.ts";
 import { hiddenDirectMessageIDs } from "./user-dm-visibility.ts";
-import { DELETE_MESSAGE_KIND, takenBackIDs } from "./deletions.ts";
+import { DELETE_MESSAGE_KIND, EVENT_DELETION_KIND, REACTION_KIND, isAbout, takenBackIDs } from "./deletions.ts";
 import { reactionsTo, type UserMessageReaction } from "./user-reactions.ts";
 import { mentionsOf, type UserMentions } from "./user-mentions.ts";
 import { askOf, recordsAResolution, resolutionOf } from "./ask-tags.ts";
@@ -492,7 +492,81 @@ export async function channelMessagePageOf(
 	if (before) filter.until = await postedSecondOf(relay, channelID, before);
 	const page = await relay.query(filter);
 	const events = page.filter((event) => event.id !== before);
-	const read = events
+	return { messages: await shownMessagesOf(relay, channelID, events), hasMoreBefore: page.length >= limit };
+}
+
+export type UserMessageChanges = { messages: UserMessage[]; withdrawnIDs: string[]; hasMoreSince: boolean };
+
+const changeKinds = [REACTION_KIND, EDIT_MESSAGE_KIND, DELETE_MESSAGE_KIND, EVENT_DELETION_KIND];
+
+export async function listChannelChangesAsUser(request: {
+	relayURL: string;
+	userSecretHex: string;
+	channelID: string;
+	sinceSeconds: number;
+	limit: number;
+	authTagJSON?: string;
+}): Promise<UserMessageChanges> {
+	return withRelayAs(request.relayURL, request.userSecretHex, request.authTagJSON, (relay) =>
+		channelMessageChangesOf(relay, request.channelID, request.sinceSeconds, request.limit),
+	);
+}
+
+export async function channelMessageChangesOf(
+	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
+	channelID: string,
+	sinceSeconds: number,
+	limit: number,
+): Promise<UserMessageChanges> {
+	const [posted, changes] = await Promise.all([
+		relay.query({ kinds: [STREAM_MESSAGE_KIND], "#h": [channelID], since: sinceSeconds, limit }),
+		relay.query({ kinds: changeKinds, "#h": [channelID], since: sinceSeconds, limit }),
+	]);
+	if (posted.length >= limit || changes.length >= limit) return { messages: [], withdrawnIDs: [], hasMoreSince: true };
+	const postedIDs = new Set(posted.map((event) => event.id));
+	const changedIDs = await messageIDsChangedBy(relay, changes);
+	const earlier = await messagesByID(relay, channelID, changedIDs.filter((messageID) => !postedIDs.has(messageID)));
+	const messages = await shownMessagesOf(relay, channelID, [...posted, ...earlier]);
+	const shownIDs = new Set(messages.map((message) => message.id));
+	return { messages, withdrawnIDs: changedIDs.filter((messageID) => !shownIDs.has(messageID)), hasMoreSince: false };
+}
+
+async function messageIDsChangedBy(
+	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
+	changes: BuzzEvent[],
+): Promise<string[]> {
+	const reactionTakeBacks = changes.filter((event) => isTakeBack(event) && isAbout(event, REACTION_KIND));
+	const takenBackReactionIDs = targetsOf(reactionTakeBacks);
+	const takenBackReactions = takenBackReactionIDs.length === 0
+		? []
+		: await relay.query({ ids: takenBackReactionIDs, kinds: [REACTION_KIND] });
+	const direct = targetsOf(changes.filter((event) => !reactionTakeBacks.includes(event)));
+	return [...new Set([...direct, ...targetsOf(takenBackReactions)])];
+}
+
+function isTakeBack(event: BuzzEvent): boolean {
+	return event.kind === DELETE_MESSAGE_KIND || event.kind === EVENT_DELETION_KIND;
+}
+
+function targetsOf(events: BuzzEvent[]): string[] {
+	return events.map((event) => firstTagValue(event, "e")).filter((target): target is string => Boolean(target));
+}
+
+async function messagesByID(
+	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
+	channelID: string,
+	messageIDs: string[],
+): Promise<BuzzEvent[]> {
+	if (messageIDs.length === 0) return [];
+	return relay.query({ ids: messageIDs, kinds: [STREAM_MESSAGE_KIND], "#h": [channelID] });
+}
+
+async function shownMessagesOf(
+	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
+	channelID: string,
+	events: BuzzEvent[],
+): Promise<UserMessage[]> {
+	const read = [...events]
 		.sort((first, second) => first.created_at - second.created_at)
 		.map((event) => unreactedMessageOf(event, channelID));
 	const messageIDs = read.map((message) => message.id);
@@ -502,7 +576,7 @@ export async function channelMessagePageOf(
 		deletionsTo(relay, messageIDs),
 	]);
 	const edited = latestEditByTarget(editEvents);
-	const messages = read
+	return read
 		.filter((message) => !deleted.has(message.id))
 		.map((message) => {
 			const edit = edited.get(message.id);
@@ -514,7 +588,6 @@ export async function channelMessagePageOf(
 				...askFieldOf(message, editEvents),
 			};
 		});
-	return { messages, hasMoreBefore: page.length >= limit };
 }
 
 export function unreactedMessageOf(event: BuzzEvent, channelID: string): Omit<UserMessage, "reactions"> {

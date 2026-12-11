@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { channelMessagePageOf } from "../src/adapters/buzz/user-session.ts";
-import { DELETE_MESSAGE_KIND } from "../src/adapters/buzz/deletions.ts";
+import { channelMessageChangesOf, channelMessagePageOf } from "../src/adapters/buzz/user-session.ts";
+import { DELETE_MESSAGE_KIND, REACTION_KIND, targetKindTag } from "../src/adapters/buzz/deletions.ts";
 import { EDIT_MESSAGE_KIND, STREAM_MESSAGE_KIND, type BuzzEvent } from "../src/adapters/buzz/types.ts";
 
 const CHANNEL = "channel";
@@ -208,4 +208,77 @@ test("an approval's options read back by key even though they carry no label", a
 		{ key: "approve", label: "", isRecommended: false },
 		{ key: "reject", label: "", isRecommended: false },
 	]);
+});
+
+type ChangeFilter = Filter & { since?: number; "#h"?: string[] };
+
+function tagged(event: BuzzEvent, name: string, wanted: string[] | undefined): boolean {
+	return !wanted || event.tags.some((tag) => tag[0] === name && wanted.includes(tag[1] ?? ""));
+}
+
+function relayRemembering(events: BuzzEvent[]) {
+	return {
+		query: async (filter: object) => {
+			const wanted = filter as ChangeFilter;
+			return events
+				.filter((event) => !wanted.ids || wanted.ids.includes(event.id))
+				.filter((event) => !wanted.kinds || wanted.kinds.includes(event.kind))
+				.filter((event) => wanted.since === undefined || event.created_at >= wanted.since)
+				.filter((event) => tagged(event, "e", wanted["#e"]) && tagged(event, "h", wanted["#h"]))
+				.sort((first, second) => second.created_at - first.created_at)
+				.slice(0, wanted.limit);
+		},
+	};
+}
+
+function reactionTo(message: BuzzEvent, index: number): BuzzEvent {
+	return { ...messageAt(index), kind: REACTION_KIND, tags: [["e", message.id], ["h", CHANNEL]], content: "👍" };
+}
+
+const sinceTen = messageAt(10).created_at;
+
+test("the changes since a moment hold what was posted after it and nothing older", async () => {
+	const changes = await channelMessageChangesOf(relayRemembering([messageAt(0), messageAt(11)]), CHANNEL, sinceTen, 50);
+
+	expect(changes.messages.map((message) => message.body)).toEqual(["message 11"]);
+	expect(changes.withdrawnIDs).toEqual([]);
+	expect(changes.hasMoreSince).toBe(false);
+});
+
+test("an older message someone reacted to since comes back with the reaction", async () => {
+	const older = messageAt(0);
+	const changes = await channelMessageChangesOf(relayRemembering([older, reactionTo(older, 12)]), CHANNEL, sinceTen, 50);
+
+	expect(changes.messages.map((message) => message.id)).toEqual([older.id]);
+	expect(changes.messages[0]?.reactions.map((reaction) => reaction.emoji)).toEqual(["👍"]);
+});
+
+test("a reaction taken back since brings its message back without it", async () => {
+	const older = messageAt(0);
+	const reaction = reactionTo(older, 1);
+	const takeBack: BuzzEvent = {
+		...messageAt(12),
+		kind: DELETE_MESSAGE_KIND,
+		tags: [["e", reaction.id], ["h", CHANNEL], targetKindTag(REACTION_KIND)],
+	};
+	const changes = await channelMessageChangesOf(relayRemembering([older, reaction, takeBack]), CHANNEL, sinceTen, 50);
+
+	expect(changes.messages.map((message) => message.id)).toEqual([older.id]);
+	expect(changes.messages[0]?.reactions).toEqual([]);
+});
+
+test("a message deleted since is named as withdrawn rather than shown", async () => {
+	const older = messageAt(0);
+	const deletion: BuzzEvent = { ...messageAt(12), kind: DELETE_MESSAGE_KIND, tags: [["e", older.id], ["h", CHANNEL]] };
+	const changes = await channelMessageChangesOf(relayRemembering([older, deletion]), CHANNEL, sinceTen, 50);
+
+	expect(changes.messages).toEqual([]);
+	expect(changes.withdrawnIDs).toEqual([older.id]);
+});
+
+test("more changes than one read holds says so instead of answering with some of them", async () => {
+	const posted = [11, 12, 13].map(messageAt);
+	const changes = await channelMessageChangesOf(relayRemembering(posted), CHANNEL, sinceTen, 2);
+
+	expect(changes).toEqual({ messages: [], withdrawnIDs: [], hasMoreSince: true });
 });
