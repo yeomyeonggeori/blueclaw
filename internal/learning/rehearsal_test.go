@@ -297,7 +297,9 @@ func TestEveryModelCallOfAReviewIsRecordedOnTheTaskItServed(t *testing.T) {
 	coordinator.reviewer.Model = recordedWithoutATask(coordinator.reviewer.Model)
 	coordinator.UseRehearsal(&sideCallingRehearser{sideModel: recordedWithoutATask(judgingModel{})}, Judge{Model: recordedWithoutATask(preferFollowedProcedureOn("회의록"))})
 	recorded := map[string]bool{}
-	coordinator.UseModelCallLedger(func(taskID string, record agentcontract.LLMCallRecord) { recorded[taskID+" "+record.Purpose+" "+record.Kind] = true })
+	coordinator.UseModelCallLedger(func(taskID string, record agentcontract.LLMCallRecord) {
+		recorded[taskID+" "+record.Purpose+" "+record.Kind] = true
+	})
 	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"}, Experience{TaskID: "task-calendar", Audience: "person:a", Request: "내일 일정 알려줘"})
 
 	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {

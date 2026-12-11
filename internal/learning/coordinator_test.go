@@ -103,7 +103,7 @@ func TestCoordinatorReviewPersistsEvidenceCursorAcrossRestart(t *testing.T) {
 	}
 }
 
-func TestCoordinatorDoesNotCommitWhenForegroundTaskStartsDuringReview(t *testing.T) {
+func TestAnAdoptedChangeIsKeptWhenATaskStartsDuringItsReview(t *testing.T) {
 	root := t.TempDir()
 	store, errorValue := Open(filepath.Join(root, "skills.json"), 20)
 	if errorValue != nil {
@@ -126,12 +126,33 @@ func TestCoordinatorDoesNotCommitWhenForegroundTaskStartsDuringReview(t *testing
 	<-model.entered
 	finishTask := coordinator.BeginTask()
 	close(model.release)
-	if errorValue := <-done; errorValue == nil {
-		t.Fatal("expected active task cancellation")
+	if errorValue := <-done; errorValue != nil {
+		t.Fatal(errorValue)
 	}
 	finishTask()
-	if len(store.List("company", true)) != 0 || len(coordinator.state.Pending) != 1 {
-		t.Fatal("review committed or dropped evidence")
+	skills := store.List("company", false)
+	if len(skills) != 1 || len(skills[0].Trials) == 0 || skills[0].Trials[0].TaskID != "task-3" || skills[0].Trials[0].Verdict != VerdictHelped {
+		t.Fatalf("the adopted skill was not kept with its trials: %+v", skills)
+	}
+}
+
+func TestARefusedCommitEndsTheReviewAndTellsTheNextOne(t *testing.T) {
+	coordinator, store := rehearsingCoordinator(t, createMeetingNotesDecision("task-notes"), preferFollowedProcedureOn("회의록"))
+	if errorValue := store.UpdateSettings(Settings{Enabled: true, ActiveLimit: 1}); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if _, errorValue := store.Put(Skill{ID: "company-procedure", Audience: "company", Description: "Company procedure", Instruction: "Company steps.", Verification: VerificationRehearsed, Status: "active"}); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	observe(t, coordinator, Experience{TaskID: "task-notes", Audience: "person:a", Request: "회의록 정리해줘"})
+
+	if errorValue := coordinator.ReviewPending(context.Background(), time.Now().UTC().Add(2*time.Hour)); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	past := coordinator.pastReviews("person:a")
+	if len(coordinator.state.Pending) != 0 || len(past) != 1 || past[0].Adopted || !strings.Contains(past[0].Rehearsal, "could not be kept") {
+		t.Fatalf("pending %d, past reviews %+v", len(coordinator.state.Pending), past)
 	}
 }
 
@@ -328,7 +349,7 @@ func TestCoordinatorRetireUsesExpectedVersion(t *testing.T) {
 	coordinator := &Coordinator{root: root, store: store}
 	input := ReviewInput{Experience: []Experience{{TaskID: "task-retire", Audience: "company"}}}
 	decision := Decision{Action: "retire", SkillID: created.ID, ExpectedVersion: created.Version}
-	if errorValue := coordinator.applyDecisionLocked(decision, input); errorValue != nil {
+	if errorValue := coordinator.applyDecisionLocked(decision, input, Adoption{}); errorValue != nil {
 		t.Fatalf("retire with current version failed: %v", errorValue)
 	}
 	retired, errorValue := store.Get(created.ID, "company", true)
@@ -339,7 +360,7 @@ func TestCoordinatorRetireUsesExpectedVersion(t *testing.T) {
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	if errorValue := coordinator.applyDecisionLocked(Decision{Action: "retire", SkillID: created.ID, ExpectedVersion: created.Version - 1}, input); errorValue == nil {
+	if errorValue := coordinator.applyDecisionLocked(Decision{Action: "retire", SkillID: created.ID, ExpectedVersion: created.Version - 1}, input, Adoption{}); errorValue == nil {
 		t.Fatal("stale retirement succeeded")
 	}
 	active, errorValue := store.Get(created.ID, "company", true)

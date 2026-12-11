@@ -166,22 +166,22 @@ func (toolCatalogBuilder *ToolCatalogBuilder) searchSkills(toolContext context.C
 
 func (toolCatalogBuilder *ToolCatalogBuilder) learnedSkillsFor(request ToolCatalogRequest) []learning.Skill {
 	if request.Rehearsal != nil {
-		return rehearsedSkills(request.Rehearsal.LearnedSkills)
+		return offeredSkills(request.Rehearsal.LearnedSkills)
 	}
 	if toolCatalogBuilder.learnedSkillLoader == nil || strings.TrimSpace(request.RequesterPersonID) == "" {
 		return nil
 	}
-	return rehearsedSkills(toolCatalogBuilder.learnedSkillLoader(learningAudiencePersonPrefix + strings.TrimSpace(request.RequesterPersonID)))
+	return offeredSkills(toolCatalogBuilder.learnedSkillLoader(learningAudiencePersonPrefix + strings.TrimSpace(request.RequesterPersonID)))
 }
 
-func rehearsedSkills(skills []learning.Skill) []learning.Skill {
-	rehearsed := []learning.Skill{}
+func offeredSkills(skills []learning.Skill) []learning.Skill {
+	offered := []learning.Skill{}
 	for _, learnedSkill := range skills {
-		if learnedSkill.Verification == learning.VerificationRehearsed {
-			rehearsed = append(rehearsed, learnedSkill)
+		if learnedSkill.State() == learning.StateOffered {
+			offered = append(offered, learnedSkill)
 		}
 	}
-	return rehearsed
+	return offered
 }
 
 const learnedSkillNamePrefix = "learned/"

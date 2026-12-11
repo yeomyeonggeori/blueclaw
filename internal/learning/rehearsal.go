@@ -56,6 +56,25 @@ type Adoption struct {
 	Trials  []Trial `json:"trials,omitempty"`
 }
 
+type SkillTrial struct {
+	TaskID  string `json:"taskID"`
+	Role    string `json:"role"`
+	Verdict string `json:"verdict"`
+	Reason  string `json:"reason"`
+}
+
+func skillTrialsOf(adoption Adoption) []SkillTrial {
+	trials := make([]SkillTrial, 0, len(adoption.Trials))
+	for _, trial := range adoption.Trials {
+		reason := ""
+		if len(trial.Pairs) > 0 {
+			reason = trial.Pairs[len(trial.Pairs)-1].Reason
+		}
+		trials = append(trials, SkillTrial{TaskID: trial.TaskID, Role: trial.Role, Verdict: trial.Verdict, Reason: reason})
+	}
+	return trials
+}
+
 type plannedTrial struct {
 	experience Experience
 	role       string

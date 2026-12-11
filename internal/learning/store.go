@@ -16,23 +16,39 @@ import (
 const DefaultActiveLimit = 20
 const maximumSkillInstructionBytes = 8 * 1024
 const maximumSkillInstructionLines = 300
-const maximumCandidateSkills = 20
 const maximumRetainedRevisions = 100
 
 type Skill struct {
-	ID           string    `json:"id"`
-	Version      int       `json:"version"`
-	Audience     string    `json:"audience"`
-	Description  string    `json:"description"`
-	Instruction  string    `json:"instruction"`
-	EvidenceIDs  []string  `json:"evidenceIDs"`
-	Reason       string    `json:"reason,omitempty"`
-	Verification string    `json:"verification"`
-	Status       string    `json:"status"`
-	Protected    bool      `json:"protected"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
-	RetiredAt    time.Time `json:"retiredAt,omitempty"`
+	ID           string       `json:"id"`
+	Version      int          `json:"version"`
+	Audience     string       `json:"audience"`
+	Description  string       `json:"description"`
+	Instruction  string       `json:"instruction"`
+	EvidenceIDs  []string     `json:"evidenceIDs"`
+	Reason       string       `json:"reason,omitempty"`
+	Verification string       `json:"verification"`
+	Status       string       `json:"status"`
+	Protected    bool         `json:"protected"`
+	CreatedAt    time.Time    `json:"createdAt"`
+	UpdatedAt    time.Time    `json:"updatedAt"`
+	RetiredAt    time.Time    `json:"retiredAt,omitempty"`
+	Trials       []SkillTrial `json:"trials,omitempty"`
+}
+
+const (
+	StateOffered    = "offered"
+	StateUnverified = "unverified"
+	StateRetired    = "retired"
+)
+
+func (skill Skill) State() string {
+	if skill.Verification != VerificationRehearsed {
+		return StateUnverified
+	}
+	if skill.Status == "active" {
+		return StateOffered
+	}
+	return StateRetired
 }
 
 type Store struct {
@@ -164,36 +180,10 @@ func (store *Store) UpdateSettings(settings Settings) error {
 	return nil
 }
 
-func (store *Store) Activate(id string, expectedVersion int) (Skill, error) {
-	store.mutex.Lock()
-	defer store.mutex.Unlock()
-	versions := store.skills[id]
-	if len(versions) == 0 {
-		return Skill{}, errors.New("learned skill not found")
-	}
-	latest := versions[len(versions)-1]
-	if latest.Version != expectedVersion || latest.Status != "candidate" {
-		return Skill{}, errors.New("learned skill revision is stale")
-	}
-	if store.activeCount() >= store.activeLimit {
-		return Skill{}, errors.New("active learned skill limit reached")
-	}
-	copySkills := cloneSkills(store.skills)
-	copySkills[id][len(versions)-1].Status = "active"
-	copySkills[id][len(versions)-1].UpdatedAt = time.Now().UTC()
-	if errorValue := store.persistSkills(copySkills); errorValue != nil {
-		return Skill{}, errorValue
-	}
-	store.skills = copySkills
-	return copySkills[id][len(versions)-1], nil
-}
-
 func (store *Store) ApplyDecision(decision StoreDecision) (Skill, error) {
 	switch decision.Action {
 	case "create", "revise":
 		return store.Put(decision.Skill)
-	case "activate":
-		return store.Activate(decision.ID, decision.ExpectedVersion)
 	case "replace":
 		return store.replace(decision)
 	case "retire":
@@ -269,14 +259,11 @@ func (store *Store) replace(decision StoreDecision) (Skill, error) {
 		return Skill{}, errors.New("learned skill instruction exceeds size limits")
 	}
 	activeCount := store.activeCount()
-	if previous.Status == "active" {
+	if previous.State() == StateOffered {
 		activeCount--
 	}
-	if decision.Skill.Status == "active" && activeCount >= store.activeLimit {
+	if decision.Skill.State() == StateOffered && activeCount >= store.activeLimit {
 		return Skill{}, errors.New("active learned skill limit reached")
-	}
-	if decision.Skill.Status == "candidate" && store.candidateCount() >= maximumCandidateSkills && versions[len(versions)-1].Status != "candidate" {
-		return Skill{}, errors.New("learned skill candidate limit reached")
 	}
 	if store.revisionCount() >= maximumRetainedRevisions {
 		return Skill{}, errors.New("learned skill history limit reached")
@@ -297,6 +284,7 @@ func (store *Store) replace(decision StoreDecision) (Skill, error) {
 
 func cloneSkill(skill Skill) Skill {
 	skill.EvidenceIDs = append([]string{}, skill.EvidenceIDs...)
+	skill.Trials = append([]SkillTrial(nil), skill.Trials...)
 	return skill
 }
 func cloneSkillSlice(skills []Skill) []Skill {
@@ -346,11 +334,8 @@ func (store *Store) Put(skill Skill) (Skill, error) {
 	if skill.Status != "candidate" && skill.Status != "active" {
 		return Skill{}, errors.New("learned skill status is invalid")
 	}
-	if skill.Status == "active" && store.activeCount() >= store.activeLimit && (len(versions) == 0 || versions[len(versions)-1].Status != "active") {
+	if skill.State() == StateOffered && store.activeCount() >= store.activeLimit && (len(versions) == 0 || versions[len(versions)-1].State() != StateOffered) {
 		return Skill{}, errors.New("active learned skill limit reached")
-	}
-	if skill.Status == "candidate" && store.candidateCount() >= maximumCandidateSkills && (len(versions) == 0 || versions[len(versions)-1].Status != "candidate") {
-		return Skill{}, errors.New("learned skill candidate limit reached")
 	}
 	if store.revisionCount() >= maximumRetainedRevisions && len(versions) == 0 {
 		return Skill{}, errors.New("learned skill history limit reached")
@@ -406,7 +391,7 @@ func (store *Store) Restore(id string) (Skill, error) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 	versions := store.skills[id]
-	if len(versions) == 0 || versions[len(versions)-1].Status != "retired" {
+	if len(versions) == 0 || versions[len(versions)-1].State() != StateRetired {
 		return Skill{}, errors.New("retired learned skill not found")
 	}
 	if store.activeCount() >= store.activeLimit {
@@ -447,32 +432,19 @@ func (store *Store) changeStatus(id string, status string) error {
 func (store *Store) activeCount() int {
 	count := 0
 	for _, versions := range store.skills {
-		if len(versions) > 0 && versions[len(versions)-1].Status == "active" {
+		if len(versions) > 0 && versions[len(versions)-1].State() == StateOffered {
 			count++
 		}
 	}
 	return count
 }
 
-func (store *Store) candidateCount() int {
-	count := 0
-	for _, versions := range store.skills {
-		if len(versions) > 0 && versions[len(versions)-1].Status == "candidate" {
-			count++
-		}
-	}
-	return count
-}
 func (store *Store) revisionCount() int {
 	count := 0
 	for _, versions := range store.skills {
 		count += len(versions)
 	}
 	return count
-}
-
-func (store *Store) persist() error {
-	return store.persistSkills(store.skills)
 }
 
 func cloneSkills(source map[string][]Skill) map[string][]Skill {
