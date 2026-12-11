@@ -112,6 +112,28 @@ describe("person capabilities", () => {
 		expect(seen).toHaveLength(0);
 	});
 
+	test("a conversation list asked for by name holds only those conversations", async () => {
+		recordFetches((url) => {
+			if (url.endsWith("/users/me/teams")) return [{ id: "team-1" }];
+			if (url.includes("/channels")) {
+				return [
+					{ id: "channel-1", display_name: "Town Square", name: "town-square", type: "O" },
+					{ id: "channel-2", display_name: "HR", name: "hr", type: "P" },
+				];
+			}
+			return [];
+		});
+
+		const answer = await (
+			await call("person.conversations.list", {
+				actor: { kind: "mattermost-token", secret: "the-person-token" },
+				conversationIDs: ["channel-2"],
+			})
+		).json();
+
+		expect(answer.conversations.map((conversation: { id: string }) => conversation.id)).toEqual(["channel-2"]);
+	});
+
 	test("a conversation says whether it is private, so a reader can be told", async () => {
 		recordFetches((url) => {
 			if (url.endsWith("/users/me/teams")) return [{ id: "team-1" }];

@@ -29,6 +29,7 @@ export type PersonRequest = {
 	before?: string;
 	until?: string;
 	excludeConversationIDs?: string[];
+	conversationIDs?: string[];
 	query?: string;
 	name?: string;
 	externalID?: string;
@@ -102,6 +103,7 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		before: optionalText(record, "before"),
 		until: optionalText(record, "until"),
 		excludeConversationIDs: optionalStringList(record, "excludeConversationIDs"),
+		conversationIDs: optionalStringList(record, "conversationIDs"),
 		query: optionalText(record, "query"),
 		name: optionalText(record, "name"),
 		externalID: optionalText(record, "externalID"),

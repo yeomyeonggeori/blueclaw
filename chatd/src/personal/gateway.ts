@@ -202,7 +202,7 @@ export interface PersonalGateway {
 	issueCredential(answers: Record<string, string>): Promise<IssuedCredential>;
 
 	identity(actor: ActorCredential): Promise<PersonalIdentity>;
-	listConversations(actor: ActorCredential): Promise<PersonalConversation[]>;
+	listConversations(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<PersonalConversation[]>;
 	listPeople(actor: ActorCredential): Promise<PersonalPerson[]>;
 	ensureDirectConversation(
 		actor: ActorCredential,

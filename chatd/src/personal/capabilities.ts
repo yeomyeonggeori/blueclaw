@@ -40,7 +40,7 @@ export const personCapabilities: Record<string, PersonCapability> = {
 	},
 	"person.conversations.list": async (gateway, body, agentExternalID) => {
 		const request = parsePersonRequest(body);
-		const conversations = await gateway.listConversations(request.actor);
+		const conversations = await gateway.listConversations(request.actor, request.conversationIDs);
 		return {
 			agentExternalID,
 			conversations: conversations.map((conversation) => ({

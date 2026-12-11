@@ -141,10 +141,10 @@ class BuzzPersonalGateway implements PersonalGateway {
 		return { externalID, name: user?.fullName, serverURL: this.settings.relayURL };
 	}
 
-	async listConversations(actor: ActorCredential): Promise<PersonalConversation[]> {
+	async listConversations(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<PersonalConversation[]> {
 		this.require(actor);
 		const [conversations, summaryOfChannel] = await Promise.all([
-			listUserConversations(this.settings.relayURL, actor.secret),
+			listUserConversations(this.settings.relayURL, actor.secret, { channelIDs: conversationIDs }),
 			this.readSummariesOfChannels(actor),
 		]);
 		return conversations.map((conversation) => {

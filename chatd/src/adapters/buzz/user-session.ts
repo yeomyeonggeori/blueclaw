@@ -98,11 +98,13 @@ export async function setProfilePictureAsUser(request: {
 export async function listUserConversations(
 	relayURL: string,
 	userSecretHex: string,
-	options: { withProfiles: boolean } = { withProfiles: true },
+	{ withProfiles = true, channelIDs: namedChannelIDs }: { withProfiles?: boolean; channelIDs?: readonly string[] } = {},
 ): Promise<UserConversation[]> {
+	if (namedChannelIDs?.length === 0) return [];
+	const namedOnly = namedChannelIDs ? { "#d": [...namedChannelIDs] } : {};
 	return withRelayAs(relayURL, userSecretHex, undefined, async (relay) => {
 			const userPubkeyHex = relay.pubkeyHex;
-			const memberships = await relay.query({ kinds: [GROUP_MEMBERS_KIND], "#p": [userPubkeyHex] });
+			const memberships = await relay.query({ kinds: [GROUP_MEMBERS_KIND], "#p": [userPubkeyHex], ...namedOnly });
 			const channelIDs = [
 				...new Set(
 					memberships.map((event) => firstTagValue(event, "d")).filter((id): id is string => Boolean(id)),
@@ -135,7 +137,7 @@ export async function listUserConversations(
 				const counterpart = participants.find((pubkey) => pubkey !== userPubkeyHex);
 				if (counterpart) counterparts.set(channelID, counterpart);
 			}
-			const profiles = options.withProfiles
+			const profiles = withProfiles
 				? new Map(await Promise.all([...new Set(counterparts.values())].map(async (pubkey) => [pubkey, await fetchProfileAsUser(relay, pubkey)] as const)))
 				: new Map<string, { name?: string; picture?: string }>();
 			const conversations: UserConversation[] = [];
