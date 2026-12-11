@@ -91,6 +91,19 @@ func (handler LearningHandler) access(request *http.Request, mutation bool) (str
 	return reader, true
 }
 
+type listedSkill struct {
+	learning.Skill
+	State string `json:"state"`
+}
+
+func listedSkills(skills []learning.Skill) []listedSkill {
+	listed := make([]listedSkill, 0, len(skills))
+	for _, learnedSkill := range skills {
+		listed = append(listed, listedSkill{Skill: learnedSkill, State: learnedSkill.State()})
+	}
+	return listed
+}
+
 func (handler LearningHandler) HandleList(responseWriter http.ResponseWriter, request *http.Request) {
 	reader, authorized := handler.access(request, false)
 	if !authorized || handler.Store == nil {
@@ -98,7 +111,7 @@ func (handler LearningHandler) HandleList(responseWriter http.ResponseWriter, re
 		return
 	}
 	audience := handler.ReaderAudience(reader)
-	writeJSON(responseWriter, http.StatusOK, map[string]any{"skills": handler.Store.List(audience, request.URL.Query().Get("includeRetired") == "true"), "settings": handler.Store.Settings(), "activeCount": handler.Store.ActiveCount()})
+	writeJSON(responseWriter, http.StatusOK, map[string]any{"skills": listedSkills(handler.Store.List(audience, request.URL.Query().Get("includeRetired") == "true")), "settings": handler.Store.Settings(), "activeCount": handler.Store.ActiveCount()})
 }
 
 func (handler LearningHandler) HandleGet(responseWriter http.ResponseWriter, request *http.Request) {
@@ -113,11 +126,11 @@ func (handler LearningHandler) HandleGet(responseWriter http.ResponseWriter, req
 		http.Error(responseWriter, errorValue.Error(), http.StatusNotFound)
 		return
 	}
-	writeJSON(responseWriter, http.StatusOK, map[string]any{"skills": items})
+	writeJSON(responseWriter, http.StatusOK, map[string]any{"skills": listedSkills(items)})
 }
 
 func (handler LearningHandler) HandleSettings(responseWriter http.ResponseWriter, request *http.Request) {
-	reader, authorized := handler.access(request, request.Method != http.MethodGet)
+	_, authorized := handler.access(request, request.Method != http.MethodGet)
 	if !authorized || handler.Store == nil {
 		http.Error(responseWriter, "learning access denied", http.StatusForbidden)
 		return
@@ -135,7 +148,6 @@ func (handler LearningHandler) HandleSettings(responseWriter http.ResponseWriter
 		http.Error(responseWriter, errorValue.Error(), http.StatusBadRequest)
 		return
 	}
-	_ = reader
 	writeJSON(responseWriter, http.StatusOK, handler.Store.Settings())
 }
 

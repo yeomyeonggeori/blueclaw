@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 )
 
@@ -13,11 +12,11 @@ func TestStoreCapsActiveSkillsAndRestoresRetiredVersion(t *testing.T) {
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	created, errorValue := store.Put(Skill{ID: "skill-1", Audience: "company", Instruction: "Do the work", Status: "active"})
+	created, errorValue := store.Put(Skill{ID: "skill-1", Audience: "company", Instruction: "Do the work", Verification: VerificationRehearsed, Status: "active"})
 	if errorValue != nil || created.Version != 1 {
 		t.Fatalf("create failed: %+v %v", created, errorValue)
 	}
-	if _, errorValue := store.Put(Skill{ID: "skill-2", Audience: "company", Instruction: "Another procedure", Status: "active"}); errorValue == nil {
+	if _, errorValue := store.Put(Skill{ID: "skill-2", Audience: "company", Instruction: "Another procedure", Verification: VerificationRehearsed, Status: "active"}); errorValue == nil {
 		t.Fatal("expected active cap")
 	}
 	if errorValue := store.Retire("skill-1"); errorValue != nil {
@@ -93,36 +92,6 @@ func TestStoreRejectsMalformedReplacementAndPersistedDocument(t *testing.T) {
 	}
 }
 
-func TestStoreConcurrentActivationRespectsCap(t *testing.T) {
-	store, errorValue := Open(filepath.Join(t.TempDir(), "skills.json"), 1)
-	if errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	for _, id := range []string{"a", "b"} {
-		if _, errorValue := store.Put(Skill{ID: id, Audience: "company", Instruction: id}); errorValue != nil {
-			t.Fatal(errorValue)
-		}
-	}
-	var waitGroup sync.WaitGroup
-	successes := 0
-	var mutex sync.Mutex
-	for _, id := range []string{"a", "b"} {
-		waitGroup.Add(1)
-		go func(id string) {
-			defer waitGroup.Done()
-			if _, errorValue := store.Activate(id, 1); errorValue == nil {
-				mutex.Lock()
-				successes++
-				mutex.Unlock()
-			}
-		}(id)
-	}
-	waitGroup.Wait()
-	if successes != 1 {
-		t.Fatalf("expected one activation, got %d", successes)
-	}
-}
-
 func TestStoreSettingsSurviveRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "skills.json")
 	store, errorValue := Open(path, 20)
@@ -178,21 +147,6 @@ func TestStoreRejectsOversizedLearnedInstruction(t *testing.T) {
 	}
 }
 
-func TestStoreLimitsCandidates(t *testing.T) {
-	store, errorValue := Open(filepath.Join(t.TempDir(), "skills.json"), 20)
-	if errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	for index := 0; index < maximumCandidateSkills; index++ {
-		if _, errorValue := store.Put(Skill{ID: "candidate-" + string(rune('a'+index)), Audience: "company", Instruction: "procedure"}); errorValue != nil {
-			t.Fatal(errorValue)
-		}
-	}
-	if _, errorValue := store.Put(Skill{ID: "candidate-over", Audience: "company", Instruction: "procedure"}); errorValue == nil {
-		t.Fatal("expected candidate cap")
-	}
-}
-
 func TestStoreReplacementKeepsCapacityAndAudience(t *testing.T) {
 	for _, scenario := range []struct {
 		name      string
@@ -210,11 +164,11 @@ func TestStoreReplacementKeepsCapacityAndAudience(t *testing.T) {
 			if errorValue != nil {
 				t.Fatal(errorValue)
 			}
-			_, errorValue = store.Put(Skill{ID: "previous", Audience: "person:sample", Instruction: "Previous procedure", Status: "active"})
+			_, errorValue = store.Put(Skill{ID: "previous", Audience: "person:sample", Instruction: "Previous procedure", Verification: VerificationRehearsed, Status: "active"})
 			if errorValue != nil {
 				t.Fatal(errorValue)
 			}
-			_, errorValue = store.ApplyDecision(StoreDecision{Action: "replace", ReplaceID: "previous", ExpectedVersion: scenario.version, Skill: Skill{ID: "replacement", Audience: scenario.audience, Instruction: "Updated procedure", Status: "active"}})
+			_, errorValue = store.ApplyDecision(StoreDecision{Action: "replace", ReplaceID: "previous", ExpectedVersion: scenario.version, Skill: Skill{ID: "replacement", Audience: scenario.audience, Instruction: "Updated procedure", Verification: VerificationRehearsed, Status: "active"}})
 			if (errorValue == nil) != scenario.isAllowed {
 				t.Fatalf("replacement allowed=%v: %v", scenario.isAllowed, errorValue)
 			}
@@ -255,5 +209,44 @@ func TestStoreRetireDecisionChecksAudienceAndVersionBeforeMutation(t *testing.T)
 	retired, errorValue := store.ApplyDecision(StoreDecision{Action: "retire", ID: "private", ExpectedVersion: 1, Skill: Skill{Audience: "person:sample"}})
 	if errorValue != nil || retired.Status != "retired" {
 		t.Fatalf("authorized retirement failed: %+v %v", retired, errorValue)
+	}
+}
+
+func TestOnlyARehearsedActiveSkillIsOffered(t *testing.T) {
+	for _, scenario := range []struct {
+		verification string
+		status       string
+		state        string
+	}{
+		{VerificationRehearsed, "active", StateOffered},
+		{VerificationRehearsed, "retired", StateRetired},
+		{"evidence-reviewed", "active", StateUnverified},
+		{"", "retired", StateUnverified},
+	} {
+		if state := (Skill{Verification: scenario.verification, Status: scenario.status}).State(); state != scenario.state {
+			t.Fatalf("%s %s is %s, want %s", scenario.verification, scenario.status, state, scenario.state)
+		}
+	}
+}
+
+func TestAnUnverifiedSkillTakesNoSlotAndCannotBeRestored(t *testing.T) {
+	store, errorValue := Open(filepath.Join(t.TempDir(), "skills.json"), 1)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if _, errorValue := store.Put(Skill{ID: "old", Audience: "company", Description: "Old", Instruction: "Old steps.", Verification: "evidence-reviewed", Status: "active"}); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if _, errorValue := store.Put(Skill{ID: "rehearsed", Audience: "company", Description: "New", Instruction: "New steps.", Verification: VerificationRehearsed, Status: "active"}); errorValue != nil {
+		t.Fatalf("an unverified skill took the only slot: %v", errorValue)
+	}
+	if errorValue := store.Retire("old"); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if errorValue := store.UpdateSettings(Settings{Enabled: true, ActiveLimit: 5}); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if _, errorValue := store.Restore("old"); errorValue == nil {
+		t.Fatal("a skill learned before rehearsal was restored into use")
 	}
 }

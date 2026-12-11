@@ -33,6 +33,30 @@ func TestLearningHandlerDeniesUnsignedReader(t *testing.T) {
 	}
 }
 
+func TestListedSkillsSayWhetherTheAgentUsesThem(t *testing.T) {
+	store, errorValue := learning.Open(filepath.Join(t.TempDir(), "skills.json"), 20)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if _, errorValue := store.Put(learning.Skill{ID: "old", Audience: "company", Description: "Old", Instruction: "Old steps.", Verification: "evidence-reviewed", Status: "active"}); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	handler := LearningHandler{Store: store, ReaderPersonID: func(*http.Request) string { return "person-1" }, ReaderAudience: func(string) string { return "company" }}
+	recorder := httptest.NewRecorder()
+
+	handler.HandleList(recorder, httptest.NewRequest("GET", "/admin/api/agent-learning/skills", nil))
+
+	var response struct {
+		Skills []struct {
+			ID    string `json:"id"`
+			State string `json:"state"`
+		} `json:"skills"`
+	}
+	if json.NewDecoder(recorder.Body).Decode(&response) != nil || len(response.Skills) != 1 || response.Skills[0].State != learning.StateUnverified {
+		t.Fatalf("response = %s", recorder.Body.String())
+	}
+}
+
 func TestLearningHandlerRedactsSoulEvidenceAndDeniesRestore(t *testing.T) {
 	revision := learning.SoulRevision{Version: 2, EvidenceIDs: []string{"private-task"}}
 	handler := LearningHandler{Soul: testSoulReader{revision: revision}, ReaderPersonID: func(*http.Request) string { return "person-1" }, ReaderAudience: func(string) string { return "company" }, IsAdministrator: func(string) bool { return true }}

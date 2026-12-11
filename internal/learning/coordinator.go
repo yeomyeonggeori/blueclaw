@@ -199,15 +199,10 @@ func (coordinator *Coordinator) ReviewPending(ctx context.Context, now time.Time
 		record.Traces = append(record.Traces, trialTraces...)
 	}
 	if reviewError == nil && record.Adoption != nil && record.Adoption.Adopted {
-		coordinator.mutex.Lock()
-		learningEnabled := coordinator.store != nil && coordinator.store.Settings().Enabled
-		foregroundActive := coordinator.activeTasks > 0
-		if !learningEnabled || foregroundActive {
-			reviewError = errors.New("learning commit cancelled by runtime state")
-		} else {
-			reviewError = coordinator.applyDecisionLocked(decision, input)
+		if commitError := coordinator.commit(decision, input, *record.Adoption); commitError != nil {
+			record.Adoption.Adopted = false
+			record.Adoption.Reason = "the change helped in rehearsal but could not be kept: " + commitError.Error()
 		}
-		coordinator.mutex.Unlock()
 	}
 	if reviewError != nil {
 		record.Error = reviewError.Error()
@@ -306,8 +301,17 @@ func (coordinator *Coordinator) claimBatch(now time.Time) ([]Experience, error) 
 	return batch, nil
 }
 
-func (coordinator *Coordinator) applyDecisionLocked(decision Decision, input ReviewInput) error {
-	skill := Skill{ID: decision.SkillID, Version: decision.ExpectedVersion, Audience: input.Experience[0].Audience, Description: decision.Description, Instruction: decision.Instruction, EvidenceIDs: decision.EvidenceIDs, Reason: decision.Reason, Verification: VerificationRehearsed, Status: "active"}
+func (coordinator *Coordinator) commit(decision Decision, input ReviewInput, adoption Adoption) error {
+	coordinator.mutex.Lock()
+	defer coordinator.mutex.Unlock()
+	if coordinator.store == nil || !coordinator.store.Settings().Enabled {
+		return errors.New("learning was turned off during the review")
+	}
+	return coordinator.applyDecisionLocked(decision, input, adoption)
+}
+
+func (coordinator *Coordinator) applyDecisionLocked(decision Decision, input ReviewInput, adoption Adoption) error {
+	skill := Skill{ID: decision.SkillID, Version: decision.ExpectedVersion, Audience: input.Experience[0].Audience, Description: decision.Description, Instruction: decision.Instruction, EvidenceIDs: decision.EvidenceIDs, Reason: decision.Reason, Verification: VerificationRehearsed, Status: "active", Trials: skillTrialsOf(adoption)}
 	expectedVersion := decision.ExpectedVersion
 	if decision.Action == "replace" {
 		expectedVersion = decision.ReplaceVersion
