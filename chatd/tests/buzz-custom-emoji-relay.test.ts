@@ -140,6 +140,55 @@ describe("a community's custom emoji on Buzz", () => {
 	});
 });
 
+describe("a send retried across a take-over", () => {
+	function aPerson() {
+		const actor = { kind: "buzz-secret", secret: bytesToHex(generateSecretKey()) };
+		return { actor, gateway: createBuzzPersonalGateway({} as never, { relayURL }) };
+	}
+
+	function sentMessages(): BuzzEvent[] {
+		return kept.filter((event) => event.kind === 9);
+	}
+
+	test("signs the same event again, so the relay keeps one message", async () => {
+		const { actor, gateway } = aPerson();
+		const send = { sendID: "send-1", sentAt: new Date(Date.now() - 20_000) };
+
+		const first = await gateway.sendMessage(actor, "channel-1", "점심 먹었어요", undefined, [], undefined, undefined, undefined, send);
+		await Bun.sleep(1_100);
+		const retried = await gateway.sendMessage(actor, "channel-1", "점심 먹었어요", undefined, [], undefined, undefined, undefined, send);
+
+		expect(retried.id).toBe(first.id);
+		expect(sentMessages()[0]?.created_at).toBe(Math.floor(send.sentAt.getTime() / 1000));
+	});
+
+	test("two sends of the same words are two messages", async () => {
+		const { actor, gateway } = aPerson();
+		const sentAt = new Date();
+
+		const first = await gateway.sendMessage(actor, "channel-1", "네", undefined, [], undefined, undefined, undefined, { sendID: "send-1", sentAt });
+		const second = await gateway.sendMessage(actor, "channel-1", "네", undefined, [], undefined, undefined, undefined, { sendID: "send-2", sentAt });
+
+		expect(second.id).not.toBe(first.id);
+	});
+
+	test("is signed now when it was first sent longer ago than readers allow for", async () => {
+		const { actor, gateway } = aPerson();
+		const sentAt = new Date(Date.now() - 10 * 60_000);
+
+		await gateway.sendMessage(actor, "channel-1", "늦게 도착한 말", undefined, [], undefined, undefined, undefined, { sendID: "send-1", sentAt });
+
+		expect(Math.abs((sentMessages()[0]?.created_at ?? 0) - Math.floor(Date.now() / 1000))).toBeLessThanOrEqual(1);
+	});
+
+	test("is asked for with both the send and the moment, or neither", async () => {
+		const { actor, gateway } = aPerson();
+		const body = { actor, conversationID: "channel-1", body: "안녕하세요", sendID: "send-1" };
+
+		await expect(personCapabilities["person.message.send"]?.(gateway, body)).rejects.toThrow("sentAt");
+	});
+});
+
 describe("a choice on Buzz, as a person reads and answers it", () => {
 	test("an answer the person pressed names the question and the option it chose", async () => {
 		const { actor, gateway } = personWithEmoji();

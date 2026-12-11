@@ -81,6 +81,11 @@ export type PersonalMentions = {
 	isEveryone: boolean;
 };
 
+export type PersonalSend = {
+	sendID: string;
+	sentAt: Date;
+};
+
 export type PersonalMessage = {
 	id: string;
 	conversationID: string;
@@ -261,6 +266,7 @@ export interface PersonalGateway {
 		mentions?: PersonalMentions,
 		timeZone?: string,
 		answer?: AnsweredChoice,
+		send?: PersonalSend,
 	): Promise<PersonalMessage>;
 	readMedia(actor: ActorCredential, url: string, range: string): Promise<Response>;
 	uploadMedia(actor: ActorCredential, source: MediaSource): Promise<KeptMedia>;

@@ -16,9 +16,9 @@ export function holdTheAgentUntilItsFilesAreKept(pubkeyHex: string, keepFilesWri
 export function heldUntilTheAgentsFilesAreKept(connection: RelayConnection): RelayConnection {
 	return {
 		...connection,
-		publish: async (kind, content, tags) => {
+		publish: async (kind, content, tags, createdAtSeconds) => {
 			await keepTheAgentsFilesBefore(connection.pubkeyHex, kind);
-			return connection.publish(kind, content, tags);
+			return connection.publish(kind, content, tags, createdAtSeconds);
 		},
 		publishForAcknowledgement: async (kind, content, tags) => {
 			await keepTheAgentsFilesBefore(connection.pubkeyHex, kind);

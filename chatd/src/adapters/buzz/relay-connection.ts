@@ -13,7 +13,7 @@ export type RelayConnection = {
 	subscribe: (filters: object[], onEvent: EventListener) => void;
 	query: (filter: object, timeoutMs?: number) => Promise<BuzzEvent[]>;
 	queryComplete: (filter: object, timeoutMs?: number) => Promise<{ events: BuzzEvent[]; complete: boolean }>;
-	publish: (kind: number, content: string, tags: string[][]) => Promise<BuzzEvent>;
+	publish: (kind: number, content: string, tags: string[][], createdAtSeconds?: number) => Promise<BuzzEvent>;
 	publishForAcknowledgement: (kind: number, content: string, tags: string[][]) => Promise<string>;
 };
 
@@ -145,7 +145,7 @@ const maximumLoginRetryDelayMilliseconds = 30_000;
 
 export type EventSigner = {
 	pubkeyHex: string;
-	signEvent: (kind: number, content: string, tags: string[][]) => BuzzEvent;
+	signEvent: (kind: number, content: string, tags: string[][], createdAtSeconds?: number) => BuzzEvent;
 };
 
 function describeEventID(value: unknown): string {
@@ -542,8 +542,8 @@ export function createRelayConnection(
 			const { events, complete } = await ask(filter, timeoutMs);
 			return { events, complete };
 		},
-		async publish(kind, content, tags) {
-			return (await publishAndAwaitAcknowledgement(kind, content, tags)).event;
+		async publish(kind, content, tags, createdAtSeconds) {
+			return (await publishAndAwaitAcknowledgement(kind, content, tags, createdAtSeconds)).event;
 		},
 		async publishForAcknowledgement(kind, content, tags) {
 			return (await publishAndAwaitAcknowledgement(kind, content, tags)).acknowledgement;
@@ -568,9 +568,10 @@ export function createRelayConnection(
 		kind: number,
 		content: string,
 		tags: string[][],
+		createdAtSeconds?: number,
 	): Promise<{ event: BuzzEvent; acknowledgement: string }> {
 		await waitForOpen();
-		const event = signEvent(kind, content, tags);
+		const event = signEvent(kind, content, tags, createdAtSeconds);
 		const framesReceivedWhenSent = framesReceived;
 		const acknowledgement = await new Promise<string>((resolve, reject) => {
 			const timeoutHandle = setTimeout(() => {

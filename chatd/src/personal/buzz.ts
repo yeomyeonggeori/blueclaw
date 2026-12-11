@@ -29,6 +29,7 @@ import {
 	profilePictureURLAsUser,
 	pubkeyFromSecret,
 	sendChannelMessageAsUser,
+	sendTags,
 	setProfilePictureAsUser,
 	timeZoneTags,
 } from "../adapters/buzz/user-session.ts";
@@ -70,6 +71,7 @@ import {
 	type PersonalMessageChanges,
 	type PersonalMessagePage,
 	type PersonalPerson,
+	type PersonalSend,
 	ReadRefused,
 } from "./gateway.ts";
 import { createBuzzArrivalWatch, type BuzzArrivalWatch } from "./buzz-arrival-watch.ts";
@@ -92,6 +94,12 @@ const messagesReadAtOnce = 50;
 
 // NIP-01 created_at is the publishing client's clock, not the relay's.
 const publisherClockAllowanceSeconds = 120;
+
+function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number | undefined {
+	if (!send) return undefined;
+	const sentAtSeconds = Math.floor(send.sentAt.getTime() / 1000);
+	return Math.abs(nowSeconds - sentAtSeconds) <= publisherClockAllowanceSeconds ? sentAtSeconds : undefined;
+}
 
 class BuzzPersonalGateway implements PersonalGateway {
 	readonly platform = "buzz";
@@ -457,6 +465,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 		mentions?: PersonalMentions,
 		timeZone?: string,
 		answer?: AnsweredChoice,
+		send?: PersonalSend,
 	): Promise<PersonalMessage> {
 		this.require(actor);
 		const sent = await sendChannelMessageAsUser({
@@ -471,7 +480,9 @@ class BuzzPersonalGateway implements PersonalGateway {
 				...(await this.customEmojiTagsFor(actor, body)),
 				...timeZoneTags(timeZone),
 				...answerTags(answer),
+				...sendTags(send?.sendID),
 			],
+			createdAtSeconds: createdAtOf(send, Math.floor(Date.now() / 1000)),
 			authTagJSON: this.settings.authTagJSON,
 		});
 		return {
