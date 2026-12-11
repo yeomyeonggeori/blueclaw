@@ -137,7 +137,7 @@ class MattermostPersonalGateway implements PersonalGateway {
 		return { externalID: user.id, name: displayNameOf(user), serverURL: this.baseURL };
 	}
 
-	async listConversations(actor: ActorCredential): Promise<PersonalConversation[]> {
+	async listConversations(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<PersonalConversation[]> {
 		const teams = await this.ask<MattermostTeam[]>(actor, "GET", "/users/me/teams");
 		const browserBaseURL = await this.browserBaseURL();
 		const conversations: PersonalConversation[] = [];
@@ -151,7 +151,8 @@ class MattermostPersonalGateway implements PersonalGateway {
 				...channels.map((channel) => asConversation(channel, webURLOf(browserBaseURL, team, channel))),
 			);
 		}
-		return (await this.namedAfterTheOtherPerson(actor, conversations)).sort(directLast);
+		const named = conversationIDs ? conversations.filter((conversation) => conversationIDs.includes(conversation.id)) : conversations;
+		return (await this.namedAfterTheOtherPerson(actor, named)).sort(directLast);
 	}
 
 	// A direct channel carries no name of its own: Mattermost puts the two

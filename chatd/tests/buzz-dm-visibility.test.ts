@@ -165,3 +165,36 @@ describe("a channel its owner archived", () => {
 		expect(conversations.map((conversation) => conversation.channelID).sort()).toEqual(["channel-live", "dm-1"]);
 	});
 });
+
+describe("a conversation list asked for by name", () => {
+	beforeEach(() => {
+		stored.push(
+			relaySigned(GROUP_METADATA_KIND, [["d", "channel-named"], ["name", "named"]], 1),
+			relaySigned(GROUP_MEMBERS_KIND, [["d", "channel-named"], ["p", viewerPubkey]], 1),
+			relaySigned(GROUP_METADATA_KIND, [["d", "channel-left"], ["name", "left"]], 1),
+			relaySigned(GROUP_MEMBERS_KIND, [["d", "channel-left"], ["p", counterpartPubkey]], 1),
+		);
+	});
+
+	test("holds only the conversations it names", async () => {
+		const conversations = await listUserConversations(relayURL, viewerSecretHex, {
+			withProfiles: false,
+			channelIDs: ["channel-named"],
+		});
+
+		expect(conversations.map((conversation) => conversation.channelID)).toEqual(["channel-named"]);
+	});
+
+	test("leaves out a named conversation the reader is no longer in", async () => {
+		const conversations = await listUserConversations(relayURL, viewerSecretHex, {
+			withProfiles: false,
+			channelIDs: ["channel-named", "channel-left"],
+		});
+
+		expect(conversations.map((conversation) => conversation.channelID)).toEqual(["channel-named"]);
+	});
+
+	test("asks the relay nothing when it names no conversation", async () => {
+		expect(await listUserConversations("ws://127.0.0.1:1", viewerSecretHex, { channelIDs: [] })).toEqual([]);
+	});
+});
