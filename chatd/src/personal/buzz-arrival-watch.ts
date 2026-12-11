@@ -8,6 +8,7 @@ import {
 } from "../adapters/buzz/user-session.ts";
 import { EDIT_MESSAGE_KIND, firstTagValue, threadTagsOf, type BuzzEvent } from "../adapters/buzz/types.ts";
 import { mentionsOf } from "../adapters/buzz/user-mentions.ts";
+import { publisherClockAllowanceSeconds } from "../adapters/buzz/publisher-clock.ts";
 import { TYPING_INDICATOR_KIND } from "../adapters/buzz/user-typing.ts";
 import { DELETE_MESSAGE_KIND, REACTION_KIND, isAbout } from "../adapters/buzz/deletions.ts";
 import { arrivalPreviewOf, type AttachmentKind } from "./arrival-preview.ts";
@@ -183,7 +184,7 @@ export class BuzzArrivalWatch {
 		for (const channelID of joinedChannelIDs) watcher.subscribedChannelIDs.add(channelID);
 		if (joinedChannelIDs.length > 0) {
 			watcher.relay.subscribe(
-				[{ kinds: this.watchedKinds(), "#h": joinedChannelIDs, since: watcher.listedAtSeconds }],
+				[{ kinds: this.watchedKinds(), "#h": joinedChannelIDs, since: watcher.listedAtSeconds - publisherClockAllowanceSeconds }],
 				(event) => this.heard(watcher, event),
 			);
 		}

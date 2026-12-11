@@ -181,6 +181,15 @@ describe("a send retried across a take-over", () => {
 		expect(Math.abs((sentMessages()[0]?.created_at ?? 0) - Math.floor(Date.now() / 1000))).toBeLessThanOrEqual(1);
 	});
 
+	test("is signed now when the moment it names is still to come", async () => {
+		const { actor, gateway } = aPerson();
+		const sentAt = new Date(Date.now() + 60_000);
+
+		await gateway.sendMessage(actor, "channel-1", "시계가 빠른 기기", undefined, [], undefined, undefined, undefined, { sendID: "send-1", sentAt });
+
+		expect(Math.abs((sentMessages()[0]?.created_at ?? 0) - Math.floor(Date.now() / 1000))).toBeLessThanOrEqual(1);
+	});
+
 	test("is asked for with both the send and the moment, or neither", async () => {
 		const { actor, gateway } = aPerson();
 		const body = { actor, conversationID: "channel-1", body: "안녕하세요", sendID: "send-1" };

@@ -50,6 +50,7 @@ import { answeredChoiceOf, resolvedTag } from "./ask-tags.ts";
 import type { AnsweredChoice } from "../../choice.ts";
 import { tagsOf } from "../../event-tags.ts";
 import { catchUpIntervalMilliseconds, messagesSentSince } from "./catch-up.ts";
+import { publisherClockAllowanceSeconds } from "./publisher-clock.ts";
 import { clockSeconds, deliveredMessagesInMemory, type DeliveredMessages } from "../../delivered-messages.ts";
 import { withRelayAs } from "./relay-pool.ts";
 import {
@@ -399,7 +400,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 	}
 
 	private takeABaseline(sentBeforeNow: BuzzEvent[]): void {
-		const alreadyThere = sentBeforeNow.filter((event) => event.created_at < this.listeningSinceSeconds);
+		const alreadyThere = sentBeforeNow.filter((event) => event.created_at < this.listeningSinceSeconds - publisherClockAllowanceSeconds);
 		for (const event of alreadyThere) this.deliveredMessages.record(event.id, event.created_at);
 		this.isTakingABaseline = false;
 		console.log(
@@ -529,7 +530,13 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 			if (this.subscribedChannelIds.has(channelId)) continue;
 			this.subscribedChannelIds.add(channelId);
 			this.relay.subscribe(
-				[{ kinds: [STREAM_MESSAGE_KIND, EDIT_MESSAGE_KIND], "#h": [channelId], since: this.deliveredMessages.currentSeconds(clockSeconds()) }],
+				[
+					{
+						kinds: [STREAM_MESSAGE_KIND, EDIT_MESSAGE_KIND],
+						"#h": [channelId],
+						since: this.deliveredMessages.currentSeconds(clockSeconds()) - publisherClockAllowanceSeconds,
+					},
+				],
 				(event) => {
 					void this.dispatchIncomingEvent(event).catch((reason) =>
 						reportBuzzFailure(`handling message ${event.id}`, reason),

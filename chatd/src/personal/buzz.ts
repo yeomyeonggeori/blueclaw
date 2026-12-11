@@ -6,6 +6,7 @@ import { type BlobBody, BlobRefused, isServedByTheRelay, putBlobUntilKept, readA
 import { fetchFromRelay } from "../adapters/buzz/relay-trust.ts";
 import type { AttachmentAlreadyKept } from "../outgoing-attachment.ts";
 import { withSpooledMedia } from "./media-spool.ts";
+import { publisherClockAllowanceSeconds } from "../adapters/buzz/publisher-clock.ts";
 import { withCanonicalMedia } from "./media-canonical.ts";
 import { rangesOf } from "./ranged-read.ts";
 import { MalformedRequest } from "./parse.ts";
@@ -92,13 +93,12 @@ export function createBuzzPersonalGateway(
 
 const messagesReadAtOnce = 50;
 
-// NIP-01 created_at is the publishing client's clock, not the relay's.
-const publisherClockAllowanceSeconds = 120;
 
 function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number | undefined {
 	if (!send) return undefined;
 	const sentAtSeconds = Math.floor(send.sentAt.getTime() / 1000);
-	return Math.abs(nowSeconds - sentAtSeconds) <= publisherClockAllowanceSeconds ? sentAtSeconds : undefined;
+	const secondsAgo = nowSeconds - sentAtSeconds;
+	return secondsAgo >= 0 && secondsAgo <= publisherClockAllowanceSeconds ? sentAtSeconds : undefined;
 }
 
 class BuzzPersonalGateway implements PersonalGateway {
