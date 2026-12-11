@@ -2,6 +2,7 @@ package learning
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -248,5 +249,62 @@ func TestAnUnverifiedSkillTakesNoSlotAndCannotBeRestored(t *testing.T) {
 	}
 	if _, errorValue := store.Restore("old"); errorValue == nil {
 		t.Fatal("a skill learned before rehearsal was restored into use")
+	}
+}
+
+func TestANewSkillMakesRoomByDroppingTheLongestRetiredOne(t *testing.T) {
+	store, errorValue := Open(filepath.Join(t.TempDir(), "skills.json"), maximumRetainedSkills+1)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	for index := 0; index < maximumRetainedSkills; index++ {
+		id := fmt.Sprintf("skill-%03d", index)
+		if _, errorValue := store.Put(Skill{ID: id, Audience: "company", Description: id, Instruction: "Steps.", Verification: VerificationRehearsed, Status: "active"}); errorValue != nil {
+			t.Fatal(errorValue)
+		}
+	}
+	if _, errorValue := store.Put(Skill{ID: "one-too-many", Audience: "company", Description: "More", Instruction: "Steps.", Verification: VerificationRehearsed, Status: "active"}); errorValue == nil {
+		t.Fatal("a skill was dropped while every skill was in use")
+	}
+	for _, id := range []string{"skill-007", "skill-003"} {
+		if errorValue := store.Retire(id); errorValue != nil {
+			t.Fatal(errorValue)
+		}
+	}
+	if _, errorValue := store.Put(Skill{ID: "newcomer", Audience: "company", Description: "New", Instruction: "Steps.", Verification: VerificationRehearsed, Status: "active"}); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if _, errorValue := store.Get("skill-007", "company", false); errorValue == nil {
+		t.Fatal("the skill retired longest ago was kept")
+	}
+	if _, errorValue := store.Get("skill-003", "company", false); errorValue != nil {
+		t.Fatal("a more recently retired skill was dropped")
+	}
+}
+
+func TestASkillKeepsOnlyItsNewestVersions(t *testing.T) {
+	store, errorValue := Open(filepath.Join(t.TempDir(), "skills.json"), 20)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	revised := Skill{}
+	for version := 0; version < maximumRetainedVersions+2; version++ {
+		if revised, errorValue = store.Put(Skill{ID: "procedure", Version: revised.Version, Audience: "company", Description: "Procedure", Instruction: "Steps.", Verification: VerificationRehearsed, Status: "active"}); errorValue != nil {
+			t.Fatal(errorValue)
+		}
+	}
+	history, errorValue := store.Get("procedure", "company", true)
+	if errorValue != nil || len(history) != maximumRetainedVersions || history[len(history)-1].Version != maximumRetainedVersions+2 {
+		t.Fatalf("history = %d versions, newest %+v", len(history), history[len(history)-1])
+	}
+}
+
+func TestOnlyAnActiveSkillIsStored(t *testing.T) {
+	store, errorValue := Open(filepath.Join(t.TempDir(), "skills.json"), 20)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if _, errorValue := store.Put(Skill{ID: "procedure", Audience: "company", Description: "Procedure", Instruction: "Steps.", Verification: VerificationRehearsed}); errorValue == nil {
+		t.Fatal("a skill without a status was stored")
 	}
 }

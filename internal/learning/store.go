@@ -16,7 +16,8 @@ import (
 const DefaultActiveLimit = 20
 const maximumSkillInstructionBytes = 8 * 1024
 const maximumSkillInstructionLines = 300
-const maximumRetainedRevisions = 100
+const maximumRetainedSkills = 100
+const maximumRetainedVersions = 10
 
 type Skill struct {
 	ID           string       `json:"id"`
@@ -249,10 +250,7 @@ func (store *Store) replace(decision StoreDecision) (Skill, error) {
 	if len(store.skills[decision.Skill.ID]) != 0 {
 		return Skill{}, errors.New("replacement skill ID already exists")
 	}
-	if decision.Skill.Status == "" {
-		decision.Skill.Status = "candidate"
-	}
-	if decision.Skill.Status != "candidate" && decision.Skill.Status != "active" {
+	if decision.Skill.Status != "active" {
 		return Skill{}, errors.New("learned skill status is invalid")
 	}
 	if len([]byte(decision.Skill.Instruction)) > maximumSkillInstructionBytes || len(strings.Split(decision.Skill.Instruction, "\n")) > maximumSkillInstructionLines {
@@ -265,13 +263,13 @@ func (store *Store) replace(decision StoreDecision) (Skill, error) {
 	if decision.Skill.State() == StateOffered && activeCount >= store.activeLimit {
 		return Skill{}, errors.New("active learned skill limit reached")
 	}
-	if store.revisionCount() >= maximumRetainedRevisions {
-		return Skill{}, errors.New("learned skill history limit reached")
-	}
 	decision.Skill.Version = 1
 	decision.Skill.CreatedAt = time.Now().UTC()
 	decision.Skill.UpdatedAt = decision.Skill.CreatedAt
-	copySkills := cloneSkills(store.skills)
+	copySkills, errorValue := withRoomForAnotherSkill(cloneSkills(store.skills), decision.ReplaceID)
+	if errorValue != nil {
+		return Skill{}, errorValue
+	}
 	copySkills[decision.ReplaceID][len(versions)-1].Status = "retired"
 	copySkills[decision.ReplaceID][len(versions)-1].RetiredAt = time.Now().UTC()
 	copySkills[decision.Skill.ID] = append(copySkills[decision.Skill.ID], decision.Skill)
@@ -321,24 +319,15 @@ func (store *Store) Put(skill Skill) (Skill, error) {
 		if skill.Audience != latest.Audience {
 			return Skill{}, errors.New("learned skill audience cannot change")
 		}
-		if latest.Protected {
-			skill.Protected = true
-		}
 	}
 	if skill.Version == 0 {
 		skill.Version = 1
 	}
-	if skill.Status == "" {
-		skill.Status = "candidate"
-	}
-	if skill.Status != "candidate" && skill.Status != "active" {
+	if skill.Status != "active" {
 		return Skill{}, errors.New("learned skill status is invalid")
 	}
 	if skill.State() == StateOffered && store.activeCount() >= store.activeLimit && (len(versions) == 0 || versions[len(versions)-1].State() != StateOffered) {
 		return Skill{}, errors.New("active learned skill limit reached")
-	}
-	if store.revisionCount() >= maximumRetainedRevisions && len(versions) == 0 {
-		return Skill{}, errors.New("learned skill history limit reached")
 	}
 	now := time.Now().UTC()
 	if skill.CreatedAt.IsZero() {
@@ -346,7 +335,13 @@ func (store *Store) Put(skill Skill) (Skill, error) {
 	}
 	skill.UpdatedAt = now
 	copySkills := cloneSkills(store.skills)
-	copySkills[skill.ID] = append(copySkills[skill.ID], skill)
+	if len(versions) == 0 {
+		var errorValue error
+		if copySkills, errorValue = withRoomForAnotherSkill(copySkills, ""); errorValue != nil {
+			return Skill{}, errorValue
+		}
+	}
+	copySkills[skill.ID] = newestVersions(append(copySkills[skill.ID], skill))
 	if errorValue := store.persistSkills(copySkills); errorValue != nil {
 		return Skill{}, errorValue
 	}
@@ -439,12 +434,32 @@ func (store *Store) activeCount() int {
 	return count
 }
 
-func (store *Store) revisionCount() int {
-	count := 0
-	for _, versions := range store.skills {
-		count += len(versions)
+func withRoomForAnotherSkill(skills map[string][]Skill, keptID string) (map[string][]Skill, error) {
+	if len(skills) < maximumRetainedSkills {
+		return skills, nil
 	}
-	return count
+	oldestID := ""
+	for id, versions := range skills {
+		latest := versions[len(versions)-1]
+		if id == keptID || latest.State() == StateOffered || latest.Protected {
+			continue
+		}
+		if oldestID == "" || latest.UpdatedAt.Before(skills[oldestID][len(skills[oldestID])-1].UpdatedAt) {
+			oldestID = id
+		}
+	}
+	if oldestID == "" {
+		return nil, errors.New("learned skill history limit reached")
+	}
+	delete(skills, oldestID)
+	return skills, nil
+}
+
+func newestVersions(versions []Skill) []Skill {
+	if len(versions) <= maximumRetainedVersions {
+		return versions
+	}
+	return versions[len(versions)-maximumRetainedVersions:]
 }
 
 func cloneSkills(source map[string][]Skill) map[string][]Skill {
