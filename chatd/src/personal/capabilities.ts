@@ -160,6 +160,7 @@ export const personCapabilities: Record<string, PersonCapability> = {
 			request.mentions,
 			request.timeZone,
 			request.answer,
+			request.send,
 		);
 	},
 	"person.message.edit": async (gateway, body) => {

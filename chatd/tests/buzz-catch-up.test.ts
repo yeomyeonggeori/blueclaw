@@ -4,6 +4,7 @@ import { BuzzAdapter } from "../src/adapters/buzz/adapter.ts";
 import { messagesSentSince } from "../src/adapters/buzz/catch-up.ts";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
 import { deliveredMessagesInMemory, type DeliveredMessages } from "../src/delivered-messages.ts";
+import { publisherClockAllowanceSeconds } from "../src/adapters/buzz/publisher-clock.ts";
 
 const CHANNEL_UUID = "8f14e45f-ea3c-4c2d-9d4b-1a2b3c4d5e6f";
 const SENDER_HEX = "c".repeat(64);
@@ -16,7 +17,7 @@ type Injectable = {
 		query: (filter: object) => Promise<BuzzEvent[]>;
 		queryComplete: (filter: object) => Promise<{ events: BuzzEvent[]; complete: boolean }>;
 		publish: () => Promise<BuzzEvent>;
-		subscribe: () => void;
+		subscribe: (filters: object[]) => void;
 	};
 	channelsById: Map<string, unknown>;
 	listeningSinceSeconds: number;
@@ -130,6 +131,29 @@ describe("catching up on missed Buzz messages", () => {
 
 		await adapter.catchUpOnMissedMessages();
 		expect(handling.handedOver).toEqual([afterListening.id]);
+	});
+
+	test("with no record yet, a message signed within the publishers' clock allowance before listening is still handed over", async () => {
+		const signedJustBeforeListening = messageSent("8", publisherClockAllowanceSeconds - 1);
+		const { adapter, handling } = adapterOver([signedJustBeforeListening], deliveredMessagesInMemory(), nowSeconds);
+
+		await adapter.catchUpOnMissedMessages();
+		await adapter.catchUpOnMissedMessages();
+
+		expect(handling.handedOver).toEqual([signedJustBeforeListening.id]);
+	});
+
+	test("the live subscription reaches back by the publishers' clock allowance, so a message signed before it is still heard", () => {
+		const { adapter, injectable } = adapterOver([], deliveredSoFar());
+		const subscribed: object[][] = [];
+		injectable.relay.subscribe = (filters: object[]) => {
+			subscribed.push(filters);
+		};
+		(adapter as unknown as { subscribeToChannels: () => void }).subscribeToChannels();
+
+		const [messages] = subscribed;
+		expect(messages).toEqual([expect.objectContaining({ "#h": [CHANNEL_UUID] })]);
+		expect((messages?.[0] as { since: number }).since).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) - publisherClockAllowanceSeconds);
 	});
 
 	test("the agent's own messages are never handed over", async () => {

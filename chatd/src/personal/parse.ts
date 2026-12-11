@@ -4,6 +4,7 @@ import type {
 	NewPersonalChannel,
 	PersonalChannelChange,
 	PersonalMentions,
+	PersonalSend,
 } from "./gateway.ts";
 import { canonicalChannelName } from "../channels.ts";
 import type { AttachmentAlreadyKept } from "../outgoing-attachment.ts";
@@ -47,6 +48,7 @@ export type PersonRequest = {
 	mentions?: PersonalMentions;
 	timeZone?: string;
 	answer?: AnsweredChoice;
+	send?: PersonalSend;
 };
 
 export function parseNewChannel(value: unknown): NewPersonalChannel {
@@ -122,7 +124,16 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		mentions: parseMentions(record),
 		timeZone: parseTimeZone(record),
 		answer: parseAnswer(record),
+		send: parseSend(record),
 	};
+}
+
+function parseSend(record: Record<string, unknown>): PersonalSend | undefined {
+	const sendID = optionalText(record, "sendID");
+	const sentAt = optionalTime(optionalText(record, "sentAt"), "sentAt");
+	if (!sendID && !sentAt) return undefined;
+	if (!sendID || !sentAt) throw new MalformedRequest("a send names both its sendID and its sentAt");
+	return { sendID, sentAt };
 }
 
 function parseAnswer(record: Record<string, unknown>): AnsweredChoice | undefined {

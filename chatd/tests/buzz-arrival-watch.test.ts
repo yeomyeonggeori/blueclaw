@@ -13,6 +13,7 @@ import { RelayLoginRefused } from "../src/adapters/buzz/relay-connection.ts";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
 import { channelMessagePageOf, type UserConversation } from "../src/adapters/buzz/user-session.ts";
 import { personalMessageOf } from "../src/personal/personal-message.ts";
+import { publisherClockAllowanceSeconds } from "../src/adapters/buzz/publisher-clock.ts";
 
 const aliceSecret = "1".repeat(64);
 const bobSecret = "2".repeat(64);
@@ -361,7 +362,7 @@ describe("watching a person's conversations for arriving messages", () => {
 		expect(channelFilters).toEqual([["dm-1", "dm-2", "group-1"]]);
 	});
 
-	test("a conversation joined later is followed from the previous listing, so its first message is not missed", async () => {
+	test("a conversation joined later is followed from the previous listing less the publishers' clock allowance, so its first message is not missed", async () => {
 		const conversations = new Map([[aliceSecret, [conversation("dm-1", ["alice", "bob"])]]]);
 		const { watch, relays, told, advance, now } = harness(conversations);
 		await watch.watch(aliceSecret, arrivalsURL);
@@ -375,7 +376,7 @@ describe("watching a person's conversations for arriving messages", () => {
 
 		const relay = relays.get(aliceSecret)!;
 		const joined = relay.subscriptions.find((one) => (one.filters as { "#h"?: string[] }[])[0]?.["#h"]?.includes("dm-2"));
-		expect((joined?.filters[0] as { since: number }).since).toBe(firstListing);
+		expect((joined?.filters[0] as { since: number }).since).toBe(firstListing - publisherClockAllowanceSeconds);
 		deliverTo(relay, "dm-2", openedBetweenListings);
 		expect(told.map((arrival) => arrival.messageID)).toEqual(["m-2"]);
 	});

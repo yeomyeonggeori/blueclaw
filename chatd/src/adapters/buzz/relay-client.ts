@@ -14,8 +14,8 @@ export function createBuzzRelayClient(
 ): BuzzRelayClient {
 	const secretKey = hexToBytes(privateKeyHex);
 	const pubkeyHex = getPublicKey(secretKey);
-	const signEvent = (kind: number, content: string, tags: string[][]): BuzzEvent =>
-		finalizeEvent({ kind, content, tags, created_at: Math.floor(Date.now() / 1000) }, secretKey) as BuzzEvent;
+	const signEvent = (kind: number, content: string, tags: string[][], createdAtSeconds = Math.floor(Date.now() / 1000)): BuzzEvent =>
+		finalizeEvent({ kind, content, tags, created_at: createdAtSeconds }, secretKey) as BuzzEvent;
 	return heldUntilTheAgentsFilesAreKept(createRelayConnection(relayURL, { pubkeyHex, signEvent }, authTagJSON, timing));
 }
 

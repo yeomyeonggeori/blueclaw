@@ -181,6 +181,12 @@ export function timeZoneTags(timeZone: string | undefined): string[][] {
 	return timeZone ? [[TIME_ZONE_TAG, timeZone]] : [];
 }
 
+export const SEND_TAG = "send";
+
+export function sendTags(sendID: string | undefined): string[][] {
+	return sendID ? [[SEND_TAG, sendID]] : [];
+}
+
 // A person replies only to a thread's root from here, and NIP-10 marks a direct
 // reply with the root it answers; the reply marker names the parent of a reply
 // to a reply, which this has no way to express.
@@ -206,6 +212,7 @@ export async function sendChannelMessageAsUser(request: {
 	attachments?: OutgoingAttachment[];
 	replyToRootId?: string;
 	extraTags?: string[][];
+	createdAtSeconds?: number;
 	authTagJSON?: string;
 }): Promise<{ id: string; body: string; attachments: UserMessageAttachment[] }> {
 	const { body, mediaTags } = await buildMessageBody(request);
@@ -215,6 +222,7 @@ export async function sendChannelMessageAsUser(request: {
 				STREAM_MESSAGE_KIND,
 				body,
 				channelMessageTags(request.channelID, mediaTags, request.extraTags, replyToRootId),
+				request.createdAtSeconds,
 			);
 			return { id: event.id, body, attachments: attachmentsOfTags(mediaTags) };
 	});
