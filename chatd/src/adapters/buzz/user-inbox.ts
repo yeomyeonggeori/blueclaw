@@ -51,8 +51,7 @@ export async function listInboxAsUser(request: {
 	if (heardChannelIDs.size === 0) return { items: [], hasMoreBefore: false };
 
 	const isFirstPage = request.untilSeconds === undefined;
-	const unreadRows = [...activity.filter((row) => row.isUnread), ...unreadMentions];
-	const unreadMessageIDs = new Set(unreadRows.flatMap((row) => row.latestMessage?.id ?? []));
+	const unreadMessageIDs = new Set([...activity, ...unreadMentions].flatMap((row) => row.unreadMessages.ids));
 	const unreadThreads = activity.filter((row) => row.isUnread && row.threadRootID && heardChannelIDs.has(row.channelID));
 	const unreadThreadReplyIDs = isFirstPage ? unreadThreads.flatMap((thread) => thread.latestMessage?.id ?? []) : [];
 	return withRelayAs(request.relayURL, request.userSecretHex, request.authTagJSON, async (relay) => {

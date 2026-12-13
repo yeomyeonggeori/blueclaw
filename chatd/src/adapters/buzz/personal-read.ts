@@ -5,6 +5,7 @@ import { blossomBaseURL } from "./blossom.ts";
 import { fetchFromRelay } from "./relay-trust.ts";
 
 // The relay's private activity API, docs/buzz-v1-activity.md in the Buzz source.
+// `unread_messages` is added by internkim's tools/buzz-relay-patches.
 const basePath = "/buzz/v1/me";
 const mostRowsPerPage = 500;
 const mostIntentsPerWrite = 100;
@@ -12,8 +13,11 @@ const unavailableStatuses = new Set([429, 503]);
 
 export type ReadContext = { channelID: string; threadRootID?: string };
 
+export type UnreadMessages = { ids: string[]; hasMore: boolean };
+
 export type ActivityRow = ReadContext & {
 	isUnread: boolean;
+	unreadMessages: UnreadMessages;
 	latestMessage?: { id: string; arrivedAt: number };
 };
 
@@ -61,8 +65,9 @@ export async function markReadThroughAsUser(
 	userSecretHex: string,
 	context: ReadContext,
 	messageID: string,
-): Promise<void> {
-	await writeIntents(relayURL, userSecretHex, [markThrough(context, messageID)]);
+): Promise<ActivityRow | undefined> {
+	const rows = await writeIntents(relayURL, userSecretHex, [markThrough(context, messageID)]);
+	return rows.find((row) => row.channelID === context.channelID && row.threadRootID === context.threadRootID);
 }
 
 export async function markEverythingReadAsUser(relayURL: string, userSecretHex: string): Promise<string[]> {
@@ -87,7 +92,7 @@ function firstRowPerContext(rows: ActivityRow[]): ActivityRow[] {
 	return [...byContext.values()];
 }
 
-async function writeIntents(relayURL: string, userSecretHex: string, intents: Record<string, unknown>[]): Promise<void> {
+async function writeIntents(relayURL: string, userSecretHex: string, intents: Record<string, unknown>[]): Promise<ActivityRow[]> {
 	const answer = asRecord(await askRelay(relayURL, userSecretHex, "POST", `${basePath}/read-state`, { intents }), "read-state write");
 	const outcomes = asArray(answer.outcomes, "read-state outcomes").map((entry) => asRecord(entry, "read-state outcome"));
 	if (outcomes.length !== intents.length) throw new ReadStateRefused(502, "malformed read-state outcomes");
@@ -95,6 +100,7 @@ async function writeIntents(relayURL: string, userSecretHex: string, intents: Re
 		if (status === "applied" || status === "blocked") continue;
 		throw new ReadStateRefused(status === "unknown" ? 503 : 400, String(status));
 	}
+	return asArray(answer.rows ?? [], "read-state rows").map(activityRowOf);
 }
 
 function markThrough(context: ReadContext, messageID: string) {
@@ -112,8 +118,14 @@ function activityRowOf(value: unknown): ActivityRow {
 		channelID: String(row.channel_id),
 		threadRootID: optionalString(row.root_id),
 		isUnread: row.unread,
+		unreadMessages: row.kind === "mention" ? { ids: row.unread ? [String(row.id)] : [], hasMore: false } : unreadMessagesOf(row.unread_messages),
 		latestMessage: isRecord(row.preview) ? { id: String(row.preview.id), arrivedAt: Number(row.at) } : undefined,
 	};
+}
+
+function unreadMessagesOf(value: unknown): UnreadMessages {
+	const unreadMessages = asRecord(value, "activity row's unread messages");
+	return { ids: asArray(unreadMessages.ids, "unread message ids").map(String), hasMore: unreadMessages.has_more === true };
 }
 
 async function askRelay(

@@ -15,7 +15,8 @@ import { mentionTags } from "../adapters/buzz/user-mentions.ts";
 import { answerTags } from "../adapters/buzz/ask-tags.ts";
 import type { AnsweredChoice } from "../choice.ts";
 import { emojiTagsFor, listCustomEmojiAsUser, normalizedShortcode, shortcodesIn, type CustomEmoji } from "../adapters/buzz/user-emoji.ts";
-import { listActivityAsUser, markEverythingReadAsUser, markReadThroughAsUser, ReadStateRefused, type ActivityRow } from "../adapters/buzz/personal-read.ts";
+import { listActivityAsUser, markEverythingReadAsUser, ReadStateRefused, type ActivityRow } from "../adapters/buzz/personal-read.ts";
+import { readThroughAsUser } from "../adapters/buzz/read-through.ts";
 import { announceTypingAsUser } from "../adapters/buzz/user-typing.ts";
 import { searchChannelMessagesAsUser } from "../adapters/buzz/user-message-search.ts";
 import { hideDirectMessageAsUser, revealDirectMessageAsUser } from "../adapters/buzz/user-dm-visibility.ts";
@@ -103,7 +104,9 @@ function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number
 }
 
 function unreadCountOf(activity: ActivityRow): PersonalReadCount {
-	return activity.isUnread ? { status: "at_least", value: 1 } : { status: "exact", value: 0 };
+	const { ids, hasMore } = activity.unreadMessages;
+	const fewest = activity.isUnread ? 1 : 0;
+	return { status: hasMore ? "at_least" : "exact", value: Math.max(ids.length, fewest) };
 }
 
 class BuzzPersonalGateway implements PersonalGateway {
@@ -357,7 +360,13 @@ class BuzzPersonalGateway implements PersonalGateway {
 		threadRootID?: string,
 	): Promise<void> {
 		this.require(actor);
-		await markReadThroughAsUser(this.settings.relayURL, actor.secret, { channelID: conversationID, threadRootID }, messageID);
+		await readThroughAsUser({
+			relayURL: this.settings.relayURL,
+			userSecretHex: actor.secret,
+			authTagJSON: this.settings.authTagJSON,
+			context: { channelID: conversationID, threadRootID },
+			messageID,
+		});
 	}
 
 	async markEveryConversationRead(actor: ActorCredential): Promise<string[]> {
