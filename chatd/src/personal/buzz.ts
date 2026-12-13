@@ -15,7 +15,7 @@ import { mentionTags } from "../adapters/buzz/user-mentions.ts";
 import { answerTags } from "../adapters/buzz/ask-tags.ts";
 import type { AnsweredChoice } from "../choice.ts";
 import { emojiTagsFor, listCustomEmojiAsUser, normalizedShortcode, shortcodesIn, type CustomEmoji } from "../adapters/buzz/user-emoji.ts";
-import { markEveryChannelReadAsUser, markReadThroughAsUser, readSummariesAsUser, ReadStateRefused, type ChannelReadSummary } from "../adapters/buzz/personal-read.ts";
+import { listActivityAsUser, markEverythingReadAsUser, markReadThroughAsUser, ReadStateRefused, type ActivityRow } from "../adapters/buzz/personal-read.ts";
 import { announceTypingAsUser } from "../adapters/buzz/user-typing.ts";
 import { searchChannelMessagesAsUser } from "../adapters/buzz/user-message-search.ts";
 import { hideDirectMessageAsUser, revealDirectMessageAsUser } from "../adapters/buzz/user-dm-visibility.ts";
@@ -72,6 +72,7 @@ import {
 	type PersonalMessageChanges,
 	type PersonalMessagePage,
 	type PersonalPerson,
+	type PersonalReadCount,
 	type PersonalSend,
 	ReadRefused,
 } from "./gateway.ts";
@@ -99,6 +100,10 @@ function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number
 	const sentAtSeconds = Math.floor(send.sentAt.getTime() / 1000);
 	const secondsAgo = nowSeconds - sentAtSeconds;
 	return secondsAgo >= 0 && secondsAgo <= publisherClockAllowanceSeconds ? sentAtSeconds : undefined;
+}
+
+function unreadCountOf(activity: ActivityRow): PersonalReadCount {
+	return activity.isUnread ? { status: "at_least", value: 1 } : { status: "exact", value: 0 };
 }
 
 class BuzzPersonalGateway implements PersonalGateway {
@@ -158,12 +163,12 @@ class BuzzPersonalGateway implements PersonalGateway {
 
 	async listConversations(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<PersonalConversation[]> {
 		this.require(actor);
-		const [conversations, summaryOfChannel] = await Promise.all([
+		const [conversations, activityOfChannel] = await Promise.all([
 			listUserConversations(this.settings.relayURL, actor.secret, { channelIDs: conversationIDs }),
-			this.readSummariesOfChannels(actor),
+			this.readActivityOfChannels(actor),
 		]);
 		return conversations.map((conversation) => {
-			const summary = summaryOfChannel.get(conversation.channelID);
+			const activity = activityOfChannel.get(conversation.channelID);
 			return {
 				id: conversation.channelID,
 				name: conversation.name,
@@ -174,17 +179,17 @@ class BuzzPersonalGateway implements PersonalGateway {
 				participantExternalIDs: conversation.participantPubkeyHexes,
 				description: conversation.description,
 				roleOfExternalID: conversation.roleOfPubkeyHex,
-				unread: summary?.unread,
-				lastMessageAt: summary?.latestMessageAt === undefined ? undefined : new Date(summary.latestMessageAt * 1000).toISOString(),
-				hasNoMessages: summary ? summary.latestMessageAt === undefined && summary.isLatestMessageComplete : undefined,
+				unread: activity && unreadCountOf(activity),
+				lastMessageAt: activity?.latestMessage && new Date(activity.latestMessage.arrivedAt * 1000).toISOString(),
+				hasNoMessages: activity && !activity.latestMessage,
 			};
 		});
 	}
 
-	private async readSummariesOfChannels(actor: ActorCredential): Promise<Map<string, ChannelReadSummary>> {
+	private async readActivityOfChannels(actor: ActorCredential): Promise<Map<string, ActivityRow>> {
 		try {
-			const summaries = await readSummariesAsUser(this.settings.relayURL, actor.secret);
-			return new Map(summaries.map((summary) => [summary.channelID, summary]));
+			const activity = await listActivityAsUser(this.settings.relayURL, actor.secret);
+			return new Map(activity.filter((row) => !row.threadRootID).map((row) => [row.channelID, row]));
 		} catch (error) {
 			if (error instanceof ReadStateRefused && error.isUnavailable) return new Map();
 			throw error;
@@ -357,7 +362,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 
 	async markEveryConversationRead(actor: ActorCredential): Promise<string[]> {
 		this.require(actor);
-		return await markEveryChannelReadAsUser(this.settings.relayURL, actor.secret);
+		return await markEverythingReadAsUser(this.settings.relayURL, actor.secret);
 	}
 
 	async listInbox(actor: ActorCredential, until?: Date, excludeConversationIDs?: string[]): Promise<PersonalInbox> {

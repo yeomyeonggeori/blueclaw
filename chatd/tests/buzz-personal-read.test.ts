@@ -5,10 +5,10 @@ import { bytesToHex } from "nostr-tools/utils";
 import { createHash } from "node:crypto";
 import {
 	ReadStateRefused,
-	markEveryChannelReadAsUser,
+	listActivityAsUser,
+	listUnreadMentionsAsUser,
+	markEverythingReadAsUser,
 	markReadThroughAsUser,
-	messageReadStatusesAsUser,
-	readSummariesAsUser,
 } from "../src/adapters/buzz/personal-read.ts";
 
 type Asked = { method: string; url: string; body: string; authorization: { id: string; pubkey: string; tags: string[][]; valid: boolean } };
@@ -34,8 +34,24 @@ function tagValue(tags: string[][], name: string): string | undefined {
 	return tags.find((tag) => tag[0] === name)?.[1];
 }
 
-function sidebarChannel(id: string, unread: object) {
-	return { channel_id: id, unread, attention: { status: "exact", value: 0 }, latest_message_id: null, threads: { items: [], complete: true } };
+function page(rows: object[], next: string | null = null): Response {
+	return Response.json({ rows, removed: [], totals: null, next, marker: null, reset: false });
+}
+
+function channelRow(id: string, isUnread: boolean, latestMessageID?: string) {
+	return { kind: "channel", id, channel_id: id, at: 1_763_270_000, unread: isUnread, state: "default", preview: previewOf(latestMessageID) };
+}
+
+function threadRow(id: string, root: string, isUnread: boolean, latestReplyID: string) {
+	return { ...channelRow(id, isUnread, latestReplyID), kind: "thread", id: root, root_id: root };
+}
+
+function mentionRow(id: string, messageID: string, root?: string) {
+	return { ...channelRow(id, true, messageID), kind: "mention", id: messageID, ...(root && { root_id: root }) };
+}
+
+function previewOf(messageID: string | undefined) {
+	return messageID ? { id: messageID, pubkey: readerPubkey, created_at: 1_763_269_000, text: "hello" } : null;
 }
 
 beforeAll(() => {
@@ -59,9 +75,9 @@ beforeEach(() => {
 
 describe("the relay's read state, asked as the reader", () => {
 	test("every request is signed by the reader for its exact address and method, never twice the same", async () => {
-		answerOf = () => Response.json({ account: {}, channels: [], next_cursor: null });
-		await readSummariesAsUser(relayURL, readerSecretHex);
-		await readSummariesAsUser(relayURL, readerSecretHex);
+		answerOf = () => page([]);
+		await listActivityAsUser(relayURL, readerSecretHex);
+		await listActivityAsUser(relayURL, readerSecretHex);
 
 		const [first, second] = asked;
 		expect(first?.authorization.valid).toBe(true);
@@ -72,7 +88,7 @@ describe("the relay's read state, asked as the reader", () => {
 	});
 
 	test("a write is signed over the exact body it carries", async () => {
-		answerOf = () => Response.json({ outcomes: [{ status: "applied" }], projection_status: "not_requested" });
+		answerOf = () => Response.json({ outcomes: [{ status: "applied" }], rows: [] });
 		await markReadThroughAsUser(relayURL, readerSecretHex, { channelID, threadRootID: rootID }, replyID);
 
 		const [write] = asked;
@@ -82,42 +98,27 @@ describe("the relay's read state, asked as the reader", () => {
 		expect(tagValue(write?.authorization.tags ?? [], "payload")).toBe(createHash("sha256").update(write?.body ?? "").digest("hex"));
 	});
 
-	test("the sidebar is read page after page and keeps the relay's three kinds of count", async () => {
-		const secondChannelID = "22222222-2222-4222-8222-222222222222";
+	test("the list is read page after page, each conversation and thread with its latest message", async () => {
+		const emptyChannelID = "22222222-2222-4222-8222-222222222222";
 		answerOf = (request) =>
-			new URL(request.url).searchParams.get("cursor")
-				? Response.json({ account: {}, channels: [sidebarChannel(secondChannelID, { status: "unknown" })], next_cursor: null })
-				: Response.json({ account: {}, channels: [sidebarChannel(channelID, { status: "at_least", value: 7 })], next_cursor: channelID });
+			new URL(request.url).searchParams.get("before") === "older"
+				? page([channelRow(emptyChannelID, false)])
+				: page([channelRow(channelID, true, rootID), threadRow(channelID, rootID, false, replyID)], "older");
 
-		const summaries = await readSummariesAsUser(relayURL, readerSecretHex);
-
-		expect(summaries.map((summary) => [summary.channelID, summary.unread])).toEqual([
-			[channelID, { status: "at_least", value: 7 }],
-			[secondChannelID, { status: "unknown" }],
+		expect(await listActivityAsUser(relayURL, readerSecretHex)).toEqual([
+			{ channelID, threadRootID: undefined, isUnread: true, latestMessage: { id: rootID, arrivedAt: 1_763_270_000 } },
+			{ channelID, threadRootID: rootID, isUnread: false, latestMessage: { id: replyID, arrivedAt: 1_763_270_000 } },
+			{ channelID: emptyChannelID, threadRootID: undefined, isUnread: false, latestMessage: undefined },
 		]);
 	});
 
-	test("each conversation keeps the time of its latest message, and says whether a missing one was looked for to the end", async () => {
-		const emptyChannelID = "33333333-3333-4333-8333-333333333333";
-		const unsearchedChannelID = "44444444-4444-4444-8444-444444444444";
-		answerOf = () =>
-			Response.json({
-				account: {},
-				channels: [
-					{ ...sidebarChannel(channelID, { status: "exact", value: 0 }), latest_message_id: rootID, latest_message_at: 1_763_270_000, latest_message_complete: true },
-					{ ...sidebarChannel(emptyChannelID, { status: "exact", value: 0 }), latest_message_complete: true },
-					{ ...sidebarChannel(unsearchedChannelID, { status: "exact", value: 0 }), latest_message_complete: false },
-				],
-				next_cursor: null,
-			});
+	test("unread mentions are asked for on every page, even after an empty one", async () => {
+		answerOf = (request) => (new URL(request.url).searchParams.get("before") ? page([mentionRow(channelID, replyID)]) : page([], "older"));
 
-		const summaries = await readSummariesAsUser(relayURL, readerSecretHex);
+		const mentions = await listUnreadMentionsAsUser(relayURL, readerSecretHex);
 
-		expect(summaries.map((summary) => [summary.channelID, summary.latestMessageAt, summary.isLatestMessageComplete])).toEqual([
-			[channelID, 1_763_270_000, true],
-			[emptyChannelID, undefined, true],
-			[unsearchedChannelID, undefined, false],
-		]);
+		expect(mentions.map((mention) => mention.latestMessage?.id)).toEqual([replyID]);
+		expect(asked.map((request) => new URL(request.url).searchParams.get("unread"))).toEqual(["true", "true"]);
 	});
 
 	test("a mark the relay could not settle is a failure, a mark at a message that is gone is not", async () => {
@@ -128,98 +129,81 @@ describe("the relay's read state, asked as the reader", () => {
 		await expect(markReadThroughAsUser(relayURL, readerSecretHex, { channelID }, replyID)).rejects.toBeInstanceOf(ReadStateRefused);
 	});
 
-	test("messages are asked about twenty conversations at a time", async () => {
-		answerOf = (request) => {
-			const targets: { message_ids: string[] }[] = JSON.parse(new URL(request.url).searchParams.get("targets") ?? "[]");
-			const contexts = targets.map((target) => ({
-				status: "available",
-				messages: target.message_ids.map((messageID) => ({ message_id: messageID, status: "unread", reason: "mention" })),
-			}));
-			return Response.json({ account: {}, contexts });
+	test("only a busy relay is unavailable, and a route it does not serve is a broken contract", async () => {
+		const isUnavailableAt = async (status: number) => {
+			answerOf = () => Response.json({ error: { code: "refused" } }, { status });
+			const refusal = await listActivityAsUser(relayURL, readerSecretHex).catch((error: unknown) => error);
+			return refusal instanceof ReadStateRefused && refusal.isUnavailable;
 		};
-		const messages = Array.from({ length: 21 }, (_, index) => ({
-			channelID,
-			threadRootID: index.toString(16).padStart(64, "0"),
-			messageID: (index + 100).toString(16).padStart(64, "0"),
-		}));
 
-		const statuses = await messageReadStatusesAsUser(relayURL, readerSecretHex, messages);
-
-		expect(asked).toHaveLength(2);
-		expect([...statuses.values()].every((status) => status === "unread")).toBe(true);
-		expect(statuses.size).toBe(21);
-	});
-
-	test("a relay that does not serve read state says so as unavailable", async () => {
-		answerOf = () => Response.json({ error: { code: "not_found" } }, { status: 404 });
-
-		const refusal = await readSummariesAsUser(relayURL, readerSecretHex).catch((error: unknown) => error);
-
-		expect(refusal).toBeInstanceOf(ReadStateRefused);
-		expect(refusal instanceof ReadStateRefused && refusal.isUnavailable).toBe(true);
+		expect([await isUnavailableAt(429), await isUnavailableAt(503), await isUnavailableAt(404)]).toEqual([true, true, false]);
 	});
 });
 
 describe("marking every conversation read", () => {
+	function answerReads(activity: object[], mentions: object[] = []): void {
+		answerOf = (request) => {
+			if (request.method === "POST") return Response.json({ outcomes: JSON.parse(request.body).intents.map(() => ({ status: "applied" })) });
+			return page(new URL(request.url).pathname.endsWith("/mentions") ? mentions : activity);
+		};
+	}
+
 	function writesOf(requests: Asked[]): unknown[][] {
 		return requests.filter((request) => request.method === "POST").map((request) => JSON.parse(request.body).intents);
 	}
 
-	test("reads each row with anything unread through its latest message, threads included, and leaves read rows alone", async () => {
+	test("reads each unread conversation and thread through its latest message, and leaves read ones alone", async () => {
 		const readChannelID = "22222222-2222-4222-8222-222222222222";
 		const threadOnlyChannelID = "33333333-3333-4333-8333-333333333333";
-		const uncountedChannelID = "44444444-4444-4444-8444-444444444444";
-		const latestOf = (index: number) => String(index).repeat(64);
-		answerOf = (request) =>
-			request.method === "POST"
-				? Response.json({ outcomes: JSON.parse(request.body).intents.map(() => ({ status: "applied" })) })
-				: Response.json({
-						account: {},
-						channels: [
-							{ ...sidebarChannel(channelID, { status: "exact", value: 3 }), latest_message_id: latestOf(1) },
-							{ ...sidebarChannel(readChannelID, { status: "exact", value: 0 }), latest_message_id: latestOf(2) },
-							{
-								...sidebarChannel(threadOnlyChannelID, { status: "exact", value: 0 }),
-								latest_message_id: latestOf(3),
-								threads: { items: [{ root_id: rootID, unread: { status: "exact", value: 1 }, latest_reply_id: replyID }], complete: true },
-							},
-							{ ...sidebarChannel(uncountedChannelID, { status: "unknown" }), latest_message_id: latestOf(4) },
-						],
-						next_cursor: null,
-					});
+		answerReads([
+			channelRow(channelID, true, "1".repeat(64)),
+			channelRow(readChannelID, false, "2".repeat(64)),
+			channelRow(threadOnlyChannelID, false, "3".repeat(64)),
+			threadRow(threadOnlyChannelID, rootID, true, replyID),
+		]);
 
-		const marked = await markEveryChannelReadAsUser(relayURL, readerSecretHex);
+		const marked = await markEverythingReadAsUser(relayURL, readerSecretHex);
 
-		expect(marked).toEqual([channelID, threadOnlyChannelID, uncountedChannelID]);
+		expect(marked).toEqual([channelID, threadOnlyChannelID]);
 		expect(writesOf(asked)).toEqual([
 			[
-				{ type: "mark_channel_read", channel_id: channelID, message_id: latestOf(1) },
-				{ type: "mark_channel_read", channel_id: threadOnlyChannelID, message_id: latestOf(3) },
-				{ type: "mark_channel_read", channel_id: uncountedChannelID, message_id: latestOf(4) },
+				{ type: "mark_through", target: { channel_id: channelID }, message_id: "1".repeat(64) },
+				{ type: "mark_through", target: { channel_id: threadOnlyChannelID, root_id: rootID }, message_id: replyID },
+			],
+		]);
+	});
+
+	test("reads a mention whose conversation is not unread itself, and only once where it is", async () => {
+		const mutedChannelID = "22222222-2222-4222-8222-222222222222";
+		const [latest, mention, earlierMention] = ["1".repeat(64), "2".repeat(64), "3".repeat(64)];
+		answerReads(
+			[channelRow(channelID, true, latest), channelRow(mutedChannelID, false, mention)],
+			[mentionRow(mutedChannelID, mention), mentionRow(mutedChannelID, earlierMention), mentionRow(channelID, earlierMention)],
+		);
+
+		await markEverythingReadAsUser(relayURL, readerSecretHex);
+
+		expect(writesOf(asked)).toEqual([
+			[
+				{ type: "mark_through", target: { channel_id: channelID }, message_id: latest },
+				{ type: "mark_through", target: { channel_id: mutedChannelID }, message_id: mention },
 			],
 		]);
 	});
 
 	test("asks nothing of the relay's writes when nothing is unread", async () => {
-		answerOf = () => Response.json({ account: {}, channels: [sidebarChannel(channelID, { status: "exact", value: 0 })], next_cursor: null });
+		answerReads([channelRow(channelID, false, rootID)]);
 
-		const marked = await markEveryChannelReadAsUser(relayURL, readerSecretHex);
-
-		expect(marked).toEqual([]);
+		expect(await markEverythingReadAsUser(relayURL, readerSecretHex)).toEqual([]);
 		expect(writesOf(asked)).toEqual([]);
 	});
 
 	test("splits more unread rows than one write holds across several writes", async () => {
-		const rows = Array.from({ length: 101 }, (_, index) => ({
-			...sidebarChannel(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, { status: "exact", value: 1 }),
-			latest_message_id: "c".repeat(64),
-		}));
-		answerOf = (request) =>
-			request.method === "POST"
-				? Response.json({ outcomes: JSON.parse(request.body).intents.map(() => ({ status: "applied" })) })
-				: Response.json({ account: {}, channels: rows, next_cursor: null });
+		answerReads(
+			Array.from({ length: 101 }, (_, index) => channelRow(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, true, rootID)),
+		);
 
-		await markEveryChannelReadAsUser(relayURL, readerSecretHex);
+		await markEverythingReadAsUser(relayURL, readerSecretHex);
 
 		expect(writesOf(asked).map((intents) => intents.length)).toEqual([100, 1]);
 	});
@@ -228,9 +212,9 @@ describe("marking every conversation read", () => {
 		answerOf = (request) =>
 			request.method === "POST"
 				? Response.json({ outcomes: [{ status: "unknown", retryable: true }] })
-				: Response.json({ account: {}, channels: [{ ...sidebarChannel(channelID, { status: "exact", value: 2 }), latest_message_id: rootID }], next_cursor: null });
+				: page([channelRow(channelID, true, rootID)]);
 
-		const refusal = await markEveryChannelReadAsUser(relayURL, readerSecretHex).catch((failure: unknown) => failure);
+		const refusal = await markEverythingReadAsUser(relayURL, readerSecretHex).catch((failure: unknown) => failure);
 
 		expect(refusal instanceof ReadStateRefused && refusal.isUnavailable).toBe(true);
 	});

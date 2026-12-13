@@ -4,6 +4,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure
 import { bytesToHex } from "nostr-tools/utils";
 import { closeEveryPooledRelay } from "../src/adapters/buzz/relay-pool.ts";
 import { listInboxAsUser } from "../src/adapters/buzz/user-inbox.ts";
+import { createBuzzPersonalGateway } from "../src/personal/buzz.ts";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
 
 type Filter = {
@@ -52,35 +53,25 @@ function answer(socket: ServerWebSocket<unknown>, raw: string): void {
 	socket.send(JSON.stringify(["EOSE", subscriptionID]));
 }
 
-type UnreadThread = { channelID: string; rootID: string; latestReplyID: string };
+type UnreadRow = { channelID: string; rootID?: string; messageID: string };
 
-const joinedChannelIDs = ["channel-1", "dm-1"];
-let unreadThreads: UnreadThread[] = [];
-const unreadMessageIDs = new Set<string>();
+let unreadRows: UnreadRow[] = [];
+let unreadMentions: UnreadRow[] = [];
+let activityStatus = 200;
 
-function sidebar(): Response {
-	const channels = joinedChannelIDs.map((channelID) => ({
-		channel_id: channelID,
-		unread: { status: "exact", value: 0 },
-		attention: { status: "exact", value: 0 },
-		latest_message_id: null,
-		threads: {
-			complete: true,
-			items: unreadThreads
-				.filter((thread) => thread.channelID === channelID)
-				.map((thread) => ({ root_id: thread.rootID, unread: { status: "exact", value: 1 }, latest_reply_id: thread.latestReplyID, latest_reply_at: now })),
-		},
-	}));
-	return Response.json({ account: {}, channels, next_cursor: null });
-}
-
-function readStatuses(url: URL): Response {
-	const targets: { message_ids: string[] }[] = JSON.parse(url.searchParams.get("targets") ?? "[]");
-	const contexts = targets.map((target) => ({
-		status: "available",
-		messages: target.message_ids.map((messageID) => ({ message_id: messageID, status: unreadMessageIDs.has(messageID) ? "unread" : "read" })),
-	}));
-	return Response.json({ account: {}, contexts });
+function pageOf(rows: UnreadRow[]): Response {
+	if (activityStatus !== 200) return Response.json({ error: { code: "refused" } }, { status: activityStatus });
+	return Response.json({
+		rows: rows.map(({ channelID, rootID, messageID }) => ({
+			channel_id: channelID,
+			...(rootID && { root_id: rootID }),
+			at: now,
+			preview: { id: messageID, pubkey: writerPubkey, created_at: now, text: "hello" },
+			unread: true,
+			state: "default",
+		})),
+		next: null,
+	});
 }
 
 let server: Server<unknown>;
@@ -91,8 +82,8 @@ beforeAll(() => {
 		port: 0,
 		fetch(request, serving) {
 			const url = new URL(request.url);
-			if (url.pathname === "/buzz/v1/me/sidebar") return sidebar();
-			if (url.pathname === "/buzz/v1/me/read-state") return readStatuses(url);
+			if (url.pathname === "/buzz/v1/me/activity") return pageOf(unreadRows);
+			if (url.pathname === "/buzz/v1/me/mentions") return pageOf(unreadMentions);
 			if (serving.upgrade(request, { data: undefined })) return undefined;
 			return new Response("a relay speaks websocket", { status: 400 });
 		},
@@ -115,8 +106,9 @@ afterAll(() => {
 
 beforeEach(() => {
 	stored.length = 0;
-	unreadThreads = [];
-	unreadMessageIDs.clear();
+	unreadRows = [];
+	unreadMentions = [];
+	activityStatus = 200;
 });
 
 const reader = generateSecretKey();
@@ -223,14 +215,14 @@ describe("a person's inbox against a relay", () => {
 		]);
 	});
 
-	test("includes replies to threads the reader joined by replying, and asks the relay whether each reply is unread", async () => {
+	test("includes replies to threads the reader joined by replying, and a reply is unread when its thread is", async () => {
 		seedDefaultConversations();
 		const startedByOther = post(writer, "channel-1", 600);
 		post(reader, "channel-1", 500, replyTo(startedByOther));
 		const unreadReply = post(writer, "channel-1", 300, replyTo(startedByOther));
 		const ownRoot = post(reader, "channel-1", 700);
 		const readReply = post(writer, "channel-1", 200, replyTo(ownRoot));
-		unreadMessageIDs.add(unreadReply.id);
+		unreadRows = [{ channelID: "channel-1", rootID: startedByOther.id, messageID: unreadReply.id }];
 
 		const items = (await inboxUntil()).items;
 
@@ -241,13 +233,13 @@ describe("a person's inbox against a relay", () => {
 		]);
 	});
 
-	test("marks each entry unread exactly when the relay says so", async () => {
+	test("marks the latest message of an unread conversation and each unread mention, and nothing else", async () => {
 		seedDefaultConversations();
 		const unreadMention = post(writer, "channel-1", 300, [["p", readerPubkey]]);
 		const unreadDirect = post(writer, "dm-1", 200);
 		const readChannel = post(writer, "channel-1", 100);
-		unreadMessageIDs.add(unreadMention.id);
-		unreadMessageIDs.add(unreadDirect.id);
+		unreadMentions = [{ channelID: "channel-1", messageID: unreadMention.id }];
+		unreadRows = [{ channelID: "dm-1", messageID: unreadDirect.id }];
 
 		const unreadOf = new Map((await inboxUntil()).items.map((item) => [item.message.id, item.isUnread]));
 
@@ -286,7 +278,7 @@ describe("a person's inbox against a relay", () => {
 		seedDefaultConversations();
 		const recentRoot = post(reader, "channel-1", 20_000);
 		const recentReply = post(writer, "channel-1", 5, replyTo(recentRoot));
-		unreadThreads = [{ channelID: "channel-1", rootID: recentRoot.id, latestReplyID: recentReply.id }];
+		unreadRows = [{ channelID: "channel-1", rootID: recentRoot.id, messageID: recentReply.id }];
 		const olderRoot = post(reader, "channel-1", 30_000);
 		const olderReply = post(writer, "channel-1", 10_105, replyTo(olderRoot));
 		const older = Array.from({ length: 55 }, (_, index) =>
@@ -337,5 +329,37 @@ describe("an inbox message that carries a file", () => {
 				[{ url: pictureURL, contentType: "image/png", sizeBytes: 2048, filename: "receipt.png", digest: "picture-digest" }],
 			],
 		]);
+	});
+});
+
+describe("a person's conversations against a relay", () => {
+	function unreadOfConversations() {
+		const gateway = createBuzzPersonalGateway({} as never, { relayURL });
+		return gateway
+			.listConversations({ kind: "buzz-secret", secret: readerSecretHex })
+			.then((conversations) => Object.fromEntries(conversations.map((conversation) => [conversation.id, conversation.unread])));
+	}
+
+	test("say which hold something unread, counting a thread's reply only in the inbox", async () => {
+		seedDefaultConversations();
+		const root = post(reader, "channel-1", 100);
+		const reply = post(writer, "channel-1", 50, replyTo(root));
+		const direct = post(writer, "dm-1", 40);
+		unreadRows = [
+			{ channelID: "channel-1", rootID: root.id, messageID: reply.id },
+			{ channelID: "dm-1", messageID: direct.id },
+		];
+
+		expect(await unreadOfConversations()).toEqual({ "channel-1": undefined, "dm-1": { status: "at_least", value: 1 } });
+	});
+
+	test("are listed without a count while the relay is busy, and fail when it does not serve the list", async () => {
+		seedDefaultConversations();
+
+		activityStatus = 503;
+		expect(await unreadOfConversations()).toEqual({ "channel-1": undefined, "dm-1": undefined });
+
+		activityStatus = 404;
+		await expect(unreadOfConversations()).rejects.toThrow("the relay's read state answered 404 refused");
 	});
 });

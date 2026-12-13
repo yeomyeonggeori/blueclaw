@@ -4,36 +4,18 @@ import { hexToBytes } from "nostr-tools/utils";
 import { blossomBaseURL } from "./blossom.ts";
 import { fetchFromRelay } from "./relay-trust.ts";
 
-// The relay's private read-state API, docs/buzz-v1-read-state.md in the Buzz
-// source: the relay keeps each reader's progress and answers what is unread.
+// The relay's private activity API, docs/buzz-v1-activity.md in the Buzz source.
 const basePath = "/buzz/v1/me";
-const mostChannelsPerPage = 20;
-const mostContextsPerQuery = 20;
-const mostMessagesPerQuery = 100;
+const mostRowsPerPage = 500;
 const mostIntentsPerWrite = 100;
-const unavailableStatuses = new Set([404, 429, 503]);
-
-export type ReadCount = { status: "exact" | "at_least"; value: number } | { status: "unknown" };
-
-export type UnreadThread = {
-	rootID: string;
-	unread: ReadCount;
-	latestReplyID: string;
-};
-
-export type ChannelReadSummary = {
-	channelID: string;
-	unread: ReadCount;
-	attention: ReadCount;
-	latestMessageID?: string;
-	latestMessageAt?: number;
-	isLatestMessageComplete: boolean;
-	unreadThreads: UnreadThread[];
-};
+const unavailableStatuses = new Set([429, 503]);
 
 export type ReadContext = { channelID: string; threadRootID?: string };
 
-export type MessageReadStatus = "read" | "unread" | "not_counted" | "unknown" | "unavailable";
+export type ActivityRow = ReadContext & {
+	isUnread: boolean;
+	latestMessage?: { id: string; arrivedAt: number };
+};
 
 export class ReadStateRefused extends Error {
 	constructor(
@@ -49,16 +31,29 @@ export class ReadStateRefused extends Error {
 	}
 }
 
-export async function readSummariesAsUser(relayURL: string, userSecretHex: string): Promise<ChannelReadSummary[]> {
-	const summaries: ChannelReadSummary[] = [];
-	let cursor: string | undefined;
+export function listActivityAsUser(relayURL: string, userSecretHex: string): Promise<ActivityRow[]> {
+	return readEveryRow(relayURL, userSecretHex, "activity", {});
+}
+
+export function listUnreadMentionsAsUser(relayURL: string, userSecretHex: string): Promise<ActivityRow[]> {
+	return readEveryRow(relayURL, userSecretHex, "mentions", { unread: "true" });
+}
+
+async function readEveryRow(
+	relayURL: string,
+	userSecretHex: string,
+	list: "activity" | "mentions",
+	filter: Record<string, string>,
+): Promise<ActivityRow[]> {
+	const rows: ActivityRow[] = [];
+	let next: string | undefined;
 	do {
-		const page = await askRelay(relayURL, userSecretHex, "GET", sidebarPath(cursor));
-		const record = asRecord(page, "sidebar page");
-		summaries.push(...asArray(record.channels, "sidebar channels").map(channelSummaryOf));
-		cursor = optionalString(record.next_cursor);
-	} while (cursor);
-	return summaries;
+		const query = new URLSearchParams({ ...filter, limit: String(mostRowsPerPage), ...(next && { before: next }) });
+		const page = asRecord(await askRelay(relayURL, userSecretHex, "GET", `${basePath}/${list}?${query}`), `${list} page`);
+		rows.push(...asArray(page.rows, `${list} rows`).map(activityRowOf));
+		next = optionalString(page.next);
+	} while (next);
+	return rows;
 }
 
 export async function markReadThroughAsUser(
@@ -67,22 +62,29 @@ export async function markReadThroughAsUser(
 	context: ReadContext,
 	messageID: string,
 ): Promise<void> {
-	await writeIntents(relayURL, userSecretHex, [{ type: "mark_through", target: targetOf(context), message_id: messageID }]);
+	await writeIntents(relayURL, userSecretHex, [markThrough(context, messageID)]);
 }
 
-export async function markEveryChannelReadAsUser(relayURL: string, userSecretHex: string): Promise<string[]> {
-	const intents = (await readSummariesAsUser(relayURL, userSecretHex)).filter(hasAnythingUnread).flatMap((summary) =>
-		summary.latestMessageID ? [{ type: "mark_channel_read", channel_id: summary.channelID, message_id: summary.latestMessageID }] : [],
-	);
+export async function markEverythingReadAsUser(relayURL: string, userSecretHex: string): Promise<string[]> {
+	const [activity, unreadMentions] = await Promise.all([
+		listActivityAsUser(relayURL, userSecretHex),
+		listUnreadMentionsAsUser(relayURL, userSecretHex),
+	]);
+	const unread = firstRowPerContext([...activity.filter((row) => row.isUnread), ...unreadMentions]);
+	const intents = unread.flatMap((row) => (row.latestMessage ? [markThrough(row, row.latestMessage.id)] : []));
 	for (let start = 0; start < intents.length; start += mostIntentsPerWrite) {
 		await writeIntents(relayURL, userSecretHex, intents.slice(start, start + mostIntentsPerWrite));
 	}
-	return intents.map((intent) => intent.channel_id);
+	return [...new Set(intents.map((intent) => intent.target.channel_id))];
 }
 
-function hasAnythingUnread(summary: ChannelReadSummary): boolean {
-	if (summary.unreadThreads.length > 0) return true;
-	return summary.unread.status !== "exact" || summary.unread.value > 0;
+function firstRowPerContext(rows: ActivityRow[]): ActivityRow[] {
+	const byContext = new Map<string, ActivityRow>();
+	for (const row of rows) {
+		const key = `${row.channelID}:${row.threadRootID ?? ""}`;
+		if (!byContext.has(key)) byContext.set(key, row);
+	}
+	return [...byContext.values()];
 }
 
 async function writeIntents(relayURL: string, userSecretHex: string, intents: Record<string, unknown>[]): Promise<void> {
@@ -95,100 +97,23 @@ async function writeIntents(relayURL: string, userSecretHex: string, intents: Re
 	}
 }
 
-export async function messageReadStatusesAsUser(
-	relayURL: string,
-	userSecretHex: string,
-	messages: (ReadContext & { messageID: string })[],
-): Promise<Map<string, MessageReadStatus>> {
-	const statuses = new Map<string, MessageReadStatus>();
-	for (const batch of contextBatchesOf(messages)) {
-		const path = `${basePath}/read-state?targets=${encodeURIComponent(JSON.stringify(batch))}`;
-		const page = asRecord(await askRelay(relayURL, userSecretHex, "GET", path), "read-state page");
-		asArray(page.contexts, "read-state contexts").forEach((context) => recordStatuses(statuses, asRecord(context, "read-state context")));
-	}
-	return statuses;
-}
-
-function sidebarPath(cursor: string | undefined): string {
-	const query = new URLSearchParams({ limit: String(mostChannelsPerPage) });
-	if (cursor) query.set("cursor", cursor);
-	return `${basePath}/sidebar?${query}`;
-}
-
-function targetOf(context: ReadContext): Record<string, string> {
-	return context.threadRootID
-		? { channel_id: context.channelID, root_id: context.threadRootID }
-		: { channel_id: context.channelID };
-}
-
-type ContextTarget = { target: Record<string, string>; message_ids: string[] };
-
-function contextBatchesOf(messages: (ReadContext & { messageID: string })[]): ContextTarget[][] {
-	const byContext = new Map<string, ContextTarget>();
-	for (const message of messages) {
-		const key = `${message.channelID}:${message.threadRootID ?? ""}`;
-		const existing = byContext.get(key) ?? { target: targetOf(message), message_ids: [] };
-		existing.message_ids.push(message.messageID);
-		byContext.set(key, existing);
-	}
-	const batches: ContextTarget[][] = [];
-	let batch: ContextTarget[] = [];
-	let messagesInBatch = 0;
-	for (const context of byContext.values()) {
-		const isFull = batch.length === mostContextsPerQuery || messagesInBatch + context.message_ids.length > mostMessagesPerQuery;
-		if (isFull) {
-			batches.push(batch);
-			batch = [];
-			messagesInBatch = 0;
-		}
-		batch.push(context);
-		messagesInBatch += context.message_ids.length;
-	}
-	if (batch.length > 0) batches.push(batch);
-	return batches;
-}
-
-function recordStatuses(statuses: Map<string, MessageReadStatus>, context: Record<string, unknown>): void {
-	if (context.status !== "available") return;
-	for (const entry of asArray(context.messages, "read-state messages")) {
-		const message = asRecord(entry, "read-state message");
-		statuses.set(String(message.message_id), messageStatusOf(message.status));
-	}
-}
-
-function messageStatusOf(value: unknown): MessageReadStatus {
-	if (value === "read" || value === "unread" || value === "not_counted" || value === "unavailable") return value;
-	return "unknown";
-}
-
-function channelSummaryOf(value: unknown): ChannelReadSummary {
-	const channel = asRecord(value, "sidebar channel");
-	const threads = asRecord(channel.threads, "sidebar threads");
+function markThrough(context: ReadContext, messageID: string) {
 	return {
-		channelID: String(channel.channel_id),
-		unread: readCountOf(channel.unread),
-		attention: readCountOf(channel.attention),
-		latestMessageID: optionalString(channel.latest_message_id),
-		latestMessageAt: optionalNumber(channel.latest_message_at),
-		isLatestMessageComplete: channel.latest_message_complete === true,
-		unreadThreads: asArray(threads.items, "sidebar thread items").map(unreadThreadOf),
+		type: "mark_through",
+		target: { channel_id: context.channelID, ...(context.threadRootID && { root_id: context.threadRootID }) },
+		message_id: messageID,
 	};
 }
 
-function unreadThreadOf(value: unknown): UnreadThread {
-	const thread = asRecord(value, "sidebar thread");
+function activityRowOf(value: unknown): ActivityRow {
+	const row = asRecord(value, "activity row");
+	if (typeof row.unread !== "boolean") throw new ReadStateRefused(502, "malformed activity row");
 	return {
-		rootID: String(thread.root_id),
-		unread: readCountOf(thread.unread),
-		latestReplyID: String(thread.latest_reply_id),
+		channelID: String(row.channel_id),
+		threadRootID: optionalString(row.root_id),
+		isUnread: row.unread,
+		latestMessage: isRecord(row.preview) ? { id: String(row.preview.id), arrivedAt: Number(row.at) } : undefined,
 	};
-}
-
-function readCountOf(value: unknown): ReadCount {
-	const { status, value: counted } = asRecord(value, "read count");
-	if (typeof counted !== "number") return { status: "unknown" };
-	if (status === "exact" || status === "at_least") return { status, value: counted };
-	return { status: "unknown" };
 }
 
 async function askRelay(
@@ -233,10 +158,6 @@ function asRecord(value: unknown, what: string): Record<string, unknown> {
 function asArray(value: unknown, what: string): unknown[] {
 	if (!Array.isArray(value)) throw new ReadStateRefused(502, `malformed ${what}`);
 	return value;
-}
-
-function optionalNumber(value: unknown): number | undefined {
-	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function optionalString(value: unknown): string | undefined {
