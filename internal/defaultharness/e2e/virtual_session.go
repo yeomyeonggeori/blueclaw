@@ -779,7 +779,7 @@ var builtinScenarioFactories = map[string]func(string) VirtualSessionScenario{
 	"plain_question_acceptance":                      PlainQuestionAcceptanceScenario,
 	"web_search_acceptance":                          WebSearchAcceptanceScenario,
 	"browser_form_acceptance":                        BrowserFormAcceptanceScenario,
-	"browser_write_approval":                         BrowserWriteApprovalScenario,
+	"browser_act_asked_first":                        BrowserActAskedFirstScenario,
 	"browser_handoff":                                BrowserHandoffScenario,
 	"tool_permission_hides_skill":                    ToolPermissionHidesSkillScenario,
 	"file_write_acceptance":                          FileWriteAcceptanceScenario,
@@ -1784,9 +1784,6 @@ const virtualSignupSnapshot = `{"success":true,"data":{"origin":"https://forms.e
 
 func virtualBrowserCommandsResponse(toolName string, requestBody []byte) string {
 	commandLines := virtualCommandLines(virtualCapabilityInput(requestBody)["commands"])
-	if toolName == "browser_act" && clicksSomething(commandLines) && !virtualInvokeContextOf(requestBody).carriesAnApproval() {
-		return virtualWithheldClickResponse(toolName)
-	}
 	return virtualCapabilitySuccess(toolName, map[string]any{"output": virtualBrowserOutput(commandLines)})
 }
 
@@ -1797,15 +1794,6 @@ func virtualCommandLines(value any) [][]string {
 		commandLines = append(commandLines, stringSliceValue(line))
 	}
 	return commandLines
-}
-
-func clicksSomething(commandLines [][]string) bool {
-	for _, line := range commandLines {
-		if len(line) > 0 && line[0] == "click" {
-			return true
-		}
-	}
-	return false
 }
 
 func virtualBrowserOutput(commandLines [][]string) string {
