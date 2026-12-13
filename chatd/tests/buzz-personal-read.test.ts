@@ -39,7 +39,7 @@ function page(rows: object[], next: string | null = null): Response {
 }
 
 function channelRow(id: string, isUnread: boolean, latestMessageID?: string) {
-	return { kind: "channel", id, channel_id: id, at: 1_763_270_000, unread: isUnread, state: "default", preview: previewOf(latestMessageID) };
+	return { kind: "channel", id, channel_id: id, at: 1_763_270_000, unread: isUnread, unread_messages: { ids: isUnread && latestMessageID ? [latestMessageID] : [], has_more: false }, state: "default", preview: previewOf(latestMessageID) };
 }
 
 function threadRow(id: string, root: string, isUnread: boolean, latestReplyID: string) {
@@ -47,7 +47,7 @@ function threadRow(id: string, root: string, isUnread: boolean, latestReplyID: s
 }
 
 function mentionRow(id: string, messageID: string, root?: string) {
-	return { ...channelRow(id, true, messageID), kind: "mention", id: messageID, ...(root && { root_id: root }) };
+	return { ...channelRow(id, true, messageID), kind: "mention", id: messageID, unread_messages: undefined, ...(root && { root_id: root }) };
 }
 
 function previewOf(messageID: string | undefined) {
@@ -106,9 +106,9 @@ describe("the relay's read state, asked as the reader", () => {
 				: page([channelRow(channelID, true, rootID), threadRow(channelID, rootID, false, replyID)], "older");
 
 		expect(await listActivityAsUser(relayURL, readerSecretHex)).toEqual([
-			{ channelID, threadRootID: undefined, isUnread: true, latestMessage: { id: rootID, arrivedAt: 1_763_270_000 } },
-			{ channelID, threadRootID: rootID, isUnread: false, latestMessage: { id: replyID, arrivedAt: 1_763_270_000 } },
-			{ channelID: emptyChannelID, threadRootID: undefined, isUnread: false, latestMessage: undefined },
+			{ channelID, threadRootID: undefined, isUnread: true, unreadMessages: { ids: [rootID], hasMore: false }, latestMessage: { id: rootID, arrivedAt: 1_763_270_000 } },
+			{ channelID, threadRootID: rootID, isUnread: false, unreadMessages: { ids: [], hasMore: false }, latestMessage: { id: replyID, arrivedAt: 1_763_270_000 } },
+			{ channelID: emptyChannelID, threadRootID: undefined, isUnread: false, unreadMessages: { ids: [], hasMore: false }, latestMessage: undefined },
 		]);
 	});
 
@@ -117,8 +117,17 @@ describe("the relay's read state, asked as the reader", () => {
 
 		const mentions = await listUnreadMentionsAsUser(relayURL, readerSecretHex);
 
-		expect(mentions.map((mention) => mention.latestMessage?.id)).toEqual([replyID]);
+		expect(mentions.map((mention) => mention.unreadMessages)).toEqual([{ ids: [replyID], hasMore: false }]);
 		expect(asked.map((request) => new URL(request.url).searchParams.get("unread"))).toEqual(["true", "true"]);
+	});
+
+	test("a list that does not name its unread messages is a broken contract", async () => {
+		answerOf = () => page([{ ...channelRow(channelID, true, replyID), unread_messages: undefined }]);
+
+		const refusal = await listActivityAsUser(relayURL, readerSecretHex).catch((error: unknown) => error);
+
+		expect(refusal instanceof ReadStateRefused && refusal.isUnavailable).toBe(false);
+		expect(refusal).toBeInstanceOf(ReadStateRefused);
 	});
 
 	test("a mark the relay could not settle is a failure, a mark at a message that is gone is not", async () => {

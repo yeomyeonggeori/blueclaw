@@ -53,21 +53,24 @@ function answer(socket: ServerWebSocket<unknown>, raw: string): void {
 	socket.send(JSON.stringify(["EOSE", subscriptionID]));
 }
 
-type UnreadRow = { channelID: string; rootID?: string; messageID: string };
+type UnreadRow = { channelID: string; rootID?: string; newestFirst: string[]; hasMore?: boolean };
 
 let unreadRows: UnreadRow[] = [];
 let unreadMentions: UnreadRow[] = [];
 let activityStatus = 200;
 
-function pageOf(rows: UnreadRow[]): Response {
+function pageOf(rows: UnreadRow[], kind: "channel" | "mention"): Response {
 	if (activityStatus !== 200) return Response.json({ error: { code: "refused" } }, { status: activityStatus });
 	return Response.json({
-		rows: rows.map(({ channelID, rootID, messageID }) => ({
+		rows: rows.map(({ channelID, rootID, newestFirst, hasMore = false }) => ({
+			kind: rootID && kind === "channel" ? "thread" : kind,
+			id: kind === "mention" ? newestFirst[0] : (rootID ?? channelID),
 			channel_id: channelID,
 			...(rootID && { root_id: rootID }),
 			at: now,
-			preview: { id: messageID, pubkey: writerPubkey, created_at: now, text: "hello" },
+			preview: { id: newestFirst[0], pubkey: writerPubkey, created_at: now, text: "hello" },
 			unread: true,
+			...(kind !== "mention" && { unread_messages: { ids: newestFirst, has_more: hasMore } }),
 			state: "default",
 		})),
 		next: null,
@@ -82,8 +85,8 @@ beforeAll(() => {
 		port: 0,
 		fetch(request, serving) {
 			const url = new URL(request.url);
-			if (url.pathname === "/buzz/v1/me/activity") return pageOf(unreadRows);
-			if (url.pathname === "/buzz/v1/me/mentions") return pageOf(unreadMentions);
+			if (url.pathname === "/buzz/v1/me/activity") return pageOf(unreadRows, "channel");
+			if (url.pathname === "/buzz/v1/me/mentions") return pageOf(unreadMentions, "mention");
 			if (serving.upgrade(request, { data: undefined })) return undefined;
 			return new Response("a relay speaks websocket", { status: 400 });
 		},
@@ -222,7 +225,7 @@ describe("a person's inbox against a relay", () => {
 		const unreadReply = post(writer, "channel-1", 300, replyTo(startedByOther));
 		const ownRoot = post(reader, "channel-1", 700);
 		const readReply = post(writer, "channel-1", 200, replyTo(ownRoot));
-		unreadRows = [{ channelID: "channel-1", rootID: startedByOther.id, messageID: unreadReply.id }];
+		unreadRows = [{ channelID: "channel-1", rootID: startedByOther.id, newestFirst: [unreadReply.id] }];
 
 		const items = (await inboxUntil()).items;
 
@@ -233,13 +236,15 @@ describe("a person's inbox against a relay", () => {
 		]);
 	});
 
-	test("marks the latest message of an unread conversation and each unread mention, and nothing else", async () => {
+	test("marks every unread message of a conversation and each unread mention, and nothing else", async () => {
 		seedDefaultConversations();
 		const unreadMention = post(writer, "channel-1", 300, [["p", readerPubkey]]);
+		const readDirect = post(writer, "dm-1", 260);
+		const earlierUnreadDirect = post(writer, "dm-1", 220);
 		const unreadDirect = post(writer, "dm-1", 200);
 		const readChannel = post(writer, "channel-1", 100);
-		unreadMentions = [{ channelID: "channel-1", messageID: unreadMention.id }];
-		unreadRows = [{ channelID: "dm-1", messageID: unreadDirect.id }];
+		unreadMentions = [{ channelID: "channel-1", newestFirst: [unreadMention.id] }];
+		unreadRows = [{ channelID: "dm-1", newestFirst: [unreadDirect.id, earlierUnreadDirect.id] }];
 
 		const unreadOf = new Map((await inboxUntil()).items.map((item) => [item.message.id, item.isUnread]));
 
@@ -247,6 +252,8 @@ describe("a person's inbox against a relay", () => {
 			new Map([
 				[readChannel.id, false],
 				[unreadDirect.id, true],
+				[earlierUnreadDirect.id, true],
+				[readDirect.id, false],
 				[unreadMention.id, true],
 			]),
 		);
@@ -278,7 +285,7 @@ describe("a person's inbox against a relay", () => {
 		seedDefaultConversations();
 		const recentRoot = post(reader, "channel-1", 20_000);
 		const recentReply = post(writer, "channel-1", 5, replyTo(recentRoot));
-		unreadRows = [{ channelID: "channel-1", rootID: recentRoot.id, messageID: recentReply.id }];
+		unreadRows = [{ channelID: "channel-1", rootID: recentRoot.id, newestFirst: [recentReply.id] }];
 		const olderRoot = post(reader, "channel-1", 30_000);
 		const olderReply = post(writer, "channel-1", 10_105, replyTo(olderRoot));
 		const older = Array.from({ length: 55 }, (_, index) =>
@@ -340,17 +347,22 @@ describe("a person's conversations against a relay", () => {
 			.then((conversations) => Object.fromEntries(conversations.map((conversation) => [conversation.id, conversation.unread])));
 	}
 
-	test("say which hold something unread, counting a thread's reply only in the inbox", async () => {
+	test("count what each holds unread, and a thread's reply only in the inbox", async () => {
 		seedDefaultConversations();
 		const root = post(reader, "channel-1", 100);
 		const reply = post(writer, "channel-1", 50, replyTo(root));
+		const earlier = post(writer, "dm-1", 45);
 		const direct = post(writer, "dm-1", 40);
-		unreadRows = [
-			{ channelID: "channel-1", rootID: root.id, messageID: reply.id },
-			{ channelID: "dm-1", messageID: direct.id },
-		];
+		const inDirect = { channelID: "dm-1", newestFirst: [direct.id, earlier.id] };
+		unreadRows = [{ channelID: "channel-1", rootID: root.id, newestFirst: [reply.id] }, inDirect];
 
-		expect(await unreadOfConversations()).toEqual({ "channel-1": undefined, "dm-1": { status: "at_least", value: 1 } });
+		expect(await unreadOfConversations()).toEqual({ "channel-1": undefined, "dm-1": { status: "exact", value: 2 } });
+
+		unreadRows = [{ ...inDirect, hasMore: true }];
+		expect(await unreadOfConversations()).toEqual({ "channel-1": undefined, "dm-1": { status: "at_least", value: 2 } });
+
+		unreadRows = [{ ...inDirect, newestFirst: [] }];
+		expect(await unreadOfConversations()).toEqual({ "channel-1": undefined, "dm-1": { status: "exact", value: 1 } });
 	});
 
 	test("are listed without a count while the relay is busy, and fail when it does not serve the list", async () => {
