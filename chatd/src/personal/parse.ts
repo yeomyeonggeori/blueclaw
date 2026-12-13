@@ -35,7 +35,6 @@ export type PersonRequest = {
 	query?: string;
 	name?: string;
 	externalID?: string;
-	largestBytes?: number;
 	arrivalsURL?: string;
 	typingURL?: string;
 	withdrawalsURL?: string;
@@ -111,7 +110,6 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		query: optionalText(record, "query"),
 		name: optionalText(record, "name"),
 		externalID: optionalText(record, "externalID"),
-		largestBytes: optionalCount(record, "largestBytes"),
 		arrivalsURL: optionalText(record, "arrivalsURL"),
 		typingURL: optionalText(record, "typingURL"),
 		withdrawalsURL: optionalText(record, "withdrawalsURL"),
@@ -250,11 +248,6 @@ export function requireMessage(request: PersonRequest): string {
 	return request.messageID;
 }
 
-export function requireName(request: PersonRequest): string {
-	if (!request.name) throw missing("name");
-	return request.name;
-}
-
 export function requireExternalID(request: PersonRequest): string {
 	if (!request.externalID) throw missing("externalID");
 	return request.externalID;
@@ -273,14 +266,16 @@ export function requireMediaRange(request: PersonRequest): string {
 	return request.range;
 }
 
-export function requireMediaSource(request: PersonRequest): { url: string; contentType: string } {
+type MediaSource = { url: string; contentType: string };
+
+export function requireMediaSource(request: Pick<PersonRequest, "sourceURL" | "contentType">): MediaSource {
 	if (!request.sourceURL) throw missing("sourceURL");
 	return { url: request.sourceURL, contentType: request.contentType ?? "application/octet-stream" };
 }
 
-export function requireLargestBytes(request: PersonRequest): number {
-	if (!request.largestBytes) throw missing("largestBytes");
-	return request.largestBytes;
+export function parseMediaSource(value: unknown): MediaSource {
+	const record = asRecord(value);
+	return requireMediaSource({ sourceURL: optionalText(record, "sourceURL"), contentType: optionalText(record, "contentType") });
 }
 
 const loopbackHostnames = new Set(["127.0.0.1", "localhost"]);

@@ -114,6 +114,7 @@ describe("a file larger than any frame or bucket default moves through chatd", (
 		expect(reported.upload.media as unknown).toEqual({
 			address: `${origin}/${expectedDigest}.mp4`,
 			digest: expectedDigest,
+			sourceDigest: expectedDigest,
 			sizeBytes: fileBytes,
 			contentType: "video/mp4",
 		});

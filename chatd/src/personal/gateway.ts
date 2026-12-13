@@ -172,15 +172,13 @@ export class ReadRefused extends Error {
 
 export type PersonalEmoji = {
 	name: string;
-};
-
-export type PersonalImage = {
-	dataURL: string;
+	url?: string;
 };
 
 export type KeptMedia = {
 	address: string;
 	digest: string;
+	sourceDigest: string;
 	sizeBytes: number;
 	contentType: string;
 };
@@ -199,8 +197,6 @@ export class MediaRefused extends Error {
 	constructor(
 		readonly status: number,
 		readonly reason: string,
-		readonly digest: string,
-		readonly sizeBytes: number,
 	) {
 		super(`the messenger's file store refused this file (${status}: ${reason})`);
 		this.name = "MediaRefused";
@@ -270,6 +266,7 @@ export interface PersonalGateway {
 	): Promise<PersonalMessage>;
 	readMedia(actor: ActorCredential, url: string, range: string): Promise<Response>;
 	uploadMedia(actor: ActorCredential, source: MediaSource): Promise<KeptMedia>;
+	uploadMediaAsTheAgent(source: MediaSource): Promise<KeptMedia>;
 	setProfilePicture(actor: ActorCredential, pictureURL: string): Promise<KnownPicture>;
 	editMessage(
 		actor: ActorCredential,
@@ -292,16 +289,6 @@ export interface PersonalGateway {
 		emoji: string,
 	): Promise<void>;
 	listCustomEmoji(actor: ActorCredential): Promise<PersonalEmoji[]>;
-	readCustomEmojiImage(
-		actor: ActorCredential,
-		name: string,
-		largestBytes: number,
-	): Promise<PersonalImage | null>;
-	readProfilePicture(
-		actor: ActorCredential,
-		externalID: string,
-		largestBytes: number,
-	): Promise<PersonalImage | null>;
 	watchArrivals(
 		actor: ActorCredential,
 		arrivalsURL: string,

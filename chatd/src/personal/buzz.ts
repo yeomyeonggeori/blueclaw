@@ -28,7 +28,6 @@ import {
 	listChannelChangesAsUser,
 	listChannelMessagesAsUser,
 	listUserConversations,
-	profilePictureURLAsUser,
 	pubkeyFromSecret,
 	sendChannelMessageAsUser,
 	sendTags,
@@ -66,7 +65,6 @@ import {
 	type MediaSource,
 	MediaRefused,
 	type PersonalMentions,
-	type PersonalImage,
 	type PersonalInbox,
 	type PersonalMessage,
 	type PersonalMessageMatch,
@@ -666,35 +664,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 	async listCustomEmoji(actor: ActorCredential): Promise<PersonalEmoji[]> {
 		this.require(actor);
 		const community = await this.communityEmoji(actor);
-		return community.map((emoji) => ({ name: emoji.shortcode }));
-	}
-
-	async readCustomEmojiImage(
-		actor: ActorCredential,
-		name: string,
-		largestBytes: number,
-	): Promise<PersonalImage | null> {
-		this.require(actor);
-		const emoji = await this.customEmojiNamed(actor, name);
-		if (!emoji) return null;
-		const held = await readWithinLimit(emoji.url, largestBytes, "image/png", this.relayReadHeaders(actor, emoji.url));
-		if (!held) return null;
-		return { dataURL: `data:${held.contentType};base64,${held.contentBase64}` };
-	}
-
-	// A buzz profile names a picture by url rather than carrying it, and the
-	// caller wants the bytes.
-	async readProfilePicture(
-		actor: ActorCredential,
-		externalID: string,
-		largestBytes: number,
-	): Promise<PersonalImage | null> {
-		this.require(actor);
-		const pictureURL = await profilePictureURLAsUser(this.settings.relayURL, actor.secret, externalID);
-		if (!pictureURL) return null;
-		const held = await readWithinLimit(pictureURL, largestBytes, "image/png", this.relayReadHeaders(actor, pictureURL));
-		if (!held) return null;
-		return { dataURL: `data:${held.contentType};base64,${held.contentBase64}` };
+		return community.map((emoji) => ({ name: emoji.shortcode, url: emoji.url }));
 	}
 
 	async readMedia(actor: ActorCredential, url: string, range: string): Promise<Response> {
@@ -702,7 +672,8 @@ class BuzzPersonalGateway implements PersonalGateway {
 		if (!isServedByTheRelay(url, this.settings.relayURL)) {
 			throw new MalformedRequest(`${url} is not held by this messenger's file store`);
 		}
-		const response = await fetchFromRelay(url, { headers: { ...this.relayReadHeaders(actor, url), Range: range } });
+		const response = await fetchFromRelay(url, { headers: { Authorization: readAuthorizationHeader(actor.secret, url), Range: range } });
+		if (response.status === 404) return Response.json({ error: `${url} is not a file this person may read` }, { status: 404 });
 		if (response.status !== 206 && response.status !== 200 && response.status !== 416) {
 			throw new ReadRefused("buzz", url, response.status);
 		}
@@ -718,16 +689,24 @@ class BuzzPersonalGateway implements PersonalGateway {
 
 	async uploadMedia(actor: ActorCredential, source: MediaSource): Promise<KeptMedia> {
 		this.require(actor);
+		return this.uploadMediaSignedWith(actor.secret, source);
+	}
+
+	async uploadMediaAsTheAgent(source: MediaSource): Promise<KeptMedia> {
+		return this.uploadMediaSignedWith(this.adapter.signingSecretHex, source);
+	}
+
+	private uploadMediaSignedWith(secretHex: string, source: MediaSource): Promise<KeptMedia> {
 		const ranges = rangesOf((rangeHeader) => fetch(source.url, { headers: { Range: rangeHeader } }));
 		return withSpooledMedia(ranges, (spooled) => withCanonicalMedia(spooled, source.contentType, async (media) => {
 			const bodyOf = (): BlobBody => ({ body: Bun.file(media.path).stream(), digestHex: media.digestHex, sizeBytes: media.sizeBytes });
-			const blob = await putBlobUntilKept(this.settings.relayURL, actor.secret, bodyOf, media.contentType).catch((error: unknown) => {
+			const blob = await putBlobUntilKept(this.settings.relayURL, secretHex, bodyOf, media.contentType).catch((error: unknown) => {
 				if (error instanceof BlobRefused && error.willRefuseAgain) {
-					throw new MediaRefused(error.status, error.reason, media.digestHex, media.sizeBytes);
+					throw new MediaRefused(error.status, error.reason);
 				}
 				throw error;
 			});
-			return { address: blob.url, digest: blob.sha256, sizeBytes: blob.size, contentType: blob.mimeType };
+			return { address: blob.url, digest: blob.sha256, sourceDigest: spooled.digestHex, sizeBytes: blob.size, contentType: blob.mimeType };
 		}));
 	}
 
@@ -763,11 +742,6 @@ class BuzzPersonalGateway implements PersonalGateway {
 		return emojiTagsFor(text, await this.communityEmoji(actor));
 	}
 
-	private relayReadHeaders(actor: ActorCredential, url: string): Record<string, string> {
-		if (!isServedByTheRelay(url, this.settings.relayURL)) return {};
-		return { Authorization: readAuthorizationHeader(actor.secret, url) };
-	}
-
 	// A person's own key cannot sign away the agent's message, so a change to
 	// one is published by the agent. Everything else stays the person's own
 	// event and the relay decides whether they may make it.
@@ -793,22 +767,4 @@ class BuzzPersonalGateway implements PersonalGateway {
 	private require(actor: ActorCredential): void {
 		requireMatchingCredential(this, actor);
 	}
-}
-
-// A file too big for the caller is not an error to raise, it is a file they do
-// not get.
-async function readWithinLimit(
-	url: string,
-	largestBytes: number,
-	fallbackContentType: string,
-	headers: Record<string, string>,
-): Promise<{ contentType: string; contentBase64: string } | null> {
-	const response = await fetchFromRelay(url, { headers });
-	if (!response.ok) throw new ReadRefused("buzz", url, response.status);
-	const bytes = new Uint8Array(await response.arrayBuffer());
-	if (bytes.byteLength > largestBytes) return null;
-	return {
-		contentType: response.headers.get("content-type") ?? fallbackContentType,
-		contentBase64: Buffer.from(bytes).toString("base64"),
-	};
 }

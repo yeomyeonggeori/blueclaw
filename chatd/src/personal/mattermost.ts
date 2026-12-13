@@ -12,7 +12,6 @@ import {
 	type PersonalGateway,
 	type KnownPicture,
 	type PersonalIdentity,
-	type PersonalImage,
 	type PersonalMessage,
 	type PersonalAttachment,
 	type KeptMedia,
@@ -324,6 +323,10 @@ class MattermostPersonalGateway implements PersonalGateway {
 		throw new UnsupportedByPlatform(this.platform, "take a file from the company's transfer store");
 	}
 
+	async uploadMediaAsTheAgent(): Promise<KeptMedia> {
+		throw new UnsupportedByPlatform(this.platform, "take a file from the company's transfer store");
+	}
+
 	async setProfilePicture(actor: ActorCredential): Promise<KnownPicture> {
 		requireMatchingCredential(this, actor);
 		throw new UnsupportedByPlatform(this.platform, "change the picture a person is known by");
@@ -382,41 +385,12 @@ class MattermostPersonalGateway implements PersonalGateway {
 		return listed.map((emoji) => ({ name: emoji.name }));
 	}
 
-	async readCustomEmojiImage(
-		actor: ActorCredential,
-		name: string,
-		largestBytes: number,
-	): Promise<PersonalImage | null> {
-		const emojiID = await this.emojiIDOf(actor, name);
-		if (!emojiID) return null;
-		return this.readImage(actor, `/emoji/${encodeURIComponent(emojiID)}/image`, largestBytes);
-	}
-
-	private async emojiIDOf(actor: ActorCredential, name: string): Promise<string | null> {
-		try {
-			const response = await this.readAsPerson(actor, `/emoji/name/${encodeURIComponent(name)}`);
-			const emoji = (await response.json()) as { id?: string };
-			return emoji.id ?? null;
-		} catch (error) {
-			if (error instanceof ReadRefused && error.status === 404) return null;
-			throw error;
-		}
-	}
-
 	async watchArrivals(): Promise<void> {
 		throw new UnsupportedByPlatform(this.platform, "watch for arriving messages");
 	}
 
 	async announceTyping(): Promise<void> {
 		throw new UnsupportedByPlatform(this.platform, "announce typing");
-	}
-
-	async readProfilePicture(
-		actor: ActorCredential,
-		externalID: string,
-		largestBytes: number,
-	): Promise<PersonalImage | null> {
-		return this.readImage(actor, `/users/${encodeURIComponent(externalID)}/image`, largestBytes);
 	}
 
 	private async readAsPerson(actor: ActorCredential, path: string): Promise<Response> {
@@ -428,17 +402,6 @@ class MattermostPersonalGateway implements PersonalGateway {
 		return response;
 	}
 
-	private async readImage(
-		actor: ActorCredential,
-		path: string,
-		largestBytes: number,
-	): Promise<PersonalImage | null> {
-		const response = await this.readAsPerson(actor, path);
-		const type = response.headers.get("content-type") ?? "image/png";
-		const bytes = new Uint8Array(await response.arrayBuffer());
-		if (bytes.length === 0 || bytes.length > largestBytes) return null;
-		return { dataURL: `data:${type};base64,${Buffer.from(bytes).toString("base64")}` };
-	}
 
 	private async ask<Value>(
 		actor: ActorCredential,

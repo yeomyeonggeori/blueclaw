@@ -18,17 +18,11 @@ const realFetch = globalThis.fetch;
 
 type Seen = { url: string; authorization: string | null };
 
-function serveMattermost(imageBytes: number): Seen[] {
+function serveMattermost(): Seen[] {
 	const seen: Seen[] = [];
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = String(input);
 		seen.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
-		if (url.endsWith("/image")) {
-			return new Response(new Uint8Array(imageBytes), {
-				headers: { "content-type": "image/png" },
-			});
-		}
-		if (url.includes("/emoji/name/")) return Response.json({ id: "emoji-1", name: "shipit" });
 		return Response.json([{ id: "emoji-1", name: "shipit" }]);
 	}) as typeof fetch;
 	return seen;
@@ -50,7 +44,7 @@ afterEach(() => {
 
 describe("a person's assets are read with that person's own credential", () => {
 	test("listing emoji carries the member token and draws nothing", async () => {
-		const seen = serveMattermost(1_000);
+		const seen = serveMattermost();
 
 		const answer = await call("mattermost", "person.emoji.list", { actor });
 
@@ -59,71 +53,12 @@ describe("a person's assets are read with that person's own credential", () => {
 		expect(seen[0]?.authorization).toBe("Bearer a-members-own-token");
 	});
 
-	test("an emoji drawing resolves the name to an id, then fetches that one image", async () => {
-		const seen = serveMattermost(1_000);
-
-		const answer = await call("mattermost", "person.emoji.image", {
-			actor,
-			name: "shipit",
-			largestBytes: 100_000,
-		});
-
-		const { image } = (await answer.json()) as { image: { dataURL: string } };
-		expect(image.dataURL.startsWith("data:image/png;base64,")).toBe(true);
-		expect(seen.map((request) => new URL(request.url).pathname)).toEqual([
-			"/api/v4/emoji/name/shipit",
-			"/api/v4/emoji/emoji-1/image",
-		]);
-	});
-
-	test("a drawing past what the caller can carry comes back empty", async () => {
-		serveMattermost(120_000);
-
-		const answer = await call("mattermost", "person.picture", {
-			actor,
-			externalID: "person-1",
-			largestBytes: 100_000,
-		});
-
-		expect(await answer.json()).toEqual({ image: null });
-	});
-
-	test("the caller must say what it can carry, because chatd knows no transport", async () => {
-		serveMattermost(1_000);
-
-		const answer = await call("mattermost", "person.picture", { actor, externalID: "person-1" });
-
-		expect(answer.status).toBe(400);
-	});
-
-	test("a picture the platform will not hand over is a failure, not a person without one", async () => {
-		globalThis.fetch = (async (_input: RequestInfo | URL) => new Response("expired", { status: 401 })) as typeof fetch;
-
-		const answer = await call("mattermost", "person.picture", {
-			actor,
-			externalID: "person-1",
-			largestBytes: 100_000,
-		});
-
-		expect(answer.status).toBe(502);
-		expect(await answer.json()).toEqual({ error: "mattermost answered 401 for /users/person-1/image" });
-	});
-
-	test("an emoji nobody registered is none, not a refusal", async () => {
-		globalThis.fetch = (async (_input: RequestInfo | URL) => new Response("no such emoji", { status: 404 })) as typeof fetch;
-
-		const answer = await call("mattermost", "person.emoji.image", {
-			actor,
-			name: "nobody-made-this",
-			largestBytes: 100_000,
-		});
-
-		expect(await answer.json()).toEqual({ image: null });
-	});
-
-	test("a relay-served file the relay will not serve is a failure, not a file that is not there", async () => {
+	test.each([
+		["a key the relay does not know is a failure", 401, 502, (url: string) => `buzz answered 401 for ${url}`],
+		["a file outside the person's conversations is not there for them", 404, 404, (url: string) => `${url} is not a file this person may read`],
+	])("%s", async (_said, relayed, answered, reason) => {
 		const attachmentURL = `https://relay.test/media/${"b".repeat(64)}.png`;
-		globalThis.fetch = (async (_input: RequestInfo | URL) => new Response("unauthorized", { status: 401 })) as typeof fetch;
+		globalThis.fetch = (async (_input: RequestInfo | URL) => new Response("refused", { status: relayed })) as typeof fetch;
 		const relayGateways = {
 			...gateways,
 			buzz: createBuzzPersonalGateway({} as never, { relayURL: "wss://relay.test" }),
@@ -141,8 +76,8 @@ describe("a person's assets are read with that person's own credential", () => {
 			}),
 		);
 
-		expect(answer.status).toBe(502);
-		expect(await answer.json()).toEqual({ error: `buzz answered 401 for ${attachmentURL}` });
+		expect(answer.status).toBe(answered);
+		expect(await answer.json()).toEqual({ error: reason(attachmentURL) });
 	});
 
 	test("a relay-served attachment is read one range at a time with a signed blossom get authorization", async () => {

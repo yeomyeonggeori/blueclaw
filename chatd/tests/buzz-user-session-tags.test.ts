@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { imetaTag } from "../src/adapters/buzz/blossom.ts";
-import { attachmentsOfTags, channelMessageTags } from "../src/adapters/buzz/user-session.ts";
+import { attachmentsOfTags, attachmentTagsStandingOn, channelMessageTags } from "../src/adapters/buzz/user-session.ts";
 import { carriesTag, type BuzzEvent } from "../src/adapters/buzz/types.ts";
 
 describe("channelMessageTags", () => {
@@ -77,5 +77,29 @@ describe("a room's visibility is a tag with no value", () => {
 
 	test("a public room does not", () => {
 		expect(carriesTag(metadataTagged([["d", "c1"], ["name", "광장"], ["public"]]), "private")).toBe(false);
+	});
+});
+
+describe("the attachments an edit names again", () => {
+	const message = eventNaming("m".repeat(64), 9, 100, ["plan.pdf"]);
+
+	function eventNaming(id: string, kind: number, createdAt: number, filenames: string[]): BuzzEvent {
+		const imeta = filenames.map((filename) => ["imeta", `url https://relay.test/media/${filename}`]);
+		const target = kind === 9 ? [] : [["e", "m".repeat(64)]];
+		return { id, pubkey: "a".repeat(64), created_at: createdAt, kind, tags: [["h", "channel-1"], ...target, ...imeta], content: "", sig: "" };
+	}
+
+	test.each([
+		["a message never edited keeps its own", [], ["plan.pdf"]],
+		["an edit that named none, as earlier ones did, takes none away", [eventNaming("1".repeat(64), 40003, 101, [])], ["plan.pdf"]],
+		[
+			"the newest edit naming any is what stands",
+			[eventNaming("1".repeat(64), 40003, 101, ["old.pdf"]), eventNaming("2".repeat(64), 40003, 102, ["plan.pdf", "seal.png"])],
+			["plan.pdf", "seal.png"],
+		],
+	])("%s", async (_said, edits, standing) => {
+		const tags = await attachmentTagsStandingOn({ query: async () => edits }, message);
+
+		expect(attachmentsOfTags(tags).map((file) => file.filename)).toEqual(standing);
 	});
 });
