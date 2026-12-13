@@ -1,5 +1,5 @@
 import type { QueryingRelay } from "./deletions.ts";
-import { messageReadStatusesAsUser, readSummariesAsUser } from "./personal-read.ts";
+import { listActivityAsUser, listUnreadMentionsAsUser } from "./personal-read.ts";
 import { withRelayAs } from "./relay-pool.ts";
 import { STREAM_MESSAGE_KIND, firstTagValue, threadTagsOf, type BuzzEvent } from "./types.ts";
 import { mentionsOf } from "./user-mentions.ts";
@@ -34,9 +34,10 @@ export async function listInboxAsUser(request: {
 	excludeConversationIDs?: readonly string[];
 	authTagJSON?: string;
 }): Promise<UserInbox> {
-	const [conversations, summaries] = await Promise.all([
+	const [conversations, activity, unreadMentions] = await Promise.all([
 		listUserConversations(request.relayURL, request.userSecretHex, { withProfiles: false }),
-		readSummariesAsUser(request.relayURL, request.userSecretHex),
+		listActivityAsUser(request.relayURL, request.userSecretHex),
+		listUnreadMentionsAsUser(request.relayURL, request.userSecretHex),
 	]);
 	const excluded = new Set(request.excludeConversationIDs ?? []);
 	const directChannelIDs = new Set<string>();
@@ -50,10 +51,10 @@ export async function listInboxAsUser(request: {
 	if (heardChannelIDs.size === 0) return { items: [], hasMoreBefore: false };
 
 	const isFirstPage = request.untilSeconds === undefined;
-	const unreadThreads = summaries
-		.filter((summary) => heardChannelIDs.has(summary.channelID))
-		.flatMap((summary) => summary.unreadThreads);
-	const unreadThreadReplyIDs = isFirstPage ? unreadThreads.map((thread) => thread.latestReplyID) : [];
+	const unreadRows = [...activity.filter((row) => row.isUnread), ...unreadMentions];
+	const unreadMessageIDs = new Set(unreadRows.flatMap((row) => row.latestMessage?.id ?? []));
+	const unreadThreads = activity.filter((row) => row.isUnread && row.threadRootID && heardChannelIDs.has(row.channelID));
+	const unreadThreadReplyIDs = isFirstPage ? unreadThreads.flatMap((thread) => thread.latestMessage?.id ?? []) : [];
 	return withRelayAs(request.relayURL, request.userSecretHex, request.authTagJSON, async (relay) => {
 		const [mentions, conversationMessages, ownMessages, unreadReplies] = await Promise.all([
 			relay.query({ kinds: [STREAM_MESSAGE_KIND], "#p": [relay.pubkeyHex], until: request.untilSeconds, limit: MOST_INBOX_ITEMS }),
@@ -66,7 +67,7 @@ export async function listInboxAsUser(request: {
 			relay.query({ kinds: [STREAM_MESSAGE_KIND], authors: [relay.pubkeyHex], limit: MOST_OWN_MESSAGES_SCANNED }),
 			messagesWithIDs(relay, unreadThreadReplyIDs),
 		]);
-		const participatedRootIDs = participatedThreadsOf(ownMessages, unreadThreads.map((thread) => thread.rootID), heardChannelIDs);
+		const participatedRootIDs = participatedThreadsOf(ownMessages, unreadThreads.flatMap((thread) => thread.threadRootID ?? []), heardChannelIDs);
 		const scannedReplies =
 			participatedRootIDs.size > 0
 				? await relay.query({
@@ -117,15 +118,11 @@ export async function listInboxAsUser(request: {
 			...survivingChannel.map((event): Reasoned => ({ event, reason: "channel" })),
 		]).sort((first, second) => compareNewestFirst(first.event, second.event));
 		const page = merged.slice(0, MOST_INBOX_ITEMS);
-		const pageIDs = page.map(({ event }) => event.id);
-		const [edited, statuses] = await Promise.all([
-			editsTo(relay, pageIDs),
-			messageReadStatusesAsUser(request.relayURL, request.userSecretHex, page.map(({ event }) => readSelectorOf(event))),
-		]);
+		const edited = await editsTo(relay, page.map(({ event }) => event.id));
 		return {
 			items: page.map((entry) => ({
 				reason: entry.reason,
-				isUnread: statuses.get(entry.event.id) === "unread",
+				isUnread: unreadMessageIDs.has(entry.event.id),
 				message: matchOf(entry.event, edited.get(entry.event.id) ?? entry.event.content),
 			})),
 			hasMoreBefore:
@@ -176,10 +173,6 @@ function compareNewestFirst(first: BuzzEvent, second: BuzzEvent): number {
 function withoutRepeats(entries: Reasoned[]): Reasoned[] {
 	const seen = new Set<string>();
 	return entries.filter(({ event }) => !seen.has(event.id) && seen.add(event.id));
-}
-
-function readSelectorOf(event: BuzzEvent) {
-	return { channelID: channelOf(event), threadRootID: threadTagsOf(event).rootEventId, messageID: event.id };
 }
 
 function matchOf(event: BuzzEvent, body: string): UserMessageMatch {

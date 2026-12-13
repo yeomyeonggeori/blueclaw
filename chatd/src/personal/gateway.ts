@@ -30,7 +30,7 @@ export type PersonalConversation = {
 	hasNoMessages?: boolean;
 };
 
-export type PersonalReadCount = { status: "exact" | "at_least"; value: number } | { status: "unknown" };
+export type PersonalReadCount = { status: "exact" | "at_least"; value: number };
 
 export type NewPersonalChannel = {
 	name: string;
