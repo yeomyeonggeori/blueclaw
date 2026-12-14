@@ -331,10 +331,10 @@ func handoffHeldCall() agentcontract.HeldCall {
 	return heldCall
 }
 
-func (plane *parkingPlane) reportHandoffEnded(sessionID acp.SessionId, handoffID string, optionKey string) error {
+func (plane *parkingPlane) reportHandoffEnded(sessionID acp.SessionId, handoffID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, errorValue := plane.connection.CallExtension(ctx, HandoffEndedExtensionMethod, HandoffEndedReport{SessionID: string(sessionID), HandoffID: handoffID, OptionKey: optionKey})
+	_, errorValue := plane.connection.CallExtension(ctx, HandoffEndedExtensionMethod, HandoffEndedReport{SessionID: string(sessionID), HandoffID: handoffID})
 	return errorValue
 }
 
@@ -355,7 +355,7 @@ func TestAHandoffTheRelayReportsEndedSettlesTheParkedRunAndResumesItOnce(t *test
 	sessionID := openSessionForTest(t, plane.connection, sessionMeta("sample@example.test", parkedConversationID))
 	taskRun := runWaitingOnAHeldCall(t, plane.taskRunService, parkedConversationID, handoffHeldCall())
 
-	if errorValue := plane.reportHandoffEnded(sessionID, "handoff-1", approvalgate.ApproveOptionKey); errorValue != nil {
+	if errorValue := plane.reportHandoffEnded(sessionID, "handoff-1"); errorValue != nil {
 		t.Fatalf("the relay's report was refused: %v", errorValue)
 	}
 
@@ -374,21 +374,18 @@ func TestAHandoffTheRelayReportsEndedSettlesTheParkedRunAndResumesItOnce(t *test
 	if plane.reader.reads() != 0 {
 		t.Fatalf("a hand-back names its option, and it was read %d times", plane.reader.reads())
 	}
-	if errorValue := plane.reportHandoffEnded(sessionID, "handoff-1", approvalgate.ApproveOptionKey); errorValue == nil {
+	if errorValue := plane.reportHandoffEnded(sessionID, "handoff-1"); errorValue == nil {
 		t.Fatal("a second report of the same hand-back was taken, and would resume the run twice")
 	}
 }
 
-func TestAHandoffEndNamingNoParkedRunOrAnOptionNotOfferedIsRefused(t *testing.T) {
+func TestAHandoffEndNamingNoParkedRunIsRefused(t *testing.T) {
 	plane := aParkingPlane(t, "")
 	sessionID := openSessionForTest(t, plane.connection, sessionMeta("sample@example.test", parkedConversationID))
 	taskRun := runWaitingOnAHeldCall(t, plane.taskRunService, parkedConversationID, handoffHeldCall())
 
-	unknownHandoff := plane.reportHandoffEnded(sessionID, "handoff-nobody-waits-on", approvalgate.ApproveOptionKey)
-	unofferedOption := plane.reportHandoffEnded(sessionID, "handoff-1", "approve-forever")
-
-	if unknownHandoff == nil || unofferedOption == nil {
-		t.Fatalf("reports that settle nothing were accepted: %v %v", unknownHandoff, unofferedOption)
+	if errorValue := plane.reportHandoffEnded(sessionID, "handoff-nobody-waits-on"); errorValue == nil {
+		t.Fatal("a report that settles nothing was accepted")
 	}
 	if holds := plane.holds(taskRun.TaskRunID); len(holds) != 1 || holds[0].State != holdrecord.StatePending || len(plane.launches()) != 0 {
 		t.Fatalf("holds %+v after %d launches: expected the hand-over still waiting", holds, len(plane.launches()))
@@ -464,7 +461,7 @@ func TestAHandoffHandedBackOrAnOrdinaryQuestionDeclinedClosesNothingAtTheRelay(t
 	handedBack := aParkingPlane(t, "")
 	handedBackSession := openSessionForTest(t, handedBack.connection, sessionMeta("sample@example.test", parkedConversationID))
 	handedBack.parkARunOnAHandoff(t)
-	if errorValue := handedBack.reportHandoffEnded(handedBackSession, "handoff-1", approvalgate.ApproveOptionKey); errorValue != nil {
+	if errorValue := handedBack.reportHandoffEnded(handedBackSession, "handoff-1"); errorValue != nil {
 		t.Fatalf("the relay's report was refused: %v", errorValue)
 	}
 

@@ -351,7 +351,7 @@ func TestAReplyFromARunResumedWithNoTurnOpenNamesItsOwnThreadAndIsRecordedSent(t
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if _, errorValue := connection.CallExtension(ctx, HandoffEndedExtensionMethod, HandoffEndedReport{SessionID: string(sessionID), HandoffID: "handoff-1", OptionKey: approvalgate.ApproveOptionKey}); errorValue != nil {
+	if _, errorValue := connection.CallExtension(ctx, HandoffEndedExtensionMethod, HandoffEndedReport{SessionID: string(sessionID), HandoffID: "handoff-1"}); errorValue != nil {
 		t.Fatalf("the hand-back was refused: %v", errorValue)
 	}
 

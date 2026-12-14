@@ -30,17 +30,12 @@
 		],
 		"handoffEnded": [
 			"sessionId",
-			"handoffID",
-			"optionKey"
+			"handoffID"
 		],
 		"undelivered": [
 			"deliveryID",
 			"reason"
 		]
-	},
-	"handoffOptions": {
-		"abandoned": "reject",
-		"handedBack": "approve"
 	},
 	"toolCalls": {
 		"startKind": "tool_call",

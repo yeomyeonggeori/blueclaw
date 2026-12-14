@@ -36,7 +36,7 @@ type TaskLauncher interface {
 type SessionTurnOpener interface {
 	OpenSessionTurn(context.Context, connectors.PlatformInboundEvent, string, connectors.ReplySender) *connectors.SessionTurn
 	QuestionsNeverPosted(personID string, conversationID string) []connectors.UnpostedQuestion
-	AnswerParkedHandoff(ctx context.Context, personID string, handoffID string, optionKey string) connectors.ParkedAnswer
+	AnswerParkedHandoff(ctx context.Context, personID string, handoffID string) connectors.ParkedAnswer
 }
 
 type PersonDirectory interface {

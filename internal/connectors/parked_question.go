@@ -344,26 +344,14 @@ func (connectorRuntime *ConnectorRuntime) recordOperatorAnswer(taskRunID string,
 	}))
 }
 
-func (connectorRuntime *ConnectorRuntime) AnswerParkedHandoff(ctx context.Context, personID string, handoffID string, optionKey string) ParkedAnswer {
+func (connectorRuntime *ConnectorRuntime) AnswerParkedHandoff(ctx context.Context, personID string, handoffID string) ParkedAnswer {
 	for _, parked := range connectorRuntime.parkedRunsOf(personID) {
 		if strings.TrimSpace(handoffID) == "" || parked.hold.Call.HandoffID != strings.TrimSpace(handoffID) {
 			continue
 		}
-		if !isOfferedOption(parked.question(), optionKey) {
-			return ParkedAnswer{}
-		}
-		return connectorRuntime.settleParkedRun(ctx, parked, optionKey, handoffAnswerSource)
+		return connectorRuntime.settleParkedRun(ctx, parked, approvalgate.ApproveOptionKey, handoffAnswerSource)
 	}
 	return ParkedAnswer{}
-}
-
-func isOfferedOption(question approvalreply.Question, optionKey string) bool {
-	for _, option := range question.Options {
-		if option.ID == strings.TrimSpace(optionKey) {
-			return true
-		}
-	}
-	return false
 }
 
 type UnpostedQuestion struct {
