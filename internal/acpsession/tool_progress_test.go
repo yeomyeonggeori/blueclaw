@@ -104,6 +104,20 @@ func TestToolCallsOfAnyHarnessAreToldToTheClientInOrderBeforeTheFinalReplyUnderO
 	assertOneDeliveryClosedByTheLastNotification(t, deliveriesOf(t, client.notifications))
 }
 
+func TestADeliveryIsToldEndedOnceItsTurnIsOver(t *testing.T) {
+	launcher := &toolCallingLauncher{
+		updates: []acp.SessionUpdate{acp.StartToolCall("call-1", "Read notes.md", acp.WithStartStatus(acp.ToolCallStatusInProgress))},
+		reply:   "정리했습니다",
+	}
+	client, prompt := toolCallingSession(t, launcher)
+
+	prompt()
+
+	if ended := client.deliveriesEnded(); len(ended) != 1 || ended[0] != deliveriesOf(t, client.notifications)[0].DeliveryID {
+		t.Fatalf("the client was told %v ended, expected the one delivery of the turn", ended)
+	}
+}
+
 func assertOneDeliveryClosedByTheLastNotification(t *testing.T, deliveries []Delivery) {
 	t.Helper()
 	last := len(deliveries) - 1

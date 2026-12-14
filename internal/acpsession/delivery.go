@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	DeliveryMetaKey            = "kim.intern/delivery"
-	DeliveredExtensionMethod   = "_kim.intern/delivered"
-	UndeliveredExtensionMethod = "_kim.intern/undelivered"
+	DeliveryMetaKey              = "kim.intern/delivery"
+	DeliveredExtensionMethod     = "_kim.intern/delivered"
+	UndeliveredExtensionMethod   = "_kim.intern/undelivered"
+	DeliveryEndedExtensionMethod = "_kim.intern/deliveryEnded"
 )
 
 type Delivery struct {
@@ -35,6 +36,10 @@ type DeliveredReport struct {
 type UndeliveredReport struct {
 	DeliveryID string `json:"deliveryID"`
 	Reason     string `json:"reason"`
+}
+
+type DeliveryEndedNotice struct {
+	DeliveryID string `json:"deliveryID"`
 }
 
 const defaultDeliveryReportWait = time.Minute
@@ -87,6 +92,13 @@ func (deliveries *awaitedDeliveries) settle(deliveryID string, outcome deliveryO
 	delete(deliveries.waiting, deliveryID)
 	waiting <- outcome
 	return nil
+}
+
+func (agent *Agent) tellDeliveryEnded(ctx context.Context, delivery Delivery) {
+	notice := DeliveryEndedNotice{DeliveryID: delivery.DeliveryID}
+	if errorValue := agent.connection.NotifyExtension(context.WithoutCancel(ctx), DeliveryEndedExtensionMethod, notice); errorValue != nil {
+		agent.logger.Warn("acpsession.delivery.end_not_sent", "deliveryID", delivery.DeliveryID, "error", errorValue.Error())
+	}
 }
 
 func (agent *Agent) settleDelivered(params json.RawMessage) (any, error) {

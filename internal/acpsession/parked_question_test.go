@@ -338,6 +338,17 @@ func (plane *parkingPlane) reportHandoffEnded(sessionID acp.SessionId, handoffID
 	return errorValue
 }
 
+func (plane *parkingPlane) awaitADeliveryEnded(t *testing.T) {
+	t.Helper()
+	for len(plane.client.deliveriesEnded()) == 0 {
+		select {
+		case <-agenttest.WhenTheTestRunsOut(t):
+			t.Fatal("the resumed run ended and the relay was never told, so its work stays shown")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
 func TestAHandoffTheRelayReportsEndedSettlesTheParkedRunAndResumesItOnce(t *testing.T) {
 	plane := aParkingPlane(t, "")
 	plane.launcher.launchedSignal = make(chan agentruntime.TaskLaunchRequest, 4)
@@ -359,6 +370,7 @@ func TestAHandoffTheRelayReportsEndedSettlesTheParkedRunAndResumesItOnce(t *test
 	if holds := plane.holds(taskRun.TaskRunID); len(holds) != 1 || holds[0].State != holdrecord.StateApproved {
 		t.Fatalf("holds %+v: expected the hand-over approved for the resumed call", holds)
 	}
+	plane.awaitADeliveryEnded(t)
 	if plane.reader.reads() != 0 {
 		t.Fatalf("a hand-back names its option, and it was read %d times", plane.reader.reads())
 	}

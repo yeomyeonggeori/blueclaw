@@ -248,6 +248,7 @@ func (agent *Agent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 		return agent.answerFromRunOfTheSameMessage(ctx, request.SessionId, taskRun)
 	}
 	delivery := Delivery{DeliveryID: newRandomIdentifier(), ReplyTargetID: launchRequest.ReplyTargetID}
+	defer agent.tellDeliveryEnded(ctx, delivery)
 	sessionTurn := agent.sessionTurns.OpenSessionTurn(ctx, inboundEventOf(messageContext, launchRequest), launchRequest.RequesterPersonID, agent.replySenderForDelivery(request.SessionId, delivery.DeliveryID))
 	defer sessionTurn.EndProgress()
 	if answer := sessionTurn.AnswerParkedQuestion(ctx); answer.IsAnswer {

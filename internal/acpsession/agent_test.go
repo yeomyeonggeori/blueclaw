@@ -97,20 +97,30 @@ type recordingClient struct {
 	isSilent           bool
 	permissionAsked    []acp.RequestPermissionRequest
 	closedHandoffs     []string
+	endedDeliveries    []string
 }
 
 func (client *recordingClient) HandleExtensionMethod(_ context.Context, method string, params json.RawMessage) (any, error) {
-	if method != HandoffClosedExtensionMethod {
-		return nil, acp.NewMethodNotFound(method)
-	}
-	notice := HandoffClosedNotice{}
-	if errorValue := json.Unmarshal(params, &notice); errorValue != nil {
-		return nil, errorValue
-	}
+	closed, ended := HandoffClosedNotice{}, DeliveryEndedNotice{}
 	client.mutex.Lock()
 	defer client.mutex.Unlock()
-	client.closedHandoffs = append(client.closedHandoffs, notice.HandoffID)
-	return nil, nil
+	switch method {
+	case HandoffClosedExtensionMethod:
+		errorValue := json.Unmarshal(params, &closed)
+		client.closedHandoffs = append(client.closedHandoffs, closed.HandoffID)
+		return nil, errorValue
+	case DeliveryEndedExtensionMethod:
+		errorValue := json.Unmarshal(params, &ended)
+		client.endedDeliveries = append(client.endedDeliveries, ended.DeliveryID)
+		return nil, errorValue
+	}
+	return nil, acp.NewMethodNotFound(method)
+}
+
+func (client *recordingClient) deliveriesEnded() []string {
+	client.mutex.Lock()
+	defer client.mutex.Unlock()
+	return append([]string{}, client.endedDeliveries...)
 }
 
 func (client *recordingClient) handoffsClosed() []string {

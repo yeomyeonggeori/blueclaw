@@ -87,9 +87,15 @@ func (agent *Agent) settleHandoffEnded(ctx context.Context, params json.RawMessa
 		return nil, errNoRunIsParkedOnThatHandoff
 	}
 	if answer.ShouldResume {
-		go agent.resumeParkedRun(context.WithoutCancel(ctx), sessionID, session.context, answer, Delivery{DeliveryID: newRandomIdentifier()})
+		go agent.resumeHandedOverRun(context.WithoutCancel(ctx), sessionID, session.context, answer)
 	}
 	return map[string]any{}, nil
+}
+
+func (agent *Agent) resumeHandedOverRun(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext, answer connectors.ParkedAnswer) {
+	delivery := Delivery{DeliveryID: newRandomIdentifier()}
+	defer agent.tellDeliveryEnded(ctx, delivery)
+	agent.resumeParkedRun(ctx, sessionID, sessionContext, answer, delivery)
 }
 
 func (agent *Agent) resumeParkedRun(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext, answer connectors.ParkedAnswer, delivery Delivery) {
