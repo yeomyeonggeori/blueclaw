@@ -1,4 +1,6 @@
 import { finalizeEvent } from "nostr-tools/pure";
+import { uprightWithoutMetadata } from "./picture-for-the-store.ts";
+import { pictureTypeOf } from "./picture-metadata.ts";
 import { fetchFromRelay } from "./relay-trust.ts";
 
 export type BlossomBlob = {
@@ -102,9 +104,7 @@ export async function uploadBlob(
 	mimeType: string,
 	retryDelaysMilliseconds: readonly number[] = defaultRetryDelaysMilliseconds,
 ): Promise<BlossomBlob> {
-	const digestHex = new Bun.CryptoHasher("sha256").update(content).digest("hex");
-	const bodyOf = (): BlobBody => ({ body: streamOf(content), digestHex, sizeBytes: content.byteLength });
-	return putBlobUntilKept(relayURL, userSecretHex, bodyOf, mimeType, retryDelaysMilliseconds);
+	return putBlobUntilKept(relayURL, userSecretHex, bodyHolding(content), mimeType, retryDelaysMilliseconds);
 }
 
 export async function putBlobUntilKept(
@@ -114,8 +114,9 @@ export async function putBlobUntilKept(
 	mimeType: string,
 	retryDelaysMilliseconds: readonly number[] = defaultRetryDelaysMilliseconds,
 ): Promise<BlossomBlob> {
+	const keptBodyOf = await bodyWithoutPictureMetadata(bodyOf);
 	for (let attempt = 1; ; attempt += 1) {
-		const blob = bodyOf();
+		const blob = keptBodyOf();
 		const startedAt = performance.now();
 		try {
 			return await putBlob(relayURL, userSecretHex, blob, mimeType);
@@ -132,6 +133,25 @@ export async function putBlobUntilKept(
 			await Bun.sleep(delayMilliseconds);
 		}
 	}
+}
+
+async function bodyWithoutPictureMetadata(bodyOf: () => BlobBody): Promise<() => BlobBody> {
+	if (!(await opensAsAPicture(bodyOf().body))) return bodyOf;
+	const original = new Uint8Array(await new Response(bodyOf().body).arrayBuffer());
+	const kept = await uprightWithoutMetadata(original);
+	return kept === original ? bodyOf : bodyHolding(kept);
+}
+
+async function opensAsAPicture(body: ReadableStream<Uint8Array>): Promise<boolean> {
+	const reader = body.getReader();
+	const { value } = await reader.read();
+	await reader.cancel();
+	return value !== undefined && pictureTypeOf(value) !== undefined;
+}
+
+function bodyHolding(content: Uint8Array): () => BlobBody {
+	const digestHex = new Bun.CryptoHasher("sha256").update(content).digest("hex");
+	return () => ({ body: streamOf(content), digestHex, sizeBytes: content.byteLength });
 }
 
 function streamOf(content: Uint8Array): ReadableStream<Uint8Array> {
