@@ -219,10 +219,7 @@ async function answerAsPerson(
 			return jsonResponse(401, { error: error.message, reason: error.reason });
 		}
 		if (error instanceof MediaRefused) {
-			return jsonResponse(415, {
-				error: error.message,
-				refused: { status: error.status, reason: error.reason, digest: error.digest, sizeBytes: error.sizeBytes },
-			});
+			return jsonResponse(415, { error: error.message });
 		}
 		if (error instanceof LastOwnerCannotLeave) {
 			return jsonResponse(409, { error: error.message, reason: error.reason });

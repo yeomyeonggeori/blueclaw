@@ -13,7 +13,6 @@ import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
 type Filter = { kinds?: number[]; "#d"?: string[]; "#e"?: string[]; ids?: string[] };
 
 const kept: BuzzEvent[] = [];
-const pictureBytes = new Uint8Array([137, 80, 78, 71]);
 
 function wants(filter: Filter, event: BuzzEvent): boolean {
 	if (filter.kinds && !filter.kinds.includes(event.kind)) return false;
@@ -47,9 +46,6 @@ beforeAll(() => {
 	server = Bun.serve({
 		port: 0,
 		fetch(request, serving) {
-			if (new URL(request.url).pathname === "/media/shake.png") {
-				return new Response(pictureBytes, { headers: { "content-type": "image/png" } });
-			}
 			if (serving.upgrade(request, { data: undefined })) return undefined;
 			return new Response("a relay speaks websocket", { status: 400 });
 		},
@@ -99,13 +95,10 @@ describe("a community's custom emoji on Buzz", () => {
 		]);
 	});
 
-	test("is listed by name and drawn from the picture its set names", async () => {
+	test("is listed by name beside the picture its set names", async () => {
 		const { actor, gateway } = personWithEmoji();
 
-		expect(await gateway.listCustomEmoji(actor)).toEqual([{ name: "shake" }]);
-		const image = await gateway.readCustomEmojiImage(actor, "shake", 100_000);
-		expect(image?.dataURL).toBe(`data:image/png;base64,${Buffer.from(pictureBytes).toString("base64")}`);
-		expect(await gateway.readCustomEmojiImage(actor, "nobody-made-this", 100_000)).toBeNull();
+		expect(await gateway.listCustomEmoji(actor)).toEqual([{ name: "shake", url: pictureURL }]);
 	});
 
 	test("a message using one names its picture, so every client can draw it", async () => {

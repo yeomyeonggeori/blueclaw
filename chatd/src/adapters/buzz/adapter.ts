@@ -43,6 +43,7 @@ import {
 	TIME_ZONE_TAG,
 	buildMessageBody,
 	ensureUserDirectMessageChannel,
+	attachmentTagsStandingOn,
 	latestEditsTo,
 	participantsOf,
 } from "./user-session.ts";
@@ -298,6 +299,10 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 
 	async channelIdByName(name: string): Promise<string | undefined> {
 		return this.findChannelIdByName(canonicalChannelName(name));
+	}
+
+	get signingSecretHex(): string {
+		return this.config.privateKeyHex;
 	}
 
 	async fetchAttachment(attachment: { url?: string }): Promise<Response> {
@@ -812,9 +817,11 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		signerSecretHex?: string,
 	): Promise<RawMessage<BuzzEvent>> {
 		const { body, mediaTags } = await this.renderPostableWithFiles(message, signerSecretHex);
+		const target = await this.readMessageEvent(messageId);
 		const event = await this.publishAs(signerSecretHex, EDIT_MESSAGE_KIND, body, [
-			["h", await this.channelOwningMessage(threadId, messageId)],
+			["h", this.channelOwning(target, threadId)],
 			["e", messageId],
+			...(target ? await attachmentTagsStandingOn(this.relay, target) : []),
 			...mediaTags,
 		]);
 		return { id: messageId, threadId, raw: event };
@@ -834,6 +841,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		await this.relay.publish(EDIT_MESSAGE_KIND, latestEdits.get(questionId)?.content ?? question.content, [
 			["h", firstTagValue(question, "h") ?? this.decodeThreadId(threadId).channelId],
 			["e", questionId],
+			...(await attachmentTagsStandingOn(this.relay, question)),
 			resolvedTag(interactionID, choiceKey),
 		]);
 	}
@@ -865,8 +873,11 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 	// whose channel tag names somewhere else, so "delete that 잡담 post" asked
 	// in a DM has to land in 잡담.
 	async channelOwningMessage(threadId: string, messageId: string): Promise<string> {
-		const target = await this.readMessageEvent(messageId);
-		const owningChannelId = target ? firstTagValue(target, "h") : undefined;
+		return this.channelOwning(await this.readMessageEvent(messageId), threadId);
+	}
+
+	private channelOwning(message: BuzzEvent | undefined, threadId: string): string {
+		const owningChannelId = message ? firstTagValue(message, "h") : undefined;
 		return owningChannelId ?? this.decodeThreadId(threadId).channelId;
 	}
 

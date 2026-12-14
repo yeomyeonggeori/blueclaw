@@ -4,19 +4,18 @@ import {
 	optionalLoopbackTypingURL,
 	optionalLoopbackWithdrawalsURL,
 	parseCredentialAnswers,
+	parseMediaSource,
 	parseChannelChange,
 	parseMemberExternalIDs,
 	parseNewChannel,
 	parsePersonRequest,
 	requireConversation,
 	requireExternalID,
-	requireLargestBytes,
 	requireMediaRange,
 	requireMediaSource,
 	requireMediaURL,
 	requireMessage,
 	requireLoopbackArrivalsURL,
-	requireName,
 	requireQuery,
 	optionalTime,
 } from "./parse.ts";
@@ -202,26 +201,6 @@ export const personCapabilities: Record<string, PersonCapability> = {
 		const request = parsePersonRequest(body);
 		return { emoji: await gateway.listCustomEmoji(request.actor) };
 	},
-	"person.emoji.image": async (gateway, body) => {
-		const request = parsePersonRequest(body);
-		return {
-			image: await gateway.readCustomEmojiImage(
-				request.actor,
-				requireName(request),
-				requireLargestBytes(request),
-			),
-		};
-	},
-	"person.picture": async (gateway, body) => {
-		const request = parsePersonRequest(body);
-		return {
-			image: await gateway.readProfilePicture(
-				request.actor,
-				requireExternalID(request),
-				requireLargestBytes(request),
-			),
-		};
-	},
 	"person.arrivals.watch": async (gateway, body) => {
 		const request = parsePersonRequest(body);
 		await gateway.watchArrivals(
@@ -245,6 +224,7 @@ export const personCapabilities: Record<string, PersonCapability> = {
 		const request = parsePersonRequest(body);
 		return { media: await gateway.uploadMedia(request.actor, requireMediaSource(request)) };
 	},
+	"agent.media.upload": async (gateway, body) => ({ media: await gateway.uploadMediaAsTheAgent(parseMediaSource(body)) }),
 	"person.profile.picture.set": async (gateway, body) => {
 		const request = parsePersonRequest(body);
 		return await gateway.setProfilePicture(request.actor, requireMediaURL(request));

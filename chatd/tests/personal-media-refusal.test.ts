@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 describe("a file the messenger's store will not take", () => {
-	test("answers 415 with the digest and size, so the caller can keep it elsewhere", async () => {
+	test("answers 415 with the store's own reason", async () => {
 		const content = new TextEncoder().encode("<html>not wanted</html>");
 		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			if (String(input).startsWith("https://store.test/")) {
@@ -33,13 +33,7 @@ describe("a file the messenger's store will not take", () => {
 		const answer = await ask("person.media.upload", { actor, sourceURL: "https://store.test/page.html", contentType: "text/html" });
 
 		expect(answer.status).toBe(415);
-		const refused = ((await answer.json()) as { refused: { digest: string; sizeBytes: number; status: number } }).refused;
-		expect(refused).toEqual({
-			status: 415,
-			reason: "disallowed content type: text/html",
-			digest: new Bun.CryptoHasher("sha256").update(content).digest("hex"),
-			sizeBytes: content.byteLength,
-		} as never);
+		expect(await answer.json()).toEqual({ error: expect.stringContaining("disallowed content type: text/html") });
 	});
 });
 

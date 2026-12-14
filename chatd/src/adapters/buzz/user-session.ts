@@ -261,9 +261,14 @@ export async function editChannelMessageAsUser(request: {
 	authTagJSON?: string;
 }): Promise<string> {
 	return withRelayAs(request.relayURL, request.userSecretHex, request.authTagJSON, async (relay) => {
-			const target = await relay.query({ ids: [request.targetEventId] });
-			if (target.length === 0) throw new EditTargetLost(request.targetEventId);
-			const tags: string[][] = [["h", request.channelID], ["e", request.targetEventId], ...(request.extraTags ?? [])];
+			const [target] = await relay.query({ ids: [request.targetEventId] });
+			if (!target) throw new EditTargetLost(request.targetEventId);
+			const tags: string[][] = [
+				["h", request.channelID],
+				["e", request.targetEventId],
+				...(await attachmentTagsStandingOn(relay, target)),
+				...(request.extraTags ?? []),
+			];
 			const event = await relay.publish(EDIT_MESSAGE_KIND, request.message, tags);
 			return event.id;
 	});
@@ -666,17 +671,6 @@ function pubkeysNamedOn(event: BuzzEvent | undefined): string[] {
 		.map((tag) => tag[1] as string);
 }
 
-export async function profilePictureURLAsUser(
-	relayURL: string,
-	userSecretHex: string,
-	subjectPubkeyHex: string,
-): Promise<string | undefined> {
-	return withRelayAs(relayURL, userSecretHex, undefined, async (relay) => {
-			const profile = await fetchProfileAsUser(relay, subjectPubkeyHex);
-			return profile.picture;
-	});
-}
-
 // A buzz message describes each file it carries on an imeta tag, whose entries
 // are "name value" strings rather than positions, so the tag is read by name.
 export function attachmentsOf(event: BuzzEvent): UserMessageAttachment[] {
@@ -722,6 +716,18 @@ export async function latestEditsTo(
 	messageIDs: string[],
 ): Promise<Map<string, BuzzEvent>> {
 	return latestEditByTarget(await editEventsTo(relay, messageIDs));
+}
+
+// Buzz reads a message's attachments off its newest edit alone (block/buzz
+// docs/operator-private-media.md), so an edit names them again or takes them away.
+export async function attachmentTagsStandingOn(
+	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
+	message: BuzzEvent,
+): Promise<string[][]> {
+	const edits = await editEventsTo(relay, [message.id]);
+	const namingAttachments = edits.filter((edit) => firstTagValue(edit, "e") === message.id && attachmentsOf(edit).length > 0);
+	const standing = namingAttachments.reduce((newest, edit) => (edit.created_at >= newest.created_at ? edit : newest), message);
+	return standing.tags.filter((tag) => tag[0] === "imeta");
 }
 
 async function editEventsTo(

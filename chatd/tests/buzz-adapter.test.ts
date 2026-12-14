@@ -258,6 +258,15 @@ describe("buzz cross-channel edit and delete", () => {
 		await adapter.editMessage(adapter.encodeThreadId({ channelId: CHANNEL_UUID }), target.id, "edited");
 		expect(published[0]?.tags).toContainEqual(["h", OTHER_CHANNEL_UUID]);
 	});
+
+	test("an edit and an answered question name the attachments again", async () => {
+		const imeta = ["imeta", "url https://relay.test/media/plan.pdf"];
+		const target = createEvent({ tags: [["h", CHANNEL_UUID], imeta] });
+		const { adapter, published } = adapterWithRelay([target]);
+		await adapter.editMessage(adapter.encodeThreadId({ channelId: CHANNEL_UUID }), target.id, "edited");
+		await adapter.recordInteractionResolution(adapter.encodeThreadId({ channelId: CHANNEL_UUID }), target.id, "ask-1", "yes");
+		expect(published.map((event) => event.tags.filter((tag) => tag[0] === "imeta"))).toEqual([[imeta], [imeta]]);
+	});
 });
 
 describe("buzz inbound edits", () => {
