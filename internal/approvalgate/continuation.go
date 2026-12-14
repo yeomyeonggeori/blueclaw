@@ -26,7 +26,7 @@ func DeclinedCallNote(taskEvents []agentcontract.TaskEvent) string {
 	if decisionSource(taskEvents, holds[len(holds)-1].ID) == movedOnSource {
 		return ""
 	}
-	return "The requester declined the " + holds[len(holds)-1].Call.ToolName + " call you asked about. Do not attempt it again; continue without it or stop and say why you cannot."
+	return "The requester declined one " + holds[len(holds)-1].Call.ToolName + " call. Their answer settles that call alone: do not make that same call again. Continue without it, or stop and say why you cannot."
 }
 
 func decisionSource(taskEvents []agentcontract.TaskEvent, holdID string) string {

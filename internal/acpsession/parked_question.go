@@ -25,10 +25,9 @@ type HandoffClosedNotice struct {
 type HandoffEndedReport struct {
 	SessionID string `json:"sessionId"`
 	HandoffID string `json:"handoffID"`
-	OptionKey string `json:"optionKey"`
 }
 
-var errNoRunIsParkedOnThatHandoff = errors.New("no run of this session's requester is parked on a hand-over by that id with that option")
+var errNoRunIsParkedOnThatHandoff = errors.New("no run of this session's requester is parked on a hand-over by that id")
 
 func (agent *Agent) HandleExtensionMethod(ctx context.Context, method string, params json.RawMessage) (any, error) {
 	switch method {
@@ -82,7 +81,7 @@ func (agent *Agent) settleHandoffEnded(ctx context.Context, params json.RawMessa
 	if !isOpen {
 		return nil, errSessionIsNotOpen
 	}
-	answer := agent.sessionTurns.AnswerParkedHandoff(ctx, session.context.Requester.PersonID, report.HandoffID, report.OptionKey)
+	answer := agent.sessionTurns.AnswerParkedHandoff(ctx, session.context.Requester.PersonID, report.HandoffID)
 	if !answer.IsAnswer {
 		return nil, errNoRunIsParkedOnThatHandoff
 	}
