@@ -43,6 +43,7 @@ func clientContractDeclared() clientContract {
 		ExtensionMethods: map[string]string{
 			"delivered":     DeliveredExtensionMethod,
 			"undelivered":   UndeliveredExtensionMethod,
+			"deliveryEnded": DeliveryEndedExtensionMethod,
 			"handoffEnded":  HandoffEndedExtensionMethod,
 			"handoffClosed": HandoffClosedExtensionMethod,
 		},
@@ -50,6 +51,7 @@ func clientContractDeclared() clientContract {
 			"delivery":      jsonFieldNamesOf(Delivery{}),
 			"delivered":     jsonFieldNamesOf(DeliveredReport{}),
 			"undelivered":   jsonFieldNamesOf(UndeliveredReport{}),
+			"deliveryEnded": jsonFieldNamesOf(DeliveryEndedNotice{}),
 			"handoffEnded":  jsonFieldNamesOf(HandoffEndedReport{}),
 			"handoffClosed": jsonFieldNamesOf(HandoffClosedNotice{}),
 		},

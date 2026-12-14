@@ -6,6 +6,7 @@
 	},
 	"extensionMethods": {
 		"delivered": "_kim.intern/delivered",
+		"deliveryEnded": "_kim.intern/deliveryEnded",
 		"handoffClosed": "_kim.intern/handoffClosed",
 		"handoffEnded": "_kim.intern/handoffEnded",
 		"undelivered": "_kim.intern/undelivered"
@@ -20,6 +21,9 @@
 			"replyTargetID",
 			"isFinal",
 			"handoffID"
+		],
+		"deliveryEnded": [
+			"deliveryID"
 		],
 		"handoffClosed": [
 			"handoffID"
