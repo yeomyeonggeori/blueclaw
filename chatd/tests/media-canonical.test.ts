@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MediaNotConverted, withCanonicalMedia, type CanonicalMedia } from "../src/personal/media-canonical.ts";
+import { MediaNotConverted } from "../src/media-conversion.ts";
+import { withCanonicalMedia, type CanonicalMedia } from "../src/personal/media-canonical.ts";
 import type { SpooledMedia } from "../src/personal/media-spool.ts";
 
 let directory = "";
