@@ -604,7 +604,8 @@ async function handleMessageEdit(
 ): Promise<ReplySendResponse> {
 	const requestDocument = parseMessageEditRequest(requestBody);
 	const fileUploads = await buildFileUploads(requestDocument.attachments ?? []);
-	if (fileUploads.length > 0 && !(adapter instanceof BuzzAdapter)) {
+	const carriesFiles = fileUploads.length > 0 || requestDocument.keptAttachments.length > 0;
+	if (carriesFiles && !(adapter instanceof BuzzAdapter)) {
 		throw new MalformedRequest(`platform ${adapter.name} cannot attach files to an edit`);
 	}
 	const message: AdapterPostableMessage =
@@ -614,7 +615,7 @@ async function handleMessageEdit(
 		return { dispatchID: result.id };
 	}
 	return await withTheMessageToChange(adapter, configuration, requestDocument, async (target) => {
-		const result = await adapter.editMessage(target.threadID, target.event.id, message, target.signerSecretHex);
+		const result = await adapter.editMessage(target.threadID, target.event.id, message, target.signerSecretHex, requestDocument.keptAttachments);
 		return { dispatchID: result.id };
 	});
 }

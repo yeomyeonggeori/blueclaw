@@ -629,8 +629,9 @@ func (toolCatalogBuilder *ToolCatalogBuilder) prepareCapabilityToolInput(toolCon
 	if capabilityToolReadsAWorkspaceFile(toolName) {
 		return toolCatalogBuilder.prepareWorkspaceFileRead(toolContext, toolName, request, toolInput)
 	}
-	if toolCatalogBuilder.capabilityToolCarriesWorkspaceAttachments(toolName) {
-		return toolCatalogBuilder.prepareWorkspaceAttachments(toolContext, toolName, request, toolInput)
+	if toolCatalogBuilder.capabilityToolSendsAttachments(toolName) {
+		input, errorValue := toolCatalogBuilder.inputNamingAttachmentsWhereTheyAre(request, toolInput)
+		return preparedCapabilityToolPayload{Input: input}, nil, errorValue
 	}
 	if capabilityToolNeedsWorkspacePath(toolName) {
 		input, errorValue := toolCatalogBuilder.resolveCapabilityWorkspacePathInput(toolContext, toolName, request, toolInput)
@@ -654,13 +655,7 @@ func capabilityToolReadsAWorkspaceFile(toolName string) bool {
 
 const mostWorkspaceFileBytesCarried = 16 << 20
 
-// A file posted to a channel leaves the company, so who may send it is the
-// sharpest version of the same question, answered the same way: the requester
-// reads it or nobody does. Which tools carry files is written in the contract:
-// any capability whose input schema declares the attachments field of
-// workspace file paths has them read here, as the requester, and handed over
-// as content.
-func (toolCatalogBuilder *ToolCatalogBuilder) capabilityToolCarriesWorkspaceAttachments(toolName string) bool {
+func (toolCatalogBuilder *ToolCatalogBuilder) capabilityToolSendsAttachments(toolName string) bool {
 	descriptor, isFound := toolCatalogBuilder.capabilityToolDescriptorByName(strings.TrimSpace(toolName))
 	if !isFound {
 		return false
@@ -673,44 +668,25 @@ func (toolCatalogBuilder *ToolCatalogBuilder) capabilityToolCarriesWorkspaceAtta
 	return hasAttachments
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) prepareWorkspaceAttachments(toolContext context.Context, toolName string, request ToolCatalogRequest, toolInput json.RawMessage) (preparedCapabilityToolPayload, *toolcontract.ToolResult, error) {
+func (toolCatalogBuilder *ToolCatalogBuilder) inputNamingAttachmentsWhereTheyAre(request ToolCatalogRequest, toolInput json.RawMessage) (json.RawMessage, error) {
 	inputDocument := map[string]any{}
 	if len(toolInput) > 0 {
 		if errorValue := json.Unmarshal(toolInput, &inputDocument); errorValue != nil {
-			return preparedCapabilityToolPayload{}, nil, errorValue
+			return nil, errorValue
 		}
 	}
 	namedPaths, _ := inputDocument["attachments"].([]any)
 	if len(namedPaths) == 0 {
-		return preparedCapabilityToolPayload{Input: toolInput}, nil, nil
+		return toolInput, nil
 	}
-	workspaceActor, toolFailure := toolCatalogBuilder.workspaceActorForRequest(toolContext, request)
-	if toolFailure != nil {
-		return preparedCapabilityToolPayload{}, toolFailure, nil
-	}
-	carriedFiles := []map[string]any{}
+	resolvedPaths := make([]string, 0, len(namedPaths))
 	for _, namedPath := range namedPaths {
-		path, _ := namedPath.(string)
-		if strings.TrimSpace(path) == "" {
-			continue
+		if path, _ := namedPath.(string); strings.TrimSpace(path) != "" {
+			resolvedPaths = append(resolvedPaths, toolCatalogBuilder.capabilityBridgePath(request, path))
 		}
-		content, errorValue := workspaceActor.ReadFile(toolContext, toolCatalogBuilder.nativeRequesterPath(request, path), mostWorkspaceFileBytesCarried)
-		if errorValue != nil {
-			failure := actorToolFailure("read_file", toolName, path, errorValue)
-			return preparedCapabilityToolPayload{}, &failure, nil
-		}
-		digest := sha256.Sum256(content)
-		carriedFiles = append(carriedFiles, map[string]any{
-			"workspacePath": path,
-			"filename":      filepath.Base(path),
-			"contentBase64": base64.StdEncoding.EncodeToString(content),
-			"sha256":        hex.EncodeToString(digest[:]),
-		})
 	}
-	return preparedCapabilityToolPayload{
-		Input:     toolInput,
-		Transport: map[string]any{"workspaceFiles": carriedFiles},
-	}, nil, nil
+	inputDocument["attachments"] = resolvedPaths
+	return json.Marshal(inputDocument)
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) prepareWorkspaceFileRead(toolContext context.Context, toolName string, request ToolCatalogRequest, toolInput json.RawMessage) (preparedCapabilityToolPayload, *toolcontract.ToolResult, error) {

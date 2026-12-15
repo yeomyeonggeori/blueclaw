@@ -182,6 +182,43 @@
     "transport": {
       "additionalProperties": false,
       "properties": {
+        "openedFiles": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "address": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "filename": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sizeBytes": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "filename",
+              "contentType",
+              "sizeBytes",
+              "address"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "workspaceFile": {
           "additionalProperties": false,
           "properties": {
@@ -206,34 +243,6 @@
             "contentBase64"
           ],
           "type": "object"
-        },
-        "workspaceFiles": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "contentBase64": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "filename": {
-                "type": "string"
-              },
-              "sha256": {
-                "pattern": "^[a-f0-9]{64}$",
-                "type": "string"
-              },
-              "workspacePath": {
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "workspacePath",
-              "contentBase64"
-            ],
-            "type": "object"
-          },
-          "type": "array"
         }
       },
       "type": "object"

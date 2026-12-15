@@ -62,9 +62,6 @@ func capabilityTargetResolveRequest(operation string, request approvalgate.Appro
 			"responseLanguage":  request.ResponseLanguage,
 		},
 	}
-	if len(request.Transport) > 0 {
-		document["transport"] = request.Transport
-	}
 	return document
 }
 

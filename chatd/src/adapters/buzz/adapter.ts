@@ -815,8 +815,9 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		messageId: string,
 		message: AdapterPostableMessage,
 		signerSecretHex?: string,
+		keptAttachments: AttachmentAlreadyKept[] = [],
 	): Promise<RawMessage<BuzzEvent>> {
-		const { body, mediaTags } = await this.renderPostableWithFiles(message, signerSecretHex);
+		const { body, mediaTags } = await this.renderPostableWithFiles(message, signerSecretHex, keptAttachments);
 		const target = await this.readMessageEvent(messageId);
 		const event = await this.publishAs(signerSecretHex, EDIT_MESSAGE_KIND, body, [
 			["h", this.channelOwning(target, threadId)],

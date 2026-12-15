@@ -29,7 +29,6 @@ type ApprovalTargetRequest struct {
 	ConversationID    string
 	ReplyTargetID     string
 	ResponseLanguage  string
-	Transport         map[string]any
 }
 
 type ApprovalTargetResolver interface {
@@ -70,10 +69,6 @@ func (gate *Gate) resolveApprovalTarget(ctx context.Context, approvalRequest mcp
 	if gate.approvalTargetResolver == nil {
 		return ApprovalTargetResolution{}
 	}
-	transport, failure := CarriedWorkspaceFiles(ctx)
-	if failure != nil {
-		return ApprovalTargetResolution{Failure: *failure}
-	}
 	resolution, errorValue := gate.approvalTargetResolver.ResolveApprovalTarget(ctx, ApprovalTargetRequest{
 		ToolName:          strings.TrimSpace(approvalRequest.ToolName),
 		ToolInput:         approvalRequest.ToolInput,
@@ -83,7 +78,6 @@ func (gate *Gate) resolveApprovalTarget(ctx context.Context, approvalRequest mcp
 		ConversationID:    approvalRequest.ConversationID,
 		ReplyTargetID:     approvalRequest.ReplyTargetID,
 		ResponseLanguage:  approvalRequest.ResponseLanguage,
-		Transport:         transport,
 	})
 	if errorValue == nil {
 		return resolution
