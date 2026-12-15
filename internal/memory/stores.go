@@ -391,14 +391,36 @@ func (stores *Stores) Maintain(ctx context.Context) (MaintenanceReport, error) {
 }
 
 func (stores *Stores) maintainScope(ctx context.Context, scope Scope) (bluememo.ReembedReport, error) {
-	store, errorValue := stores.Store(ctx, scope)
+	store, release, errorValue := stores.storeForMaintenance(ctx, scope)
 	if errorValue != nil {
 		return bluememo.ReembedReport{}, errorValue
 	}
+	defer release()
 	if _, errorValue := store.Sweep(ctx); errorValue != nil {
 		return bluememo.ReembedReport{}, errorValue
 	}
 	return store.Reembed(ctx, reembedBatchSize)
+}
+
+// storeForMaintenance lends the store a write already holds open, or opens the
+// file for this pass alone: maintenance reaches every file on disk each hour,
+// and a file it kept would stay open for the life of the process.
+func (stores *Stores) storeForMaintenance(ctx context.Context, scope Scope) (*bluememo.Store, func(), error) {
+	path, errorValue := stores.Path(scope)
+	if errorValue != nil {
+		return nil, nil, errorValue
+	}
+	stores.mutex.Lock()
+	held, isOpen := stores.open[path]
+	stores.mutex.Unlock()
+	if isOpen {
+		return held, func() {}, nil
+	}
+	opened, errorValue := bluememo.Open(ctx, path, stores.configuration)
+	if errorValue != nil {
+		return nil, nil, errorValue
+	}
+	return opened, func() { _ = opened.Close() }, nil
 }
 
 // storedScopes lists the scopes that hold a file, by the directories their
