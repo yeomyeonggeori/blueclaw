@@ -65,7 +65,6 @@ func newTaskRepositories(database postgres.Database, services taskServices, comp
 	services.taskStepService.UseRepository(postgres.NewTaskStepRepository(database))
 	services.taskArtifactService.UseRepository(postgres.NewTaskArtifactRepository(database))
 	services.taskRunService.UseRepository(postgres.NewTaskRunRepository(database))
-	services.taskRunService.RegisterTaskRunTransitionObserver(task.ForgetEndedTaskRunEvents(services.taskEventService))
 	services.taskRunService.InterruptOrphanedRuntimeTaskRuns(task.TaskInterruptReasonRuntimeRestart)
 	scheduleRepository := postgres.NewScheduleRepository(database)
 	task.SweepEmptyScheduleTimeZone(scheduleRepository, companyProvider().TimeZone, logger)
