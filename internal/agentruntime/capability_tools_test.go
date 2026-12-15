@@ -734,13 +734,13 @@ func TestAttachmentCarryingFollowsTheDescriptorSchema(testContext *testing.T) {
 		{Name: "message_context", InputSchema: json.RawMessage(`{"type":"object","properties":{}}`)},
 	})
 
-	if !toolCatalogBuilder.capabilityToolCarriesWorkspaceAttachments("message_update") {
+	if !toolCatalogBuilder.capabilityToolSendsAttachments("message_update") {
 		testContext.Fatal("a schema that declares attachments must have its files carried")
 	}
-	if toolCatalogBuilder.capabilityToolCarriesWorkspaceAttachments("message_context") {
+	if toolCatalogBuilder.capabilityToolSendsAttachments("message_context") {
 		testContext.Fatal("a schema without attachments must not trigger the carry")
 	}
-	if toolCatalogBuilder.capabilityToolCarriesWorkspaceAttachments("no_such_tool") {
+	if toolCatalogBuilder.capabilityToolSendsAttachments("no_such_tool") {
 		testContext.Fatal("an unregistered tool must not trigger the carry")
 	}
 }

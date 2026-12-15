@@ -256,7 +256,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) BuildToolSet(request ToolCatalogRe
 	toolCatalogBuilder.registerKernelTools(toolSet, handlerContext)
 	toolCatalogBuilder.registerRecordCatalogTools(toolSet, request, toolCatalogBuilder.discoveredRecordTools(request))
 	toolCatalogBuilder.registerCapabilityTools(toolSet, request)
-	toolSet.UseToolCallGate(toolCatalogBuilder.gateCarryingWorkspaceFiles(request))
+	toolSet.UseToolCallGate(toolCatalogBuilder.gateResolvingAttachments(request))
 	return toolSetWithinRegisteredToolNameCeiling(toolSet, request.RegisteredToolNameCeiling)
 }
 

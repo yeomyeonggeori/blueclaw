@@ -166,13 +166,15 @@ export function parseHistoryFetchRequest(value: unknown): HistoryFetchRequest {
 
 export function parseMessageEditRequest(value: unknown): MessageEditRequest {
 	const record = requireRecord(value, "message.edit request");
+	const attachments = optionalArray(record, "attachments").map((entry) => requireRecord(entry, "attachment"));
 	return {
 		replyTargetID: optionalString(record, "replyTargetID") ?? "",
 		messageID: requireString(record, "messageID"),
 		message: requireString(record, "message"),
 		requesterPubkeyHex: optionalString(record, "requesterPubkeyHex"),
 		readAsRequester: record.readAsRequester === true,
-		attachments: optionalArray(record, "attachments").map(parseReplyAttachment),
+		attachments: attachments.filter((entry) => !("address" in entry)).map(parseReplyAttachment),
+		keptAttachments: attachments.filter((entry) => "address" in entry).map(parseKeptAttachment),
 	};
 }
 

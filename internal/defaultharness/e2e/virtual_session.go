@@ -1633,7 +1633,7 @@ func (service *virtualCapabilityService) targetResolveResponse(toolName string, 
 	case virtualHostUpdateToolName:
 		return service.hostUpdateTargetResponse(requestBody)
 	case virtualCRMImportToolName:
-		return virtualCRMImportTargetResponse(requestBody)
+		return service.crmImportTargetResponse(requestBody)
 	}
 	return virtualCapabilityJSON(map[string]any{"provider": "virtual", "selectedBackend": "device", "toolName": toolName, "outcome": "succeeded", "status": "no_target", "result": map[string]any{}})
 }
@@ -1694,7 +1694,7 @@ func (service *virtualCapabilityService) response(toolName string, requestBody [
 	case virtualHostUpdateToolName:
 		return service.hostUpdateResponse(requestBody)
 	case virtualCRMImportToolName:
-		return virtualCRMImportResponse(requestBody)
+		return service.crmImportResponse(requestBody)
 	case virtualPersonaProfileGetToolName, virtualPersonaProfileUpdateToolName:
 		return service.personaProfileResponse(toolName, requestBody)
 	case "image_read":

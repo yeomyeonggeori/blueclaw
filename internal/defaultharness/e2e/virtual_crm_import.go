@@ -3,23 +3,13 @@
 package e2e
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
 const virtualCRMImportToolName = "crm_record_import"
-
-type virtualCarriedFiles struct {
-	Transport struct {
-		WorkspaceFiles []struct {
-			WorkspacePath string `json:"workspacePath"`
-			Filename      string `json:"filename"`
-			ContentBase64 string `json:"contentBase64"`
-		} `json:"workspaceFiles"`
-	} `json:"transport"`
-}
 
 type virtualCRMImportFile struct {
 	path     string
@@ -27,24 +17,24 @@ type virtualCRMImportFile struct {
 	records  int
 }
 
-func virtualCRMImportFileOf(requestBody []byte) (virtualCRMImportFile, bool) {
-	var carried virtualCarriedFiles
-	if json.Unmarshal(requestBody, &carried) != nil || len(carried.Transport.WorkspaceFiles) != 1 {
-		return virtualCRMImportFile{}, false
+func virtualCRMImportFileOf(workspacePath string, requestBody []byte) (virtualCRMImportFile, string) {
+	attachments, _ := virtualCapabilityInput(requestBody)["attachments"].([]any)
+	if len(attachments) != 1 {
+		return virtualCRMImportFile{}, "an import names one file in attachments"
 	}
-	file := carried.Transport.WorkspaceFiles[0]
-	content, errorValue := base64.StdEncoding.DecodeString(file.ContentBase64)
+	path, _ := attachments[0].(string)
+	content, errorValue := os.ReadFile(filepath.Join(workspacePath, strings.TrimPrefix(path, "/workspace/")))
 	if errorValue != nil {
-		return virtualCRMImportFile{}, false
+		return virtualCRMImportFile{}, path + " could not be read as the person who asked"
 	}
 	lines := strings.Split(strings.TrimSpace(string(content)), "\n")
-	return virtualCRMImportFile{path: file.WorkspacePath, filename: file.Filename, records: len(lines) - 1}, true
+	return virtualCRMImportFile{path: path, filename: filepath.Base(path), records: len(lines) - 1}, ""
 }
 
-func virtualCRMImportTargetResponse(requestBody []byte) string {
-	file, isCarried := virtualCRMImportFileOf(requestBody)
-	if !isCarried {
-		return virtualCapabilityInvalidInput(virtualCRMImportToolName, "the file this import names was not carried with the call")
+func (service *virtualCapabilityService) crmImportTargetResponse(requestBody []byte) string {
+	file, unreadable := virtualCRMImportFileOf(service.workspacePath, requestBody)
+	if unreadable != "" {
+		return virtualCapabilityInvalidInput(virtualCRMImportToolName, unreadable)
 	}
 	return virtualCapabilityTargetResolved(virtualCRMImportToolName, map[string]any{
 		"inputField": "attachments",
@@ -54,10 +44,10 @@ func virtualCRMImportTargetResponse(requestBody []byte) string {
 	})
 }
 
-func virtualCRMImportResponse(requestBody []byte) string {
-	file, isCarried := virtualCRMImportFileOf(requestBody)
-	if !isCarried {
-		return virtualCapabilityInvalidInput(virtualCRMImportToolName, "the file this import names was not carried with the call")
+func (service *virtualCapabilityService) crmImportResponse(requestBody []byte) string {
+	file, unreadable := virtualCRMImportFileOf(service.workspacePath, requestBody)
+	if unreadable != "" {
+		return virtualCapabilityInvalidInput(virtualCRMImportToolName, unreadable)
 	}
 	return virtualCapabilitySuccess(virtualCRMImportToolName, map[string]any{
 		"dryRun":  false,

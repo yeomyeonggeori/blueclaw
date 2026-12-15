@@ -1,5 +1,5 @@
 {
-  "aggregateHash": "55b0f17ba57eaca788d92baf6c1298da1592c15b85c5c239d6bbd647af6dfad0",
+  "aggregateHash": "50dd8016e313a77e9d8e52e730587814f30f3d015af6b6cd85a95b3efc45db4b",
   "protocolVersion": "0.4.0",
   "schemas": [
     {
@@ -94,7 +94,7 @@
     },
     {
       "fileName": "tool-invoke-request.schema.json",
-      "hash": "5c3ed68c23b63eb304b3ed9592aa3e9ac17da2cb75fbfbbfe90d339e4e2c45fb",
+      "hash": "8e633661ad8b9eef21704bd5775bc09015e112197ed956ac053781155570ba66",
       "name": "tool-invoke-request"
     },
     {

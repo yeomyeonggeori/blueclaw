@@ -176,6 +176,26 @@ afterEach(() => {
 	globalThis.fetch = realFetch;
 });
 
+describe("message.edit with a file the messenger already keeps", () => {
+	test("links the file in the edit without uploading it again", async () => {
+		const { adapter, publishedAsTheBot } = withMessages();
+		const handler = createOutboundHandler({ buzz: adapter }, configurationNaming(ADMIND_BASE_URL));
+		const keptPicture = { filename: "지도.png", contentType: "image/png", address: "http://localhost:3000/media/7d1e.png", sizeBytes: 3, digest: "7d1e" };
+
+		const response = await handler(
+			new Request("http://chatd/v1/platform/buzz/message.edit", {
+				method: "POST",
+				body: JSON.stringify({ replyTargetID: `buzz:${CHANNEL}`, messageID: BOT_MESSAGE, message: "지도 붙임", attachments: [keptPicture] }),
+			}),
+		);
+
+		expect(response.status).toBe(200);
+		expect(publishedAsTheBot).toHaveLength(1);
+		expect(publishedAsTheBot[0]?.content).toBe("지도 붙임\n![지도.png](http://localhost:3000/media/7d1e.png)");
+		expect(publishedAsTheBot[0]?.tags).toContainEqual(["imeta", "url http://localhost:3000/media/7d1e.png", "m image/png", "x 7d1e", "size 3", "filename 지도.png"]);
+	});
+});
+
 describe("message.edit signs as the person it acts for", () => {
 	test("the assistant's own message is still edited by the assistant", async () => {
 		const { adapter, publishedAsTheBot } = withMessages();

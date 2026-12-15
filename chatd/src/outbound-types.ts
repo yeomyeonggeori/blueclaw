@@ -179,6 +179,7 @@ export interface MessageEditRequest {
 	requesterPubkeyHex?: string;
 	readAsRequester?: boolean;
 	attachments?: ReplyAttachmentDocument[];
+	keptAttachments: AttachmentAlreadyKept[];
 }
 
 export interface MessageDeleteRequest {

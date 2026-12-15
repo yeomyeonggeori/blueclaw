@@ -401,9 +401,17 @@ export const workspaceFileSchema = z.strictObject({
   sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 
+export const openedFileSchema = z.strictObject({
+  path: nonBlankStringSchema,
+  filename: nonBlankStringSchema,
+  contentType: nonBlankStringSchema,
+  sizeBytes: z.number().int().nonnegative(),
+  address: nonBlankStringSchema,
+});
+
 export const toolInvokeTransportSchema = z.strictObject({
   workspaceFile: workspaceFileSchema.optional(),
-  workspaceFiles: z.array(workspaceFileSchema).optional(),
+  openedFiles: z.array(openedFileSchema).optional(),
 });
 
 export const toolInvokeRequestSchema = z.looseObject({
