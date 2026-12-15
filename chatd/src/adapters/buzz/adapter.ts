@@ -1089,7 +1089,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		).catch(() => new Set<string>());
 	}
 
-	async listPeople(excludePubkeyHex: string): Promise<{ id: string; name: string; avatarURL?: string }[]> {
+	async listPeople(excludePubkeyHex?: string): Promise<{ id: string; name: string; avatarURL?: string }[]> {
 		const profileEvents = await this.relay.query({ kinds: [PROFILE_KIND], limit: 500 });
 		const latestByPubkey = new Map<string, BuzzEvent>();
 		for (const event of profileEvents) {

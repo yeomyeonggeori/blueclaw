@@ -199,7 +199,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 
 	async listPeople(actor: ActorCredential): Promise<PersonalPerson[]> {
 		this.require(actor);
-		const people = await this.adapter.listPeople(pubkeyFromSecret(actor.secret));
+		const people = await this.adapter.listPeople();
 		return people.map((person) => ({
 			externalID: person.id,
 			name: person.name,
