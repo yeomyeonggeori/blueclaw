@@ -19,10 +19,6 @@ const canonicalVideoArguments = [
 
 const canonicalPictureType = "image/jpeg";
 const heifPictureTypes = new Set(["image/heic", "image/heif"]);
-const canonicalPictureArguments = [
-	"-map_metadata", "-1", "-vf", "sidedata=mode=delete:type=ICC_PROFILE",
-	"-fflags", "+bitexact", "-flags:v", "+bitexact", "-q:v", "2",
-];
 
 type Conversion = {
 	contentType: string;
@@ -61,7 +57,7 @@ async function convertPicture(source: string, directory: string, contentType: st
 	const decoded = join(directory, "decoded.png");
 	const output = join(directory, "media.jpg");
 	await run(["heif-convert", source, decoded], contentType);
-	await runFfmpeg(["-i", decoded, ...canonicalPictureArguments, output], contentType);
+	await runFfmpeg(["-i", decoded, "-q:v", "2", output], contentType);
 	return output;
 }
 

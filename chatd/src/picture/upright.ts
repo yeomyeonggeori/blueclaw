@@ -1,8 +1,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MediaNotConverted, runFfmpeg } from "../../media-conversion.ts";
-import { pictureOrientationOf, pictureTypeOf, withoutPictureMetadata, type PictureType } from "./picture-metadata.ts";
+import { MediaNotConverted, runFfmpeg } from "../media-conversion.ts";
+import { pictureOrientationOf, pictureTypeOf, withoutPictureMetadata } from "./metadata.ts";
+import type { PictureBytes, PictureType } from "./part.ts";
 
 const turnFilters: ReadonlyMap<number, string> = new Map([
 	[2, "hflip"],
@@ -14,12 +15,15 @@ const turnFilters: ReadonlyMap<number, string> = new Map([
 	[8, "transpose=cclock"],
 ]);
 
-const turnedPictureExtensions: ReadonlyMap<PictureType, string> = new Map([
-	["image/jpeg", "jpg"],
-	["image/png", "png"],
+type Encoding = { extension: string; quality: string[] };
+
+const turnedEncodings: ReadonlyMap<PictureType, Encoding> = new Map([
+	["image/jpeg", { extension: "jpg", quality: ["-q:v", "2"] }],
+	["image/png", { extension: "png", quality: [] }],
+	["image/webp", { extension: "webp", quality: ["-quality", "90"] }],
 ]);
 
-export async function uprightWithoutMetadata(original: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+export async function uprightWithoutMetadata(original: PictureBytes): Promise<PictureBytes> {
 	const orientation = pictureOrientationOf(original);
 	const upright = await turnedUpright(original, orientation);
 	if (!upright) return original;
@@ -34,19 +38,12 @@ export async function uprightWithoutMetadata(original: Uint8Array<ArrayBuffer>):
 	return bytes;
 }
 
-async function turnedUpright(
-	original: Uint8Array<ArrayBuffer>,
-	orientation: number,
-): Promise<Uint8Array<ArrayBuffer> | undefined> {
+async function turnedUpright(original: PictureBytes, orientation: number): Promise<PictureBytes | undefined> {
 	const filter = turnFilters.get(orientation);
-	if (!filter) return original;
 	const pictureType = pictureTypeOf(original);
-	const extension = pictureType && turnedPictureExtensions.get(pictureType);
-	if (!extension) {
-		console.warn("a picture that names its orientation is handed over as it is", { pictureType, orientation });
-		return undefined;
-	}
-	return turned(original, pictureType, extension, filter).catch((error: unknown) => {
+	const encoding = pictureType && turnedEncodings.get(pictureType);
+	if (!filter || !encoding) return original;
+	return turned(original, pictureType, encoding, filter).catch((error: unknown) => {
 		if (!(error instanceof MediaNotConverted)) throw error;
 		console.warn("a picture that names its orientation is handed over as it is", { pictureType, orientation, reason: error.message });
 		return undefined;
@@ -54,17 +51,17 @@ async function turnedUpright(
 }
 
 async function turned(
-	original: Uint8Array<ArrayBuffer>,
+	original: PictureBytes,
 	pictureType: PictureType,
-	extension: string,
+	{ extension, quality }: Encoding,
 	filter: string,
-): Promise<Uint8Array<ArrayBuffer>> {
+): Promise<PictureBytes> {
 	const directory = await mkdtemp(join(tmpdir(), "chatd-upright-"));
 	try {
 		const source = join(directory, `source.${extension}`);
 		const output = join(directory, `upright.${extension}`);
 		await Bun.write(source, original);
-		await runFfmpeg(["-noautorotate", "-i", source, "-vf", filter, "-frames:v", "1", "-update", "1", "-q:v", "2", output], pictureType);
+		await runFfmpeg(["-noautorotate", "-i", source, "-vf", filter, "-frames:v", "1", "-update", "1", ...quality, output], pictureType);
 		return await Bun.file(output).bytes();
 	} finally {
 		await rm(directory, { recursive: true, force: true });

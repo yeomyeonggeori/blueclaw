@@ -1,8 +1,16 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 const onePixelWebP = new Uint8Array(Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64"));
 
 export type PictureBytes = Uint8Array<ArrayBuffer>;
+
+export const latitudeOfThePhonePhoto = Buffer.from("00000025000000010000002100000001", "hex");
+
+export function sidewaysPhonePhoto(): PictureBytes {
+	return new Uint8Array(readFileSync(join(import.meta.dir, "sideways-phone-photo.jpg")));
+}
 
 export function plainJPEG(): PictureBytes {
 	return ffmpegOutput(["-f", "lavfi", "-i", "testsrc=size=32x16", "-frames:v", "1", "-bitexact", "-c:v", "mjpeg", "-f", "image2pipe", "-"]);
@@ -17,7 +25,7 @@ export function pictureSizeOf(bytes: Uint8Array): string {
 	return probe.stdout.toString().trim();
 }
 
-function ffmpegOutput(ffmpegArguments: string[], input?: Uint8Array): PictureBytes {
+export function ffmpegOutput(ffmpegArguments: string[], input?: Uint8Array): PictureBytes {
 	const run = Bun.spawnSync(["ffmpeg", "-loglevel", "error", ...ffmpegArguments], { stdin: input ?? "ignore" });
 	if (run.exitCode !== 0) throw new Error(`ffmpeg failed: ${run.stderr.toString()}`);
 	return new Uint8Array(run.stdout);
@@ -65,8 +73,11 @@ export function webpChunk(name: string, payload: Uint8Array): Buffer {
 	return Buffer.concat([header, payload, Buffer.alloc(payload.length % 2)]);
 }
 
+const webpFlags: Record<string, number> = { ICCP: 0x20, EXIF: 0x08, "XMP ": 0x04 };
+
 export function webpWith(...chunks: Buffer[]): PictureBytes {
-	const extendedHeader = webpChunk("VP8X", Buffer.from([0x20 | 0x08 | 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+	const flags = chunks.reduce((declared, chunk) => declared | (webpFlags[chunk.toString("latin1", 0, 4)] ?? 0), 0);
+	const extendedHeader = webpChunk("VP8X", Buffer.from([flags, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
 	return riff([extendedHeader, Buffer.from(onePixelWebP.subarray(12)), ...chunks]);
 }
 
@@ -76,8 +87,19 @@ export function riff(chunks: Buffer[]): PictureBytes {
 	return new Uint8Array(picture);
 }
 
-export function orientationTIFF(orientation: number): Buffer {
-	return Buffer.from([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]);
+export function gifExtension(label: number, ...blocks: Buffer[]): Buffer {
+	return Buffer.concat([Buffer.from([0x21, label]), ...blocks.flatMap((block) => [Buffer.from([block.length]), block]), Buffer.from([0])]);
+}
+
+export function gifWith(...extensions: Buffer[]): PictureBytes {
+	const animation = ffmpegOutput(["-f", "lavfi", "-i", "testsrc=size=32x16:rate=2", "-frames:v", "2", "-bitexact", "-f", "gif", "-"]);
+	const endOfColourTable = 13 + 3 * 2 ** (((animation[10] ?? 0) & 0x07) + 1);
+	return spliced(animation, endOfColourTable, extensions);
+}
+
+export function orientationTIFF(orientation: number, whatElseItSays: Uint8Array = Buffer.alloc(0)): Buffer {
+	const directory = Buffer.from([0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]);
+	return Buffer.concat([directory, whatElseItSays]);
 }
 
 export function exifSegment(orientation: number): Buffer {

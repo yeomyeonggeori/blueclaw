@@ -1,6 +1,6 @@
 import { finalizeEvent } from "nostr-tools/pure";
-import { uprightWithoutMetadata } from "./picture-for-the-store.ts";
-import { pictureTypeOf } from "./picture-metadata.ts";
+import { pictureTypeOf } from "../../picture/metadata.ts";
+import { uprightWithoutMetadata } from "../../picture/upright.ts";
 import { fetchFromRelay } from "./relay-trust.ts";
 
 export type BlossomBlob = {
