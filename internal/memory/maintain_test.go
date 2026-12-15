@@ -31,6 +31,41 @@ func TestMaintenanceReachesEveryMemoryFile(t *testing.T) {
 	}
 }
 
+func TestMaintenanceClosesTheFilesItOpenedForItself(t *testing.T) {
+	stores, root := memorytest.OpenWithRoot(t)
+	for _, scope := range []memory.Scope{memory.PersonScope("person-1"), memory.CircleScope("leadership"), memory.WorkspaceScope()} {
+		memorytest.Remember(t, stores, scope, "이샘플 keeps the "+scope.Kind+" ledger")
+	}
+	if errorValue := stores.Close(); errorValue != nil {
+		t.Fatalf("close: %v", errorValue)
+	}
+	reopened := memory.NewStores(root, bluememo.Configuration{Embedder: bluememotest.HashEmbedder{}, EmbeddingModel: "test-embed"}, memorytest.ReadsInThisProcess())
+	t.Cleanup(func() { _ = reopened.Close() })
+
+	if _, errorValue := reopened.Maintain(context.Background()); errorValue != nil {
+		t.Fatalf("maintain: %v", errorValue)
+	}
+
+	if held := memory.OpenFileCount(reopened); held != 0 {
+		t.Fatalf("maintenance left %d memory files open that no write had opened", held)
+	}
+}
+
+func TestMaintenanceLeavesAFileAWriteOpenedUsable(t *testing.T) {
+	stores := memorytest.Open(t)
+	scope := memory.PersonScope("person-1")
+	memorytest.Remember(t, stores, scope, "이샘플 prefers the morning slot.")
+
+	if _, errorValue := stores.Maintain(context.Background()); errorValue != nil {
+		t.Fatalf("maintain: %v", errorValue)
+	}
+
+	memorytest.Remember(t, stores, scope, "이샘플 chairs the safety review.")
+	if held := memorytest.Count(t, stores, scope); held != 2 {
+		t.Fatalf("after maintenance the person holds %d memories, want both writes", held)
+	}
+}
+
 type countingEmbedder struct {
 	bluememotest.HashEmbedder
 	documentCount int
