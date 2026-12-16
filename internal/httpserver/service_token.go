@@ -9,7 +9,7 @@ import (
 
 const healthPath = "/admin/api/health"
 
-var pathsOnlyTheHostServicesMayCall = []string{"/admin/api/", "/connectors/"}
+var pathsOnlyTheHostServicesMayCall = []string{"/admin/api/", "/connectors/", "/agent/api/", "/debug/"}
 
 func withServiceToken(serviceTokenPath string, nextHandler http.Handler) http.Handler {
 	trimmedServiceTokenPath := strings.TrimSpace(serviceTokenPath)
