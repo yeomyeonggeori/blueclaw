@@ -236,7 +236,7 @@ The platforms the protocol knows are `api` and `buzz` (`protocol/generated/json-
 
 The `api` connector identifies the sender by email and serves replies at `GET /agent/api/replies?conversationID=`. Messenger platforms go through `chatd`, the TypeScript bridge in `chatd/`, which holds the platform credentials, normalizes inbound messages and renders outbound replies. It ships adapters for Buzz and Mattermost. `connectors.chatd` configures it (`endpoint`, default `http://127.0.0.1:18090`; `timeoutSecond`; `enabledPlatforms`), and a platform listed in `enabledPlatforms` beyond the protocol's own is registered with a warning.
 
-Loopback is open to every process on the machine, including commands run as a requester, so the host services tell each other apart from those commands by a token only their accounts can read. chatd will not start without `CHATD_SERVICE_TOKEN_PATH` and answers `401` to any `/v1/platform/*` call whose `Authorization: Bearer` is not that file's token; it sends the same token to blueclaw's connector door, to admind and to the relay. When the runtime document names `serviceTokenPath`, the daemon sends it to chatd and answers `401` on `/admin/api/*` (except `/admin/api/health`) and `/connectors/*` to a caller without it. The operator terminal reads it from the same runtime document.
+Loopback is open to every process on the machine, including commands run as a requester, so the host services tell each other apart from those commands by a token only their accounts can read. chatd will not start without `CHATD_SERVICE_TOKEN_PATH` and answers `401` to any `/v1/platform/*` call whose `Authorization: Bearer` is not that file's token; it sends the same token to blueclaw's connector door, to admind and to the relay. When the runtime document names `serviceTokenPath`, the daemon sends it to chatd and answers `401` on `/admin/api/*` (except `/admin/api/health`), `/connectors/*`, `/agent/api/*` and `/debug/*` to a caller without it. The operator terminal reads it from the same runtime document.
 
 ### Durability
 
@@ -266,7 +266,7 @@ Every model call, tool call, approval, tool exposure decision and launch step la
 
 A tool call is recorded by whoever executed it, in the one shape `agentcontract.ToolCallRequested` and `ToolCallResult` define. A harness that exchanges its ledger with the host, as bluecollar does, is that ledger's author: the host mirrors what it sends and replays it on resume, so its tool records are its own. For any other harness the host records each catalog call it executes for the requester, and each call it carried out after an approval. A harness's own tools, such as an external agent's shell, run where the host cannot see them and leave no tool record. Readers of the ledger, such as the check that stays quiet when the agent already answered the conversation, read that shape and nothing harness-specific.
 
-`GET /admin/api/run/detail?taskRunID=<id>` returns a run with its ledger, and `GET /tasks/api/events` streams one person's events over SSE.
+`GET /admin/api/run/detail?taskRunID=<id>` returns a run with its ledger.
 
 ## Approval
 

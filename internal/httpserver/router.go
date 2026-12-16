@@ -35,7 +35,6 @@ type RouterDependencies struct {
 	BackupHandler         adminapi.BackupHandler
 	TaskInboxHandler      userapi.TaskInboxHandler
 	TaskActionHandler     userapi.TaskActionHandler
-	SSEHandler            SSEHandler
 	ConnectorEventHandler *ConnectorEventHandler
 	AgentReplyHandler     AgentReplyHandler
 	WorkspaceFilesHandler WorkspaceFilesHandler
@@ -126,7 +125,6 @@ func NewRouter(routerDependencies RouterDependencies) http.Handler {
 	multiplexer.HandleFunc("GET /tasks/api/list", routerDependencies.TaskInboxHandler.HandleListOwnTaskRun)
 	multiplexer.HandleFunc("GET /tasks/api/detail", routerDependencies.TaskInboxHandler.HandleGetOwnTaskRun)
 	multiplexer.HandleFunc("POST /tasks/api/cancel", routerDependencies.TaskActionHandler.HandleCancelOwnTaskRun)
-	multiplexer.HandleFunc("GET /tasks/api/events", routerDependencies.SSEHandler.HandleTaskEventStream)
 	multiplexer.HandleFunc("GET /agent/api/replies", routerDependencies.AgentReplyHandler.HandleListReplies)
 	if routerDependencies.ConnectorEventHandler != nil {
 		multiplexer.HandleFunc("POST /connectors/{platform}/events", routerDependencies.ConnectorEventHandler.HandleConnectorEvent())

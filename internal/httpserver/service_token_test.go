@@ -30,6 +30,9 @@ func TestTheAdminAPIAndTheConnectorDoorAnswerOnlyTheHostServices(t *testing.T) {
 		"/admin/api/held-call/redeem",
 		"/admin/api/workspace/file",
 		"/connectors/buzz/events",
+		"/agent/api/replies?conversationID=conversation-1",
+		"/debug/pprof/",
+		"/debug/pprof/profile",
 	} {
 		for _, authorization := range []string{"", "Bearer ", "Bearer " + strings.Repeat("b", 64), strings.Repeat("a", 64)} {
 			recorder := httptest.NewRecorder()

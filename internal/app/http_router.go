@@ -54,7 +54,6 @@ func newRouterDependencies(components applicationComponents) httpserver.RouterDe
 		BackupHandler:         adminapi.BackupHandler{Coordinator: components.backupCoordinator},
 		TaskInboxHandler:      userapi.TaskInboxHandler{TaskRunService: services.taskRunService, TaskStepService: services.taskStepService, TaskAuthService: services.taskAuthService},
 		TaskActionHandler:     userapi.TaskActionHandler{TaskRunService: services.taskRunService, TaskAuthService: services.taskAuthService},
-		SSEHandler:            httpserver.SSEHandler{TaskEventService: services.taskEventService},
 		ConnectorEventHandler: components.connectorEventHandler,
 		AgentReplyHandler:     httpserver.AgentReplyHandler{ReplyStore: components.agentReplyStore},
 	}
