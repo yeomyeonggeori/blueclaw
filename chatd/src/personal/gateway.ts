@@ -294,6 +294,7 @@ export interface PersonalGateway {
 		arrivalsURL: string,
 		typingURL?: string,
 		withdrawalsURL?: string,
+		attachmentsURL?: string,
 	): Promise<void>;
 	announceTyping(actor: ActorCredential, conversationID: string, threadRootID?: string): Promise<void>;
 }

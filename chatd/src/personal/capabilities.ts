@@ -3,6 +3,7 @@ import {
 	MalformedRequest,
 	optionalLoopbackTypingURL,
 	optionalLoopbackWithdrawalsURL,
+	optionalLoopbackAttachmentsURL,
 	parseCredentialAnswers,
 	parseMediaSource,
 	parseChannelChange,
@@ -208,6 +209,7 @@ export const personCapabilities: Record<string, PersonCapability> = {
 			requireLoopbackArrivalsURL(request),
 			optionalLoopbackTypingURL(request),
 			optionalLoopbackWithdrawalsURL(request),
+			optionalLoopbackAttachmentsURL(request),
 		);
 		return {};
 	},

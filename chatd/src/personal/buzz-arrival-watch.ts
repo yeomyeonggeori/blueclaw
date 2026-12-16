@@ -1,6 +1,7 @@
 import { asAHostService } from "../service-credential.ts";
 import { createBuzzRelayClient, type BuzzRelayClient } from "../adapters/buzz/relay-client.ts";
 import {
+	attachmentsOf,
 	listUserConversations,
 	pubkeyFromSecret,
 	unreactedMessageOf,
@@ -54,12 +55,19 @@ export type Withdrawal = {
 	recipientExternalIDs: string[];
 };
 
+export type AttachmentNaming = {
+	conversationID: string;
+	messageID: string;
+	digests: string[];
+};
+
 export type ArrivalWatchDependencies = {
 	openRelay: (userSecretHex: string) => BuzzRelayClient;
 	listConversations: (userSecretHex: string) => Promise<UserConversation[]>;
 	tell: (arrivalsURL: string, arrival: Arrival) => Promise<void>;
 	tellTyping: (typingURL: string, typing: Typing) => Promise<void>;
 	tellWithdrawal: (withdrawalsURL: string, withdrawal: Withdrawal) => Promise<void>;
+	tellAttachments: (attachmentsURL: string, naming: AttachmentNaming) => Promise<void>;
 	now: () => number;
 	agentExternalID?: string;
 };
@@ -88,6 +96,7 @@ export function createBuzzArrivalWatch(
 		tell: postToTheRelay,
 		tellTyping: postToTheRelay,
 		tellWithdrawal: postToTheRelay,
+		tellAttachments: postToTheRelay,
 		now: () => Date.now(),
 		agentExternalID,
 	});
@@ -99,13 +108,21 @@ export class BuzzArrivalWatch {
 	private arrivalsURL = "";
 	private typingURL = "";
 	private withdrawalsURL = "";
+	private attachmentsURL = "";
 
 	constructor(private readonly dependencies: ArrivalWatchDependencies) {}
 
-	async watch(userSecretHex: string, arrivalsURL: string, typingURL = "", withdrawalsURL = ""): Promise<void> {
+	async watch(
+		userSecretHex: string,
+		arrivalsURL: string,
+		typingURL = "",
+		withdrawalsURL = "",
+		attachmentsURL = "",
+	): Promise<void> {
 		this.arrivalsURL = arrivalsURL;
 		this.typingURL = typingURL;
 		this.withdrawalsURL = withdrawalsURL;
+		this.attachmentsURL = attachmentsURL;
 		this.closeUnrenewed();
 		const pubkey = pubkeyFromSecret(userSecretHex);
 		const watcher = this.watchers.get(pubkey) ?? this.open(pubkey, userSecretHex);
@@ -197,7 +214,7 @@ export class BuzzArrivalWatch {
 			EDIT_MESSAGE_KIND,
 			SYSTEM_MESSAGE_KIND,
 			...(this.typingURL ? [TYPING_INDICATOR_KIND] : []),
-			...(this.withdrawalsURL ? [DELETE_MESSAGE_KIND] : []),
+			...(this.withdrawalsURL || this.attachmentsURL ? [DELETE_MESSAGE_KIND] : []),
 		];
 	}
 
@@ -205,6 +222,7 @@ export class BuzzArrivalWatch {
 		const channelID = firstTagValue(event, "h");
 		if (!channelID || !watcher.participantsByChannel.has(channelID)) return;
 		if (this.toldEventIDs.has(event.id)) return;
+		this.namedAttachments(channelID, event);
 		if (event.kind === SYSTEM_MESSAGE_KIND) this.membershipMayHaveChanged(watcher, event);
 		if (event.kind === STREAM_MESSAGE_KIND) this.arrived(watcher, channelID, event);
 		if (event.kind === EDIT_MESSAGE_KIND) this.edited(watcher, channelID, event);
@@ -215,6 +233,15 @@ export class BuzzArrivalWatch {
 	private membershipMayHaveChanged(watcher: Watcher, event: BuzzEvent): void {
 		if (this.nowSeconds() - event.created_at > freshnessSeconds) return;
 		void this.followConversations(watcher).catch((reason) => reportWatchFailure(`conversations after ${event.id}`, reason));
+	}
+
+	private namedAttachments(channelID: string, event: BuzzEvent): void {
+		const naming = this.attachmentsURL ? attachmentNamingOf(channelID, event) : null;
+		if (!naming || this.nowSeconds() - event.created_at > freshnessSeconds) return;
+		this.remember(event.id);
+		void this.dependencies
+			.tellAttachments(this.attachmentsURL, naming)
+			.catch((reason) => reportWatchFailure(`attachments of ${naming.messageID} in ${channelID}`, reason));
 	}
 
 	private withdrawn(watcher: Watcher, channelID: string, event: BuzzEvent): void {
@@ -324,7 +351,26 @@ function conversationKindOf(watcher: Watcher, channelID: string): { conversation
 	return conversationKind ? { conversationKind } : {};
 }
 
-async function postToTheRelay(url: string, heard: Arrival | Typing | Withdrawal): Promise<void> {
+const mediaDigestPattern = /\/media\/([0-9a-f]{64})(?:\.[^/]*)?$/;
+
+function digestNamedBy(attachment: { url: string; digest: string }): string {
+	return URL.parse(attachment.url)?.pathname.match(mediaDigestPattern)?.[1] ?? attachment.digest;
+}
+
+export function attachmentNamingOf(channelID: string, event: BuzzEvent): AttachmentNaming | null {
+	if (event.kind === DELETE_MESSAGE_KIND) {
+		const messageID = firstTagValue(event, "e");
+		if (!messageID || isAbout(event, REACTION_KIND)) return null;
+		return { conversationID: channelID, messageID, digests: [] };
+	}
+	if (event.kind !== STREAM_MESSAGE_KIND && event.kind !== EDIT_MESSAGE_KIND) return null;
+	const digests = [...new Set(attachmentsOf(event).map(digestNamedBy).filter(Boolean))];
+	if (event.kind === STREAM_MESSAGE_KIND) return digests.length > 0 ? { conversationID: channelID, messageID: event.id, digests } : null;
+	const messageID = firstTagValue(event, "e");
+	return messageID ? { conversationID: channelID, messageID, digests } : null;
+}
+
+async function postToTheRelay(url: string, heard: Arrival | Typing | Withdrawal | AttachmentNaming): Promise<void> {
 	const response = await fetch(url, asAHostService({
 		method: "POST",
 		headers: { "Content-Type": "application/json" },

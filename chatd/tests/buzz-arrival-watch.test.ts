@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { BuzzArrivalWatch, type Arrival, type Typing, type Withdrawal } from "../src/personal/buzz-arrival-watch.ts";
+import { BuzzArrivalWatch, type Arrival, type AttachmentNaming, type Typing, type Withdrawal } from "../src/personal/buzz-arrival-watch.ts";
+import { EDIT_MESSAGE_KIND } from "../src/adapters/buzz/types.ts";
 import {
 	MalformedRequest,
+	optionalLoopbackAttachmentsURL,
 	optionalLoopbackTypingURL,
 	optionalLoopbackWithdrawalsURL,
 	parsePersonRequest,
@@ -20,6 +22,7 @@ const bobSecret = "2".repeat(64);
 const arrivalsURL = "http://127.0.0.1:18091/arrived";
 const typingURL = "http://127.0.0.1:18091/typing";
 const withdrawalsURL = "http://127.0.0.1:18091/withdrawn";
+const attachmentsURL = "http://127.0.0.1:18091/attachments";
 const startedAt = 1_800_000_000_000;
 
 type FakeRelay = BuzzRelayClient & {
@@ -108,6 +111,7 @@ function harness(
 	const told: Arrival[] = [];
 	const typed: Typing[] = [];
 	const withdrawn: Withdrawal[] = [];
+	const named: AttachmentNaming[] = [];
 	let now = startedAt;
 	const watch = new BuzzArrivalWatch({
 		openRelay: (secret) => {
@@ -128,6 +132,9 @@ function harness(
 		tellWithdrawal: async (_url, withdrawal) => {
 			withdrawn.push(withdrawal);
 		},
+		tellAttachments: async (_url, naming) => {
+			named.push(naming);
+		},
 		now: () => now,
 		agentExternalID,
 	});
@@ -137,6 +144,7 @@ function harness(
 		told,
 		typed,
 		withdrawn,
+		named,
 		advance: (milliseconds: number) => {
 			now += milliseconds;
 		},
@@ -438,6 +446,7 @@ describe("watching a person's conversations for arriving messages", () => {
 			tell: async () => {},
 			tellTyping: async () => {},
 			tellWithdrawal: async () => {},
+			tellAttachments: async () => {},
 			now: () => startedAt,
 		});
 
@@ -733,5 +742,79 @@ describe("where a deletion is told", () => {
 		expect(() =>
 			optionalLoopbackWithdrawalsURL(parsePersonRequest({ actor, withdrawalsURL: "http://relay.example.com/withdrawn" })),
 		).toThrow(MalformedRequest);
+	});
+});
+
+const firstFile = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const secondFile = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+function carrying(event: BuzzEvent, digests: string[]): BuzzEvent {
+	const files = digests.map((digest) => ["imeta", `url https://relay.example.test/media/${digest}.png`, "m image/png", "x not-the-blob-digest"]);
+	return { ...event, tags: [...event.tags, ...files] };
+}
+
+function edit(id: string, channelID: string, author: string, messageID: string, digests: string[], createdAtMilliseconds: number): BuzzEvent {
+	const edited = { ...message(id, channelID, author, createdAtMilliseconds), kind: EDIT_MESSAGE_KIND, tags: [["h", channelID], ["e", messageID]] };
+	return carrying(edited, digests);
+}
+
+describe("telling the relay which files a message names", () => {
+	function watchingOneDM() {
+		const watched = harness(new Map([[aliceSecret, [conversation("dm-1", ["alice", "bob"])]]]));
+		return watched;
+	}
+
+	test("a posted message names the blobs its files are stored as, once whoever's watcher hears it", async () => {
+		const dm = conversation("dm-1", ["alice", "bob"]);
+		const { watch, relays, named, now } = harness(new Map([[aliceSecret, [dm]], [bobSecret, [dm]]]));
+		await watch.watch(aliceSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		await watch.watch(bobSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		const sent = carrying(message("m-1", "dm-1", "alice", now()), [firstFile, secondFile]);
+		deliverTo(relays.get(aliceSecret)!, "dm-1", sent);
+		deliverTo(relays.get(bobSecret)!, "dm-1", sent);
+		expect(named).toEqual([{ conversationID: "dm-1", messageID: "m-1", digests: [firstFile, secondFile] }]);
+	});
+
+	test("a message without files names nothing", async () => {
+		const { watch, relays, named, now } = watchingOneDM();
+		await watch.watch(aliceSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		deliverTo(relays.get(aliceSecret)!, "dm-1", message("m-1", "dm-1", "alice", now()));
+		expect(named).toEqual([]);
+	});
+
+	test("an edit that drops a file names what is left, though it mentions nobody and notifies nobody", async () => {
+		const { watch, relays, named, told, now } = watchingOneDM();
+		await watch.watch(aliceSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		deliverTo(relays.get(aliceSecret)!, "dm-1", edit("e-1", "dm-1", "alice", "m-1", [secondFile], now()));
+		deliverTo(relays.get(aliceSecret)!, "dm-1", edit("e-2", "dm-1", "alice", "m-1", [], now()));
+		expect(told).toEqual([]);
+		expect(named).toEqual([
+			{ conversationID: "dm-1", messageID: "m-1", digests: [secondFile] },
+			{ conversationID: "dm-1", messageID: "m-1", digests: [] }
+		]);
+	});
+
+	test("a deleted message names nothing, and a taken-back reaction is no message", async () => {
+		const { watch, relays, named, now } = watchingOneDM();
+		await watch.watch(aliceSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		deliverTo(relays.get(aliceSecret)!, "dm-1", deletion("d-1", "dm-1", "alice", "m-1", now()));
+		const reactionTakenBack = { ...deletion("d-2", "dm-1", "alice", "r-1", now()), tags: [["h", "dm-1"], ["e", "r-1"], ["k", "7"]] };
+		deliverTo(relays.get(aliceSecret)!, "dm-1", reactionTakenBack);
+		expect(named).toEqual([{ conversationID: "dm-1", messageID: "m-1", digests: [] }]);
+	});
+
+	test("a relay that names no place to tell is told nothing, and sees no deletion it did not ask for", async () => {
+		const { watch, relays, named, now } = watchingOneDM();
+		await watch.watch(aliceSecret, arrivalsURL);
+		const subscriptions = relays.get(aliceSecret)!.subscriptions;
+		expect(JSON.stringify(subscriptions.at(-1)?.filters)).not.toContain("9005");
+		deliverTo(relays.get(aliceSecret)!, "dm-1", carrying(message("m-1", "dm-1", "alice", now()), [firstFile]));
+		expect(named).toEqual([]);
+	});
+
+	test("takes only a loopback address to tell", () => {
+		const actor = { kind: "nostr", secret: aliceSecret };
+		expect(optionalLoopbackAttachmentsURL(parsePersonRequest({ actor, attachmentsURL }))).toBe(attachmentsURL);
+		expect(() => optionalLoopbackAttachmentsURL(parsePersonRequest({ actor, attachmentsURL: "http://relay.example.com/attachments" }))).toThrow(MalformedRequest);
 	});
 });
