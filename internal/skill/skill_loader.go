@@ -32,8 +32,11 @@ func (skillLoader SkillLoader) LoadSkillBundle(directoryPath string) (SkillBundl
 	if errorValue != nil {
 		return SkillBundle{}, errorValue
 	}
+	return bundleFromDocument(directoryPath, string(document)), nil
+}
 
-	metadata, instruction := parseSkillDocument(string(document))
+func bundleFromDocument(directoryPath string, document string) SkillBundle {
+	metadata, instruction := parseSkillDocument(document)
 	if strings.TrimSpace(metadata.Name) == "" {
 		metadata.Name = filepath.Base(directoryPath)
 	}
@@ -50,7 +53,7 @@ func (skillLoader SkillLoader) LoadSkillBundle(directoryPath string) (SkillBundl
 		DeliveryCheck:                metadata.DeliveryCheck,
 		Instruction:                  strings.TrimSpace(instruction),
 		DirectoryPath:                directoryPath,
-	}, nil
+	}
 }
 
 type skillMetadata struct {

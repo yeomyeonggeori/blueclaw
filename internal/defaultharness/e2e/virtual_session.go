@@ -74,6 +74,7 @@ type VirtualSessionScenario struct {
 	UseLooseAssertions        bool
 	FailOnLanguageModelError  bool
 	SkillDirectoryPaths       []string
+	PluginSkillDocuments      map[string]string
 	Skills                    []agentcontract.SkillInstruction
 	AllowedTools              []string
 	CapabilityToolNames       []string
@@ -798,6 +799,7 @@ var builtinScenarioFactories = map[string]func(string) VirtualSessionScenario{
 	"ambient_duty_announcement_no_echo":              AmbientDutyAnnouncementNoEchoScenario,
 	"ambient_task_capture_acceptance":                AmbientTaskCaptureAcceptanceScenario,
 	"skill_lifecycle_acceptance":                     SkillLifecycleAcceptanceScenario,
+	"plugin_skill_selected":                          PluginSkillSelectedScenario,
 	"capability_question_acceptance":                 CapabilityQuestionAcceptanceScenario,
 	"task_history_question_acceptance":               TaskHistoryQuestionAcceptanceScenario,
 	"memory_explicit_tool_acceptance":                MemoryExplicitToolAcceptanceScenario,
@@ -908,6 +910,14 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	if errorValue != nil {
 		return nil, errorValue
 	}
+	pluginSkillsPath, errorValue := prepareNeutralDirectory(filepath.Join(artifactPath, "plugin-skills"), "plugin-skills-")
+	if errorValue != nil {
+		return nil, errorValue
+	}
+	if errorValue := materializeInitialWorkspaceFiles(pluginSkillsPath, scenario.PluginSkillDocuments); errorValue != nil {
+		return nil, errorValue
+	}
+	skillInstructions = append(skillInstructions, pluginSkillInstructions(pluginSkillsPath)...)
 
 	taskEventService := task.NewTaskEventService()
 	taskRunService := task.NewTaskRunService(taskEventService)
@@ -972,7 +982,10 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	runtime.UseTerminalService(terminalService)
 	runtime.UseWorkspaceActorFactory(security.NewDirectWorkspaceActorFactory(terminalService))
 	runtime.UseTaskRunService(taskRunService)
-	cleanup := func() { os.Remove(workspacePath) }
+	cleanup := func() {
+		os.Remove(workspacePath)
+		os.Remove(pluginSkillsPath)
+	}
 	var capabilityClient capability.Client
 	var capabilityService *virtualCapabilityService
 	capabilityToolNames := virtualCapabilityToolNames(scenario)
@@ -1338,6 +1351,14 @@ func loadVirtualSkillInstructions(scenario VirtualSessionScenario, workspacePath
 		skillInstructions = append(skillInstructions, skillInstructionFromBundle(skillBundle))
 	}
 	return skillInstructions, nil
+}
+
+func pluginSkillInstructions(pluginSkillsPath string) []agentcontract.SkillInstruction {
+	skillInstructions := []agentcontract.SkillInstruction{}
+	for _, skillBundle := range skill.DiscoverPluginSkills(pluginSkillsPath).Bundles {
+		skillInstructions = append(skillInstructions, skillInstructionFromBundle(skillBundle))
+	}
+	return skillInstructions
 }
 
 func skillInstructionFromBundle(skillBundle skill.SkillBundle) agentcontract.SkillInstruction {
@@ -4065,11 +4086,14 @@ func prepareArtifactDirectory(scenario VirtualSessionScenario) (string, error) {
 }
 
 func prepareNeutralWorkspace(artifactPath string) (string, error) {
-	recordedPath := filepath.Join(artifactPath, "workspace")
+	return prepareNeutralDirectory(filepath.Join(artifactPath, "workspace"), "workspace-")
+}
+
+func prepareNeutralDirectory(recordedPath string, neutralPrefix string) (string, error) {
 	if errorValue := os.MkdirAll(recordedPath, 0700); errorValue != nil {
 		return "", errorValue
 	}
-	neutralPath, errorValue := os.MkdirTemp("", "workspace-")
+	neutralPath, errorValue := os.MkdirTemp("", neutralPrefix)
 	if errorValue != nil {
 		return "", errorValue
 	}
