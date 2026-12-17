@@ -31,6 +31,7 @@ type taskRepositories struct {
 	scheduleCreatorRepair        adminapi.ScheduleCreatorRepairRepository
 	connectorEventDiagnostic     adminapi.ConnectorEventDiagnosticRepository
 	conversationReset            adminapi.ConversationResetRepository
+	toolResults                  adminapi.ToolResultForgetter
 	taskWaitToken                task.TaskWaitTokenRepository
 	scheduledDelivery            scheduler.ScheduleDeliveryRepository
 	llmCall                      *postgres.LLMCallRepository
@@ -77,6 +78,7 @@ func newTaskRepositories(database postgres.Database, services taskServices, comp
 		scheduleCreatorRepair:        scheduleRepository,
 		connectorEventDiagnostic:     postgres.NewRawEventRepository(database),
 		conversationReset:            postgres.NewConversationResetRepository(database),
+		toolResults:                  postgres.NewToolResultRepository(database),
 		taskWaitToken:                postgres.NewTaskWaitTokenRepository(database),
 		scheduledDelivery:            postgres.NewRawEventRepository(database),
 		llmCall:                      &llmCallRepository,
