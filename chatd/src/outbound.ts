@@ -2,6 +2,7 @@ import type { AdapterPostableMessage, FileUpload } from "chat";
 import { BuzzAdapter, type BuzzMessageSearchCandidate } from "./adapters/buzz/adapter.ts";
 import type { MattermostAdapter } from "./adapters/mattermost/adapter.ts";
 import type { ChatdConfiguration } from "./configuration.ts";
+import type { AttachmentAlreadyKept } from "./outgoing-attachment.ts";
 import { fetchAttachmentForDirectory, supportsAttachmentFetching } from "./outbound-attachments.ts";
 import { supportsChannelProvisioning } from "./channels.ts";
 import {
@@ -266,8 +267,20 @@ async function handleReplySend(
 		...questionTagsFor(adapter, requestDocument.interaction),
 		...answeringTagsFor(adapter, requestDocument.answeringMessageID),
 	];
-	const result = await adapter.postMessage(requestDocument.replyTargetID, message, tags);
-	return { dispatchID: result.id };
+	const posted = await postIntoThread(adapter, requestDocument.replyTargetID, message, tags, requestDocument.keptAttachments);
+	return { dispatchID: posted.id };
+}
+
+async function postIntoThread(
+	adapter: PlatformChatAdapter,
+	threadID: string,
+	message: AdapterPostableMessage,
+	tags: string[][],
+	keptAttachments: AttachmentAlreadyKept[],
+): Promise<{ id: string }> {
+	if (adapter instanceof BuzzAdapter) return adapter.postMessage(threadID, message, tags, keptAttachments);
+	if (keptAttachments.length > 0) throw new MalformedRequest(`${adapter.name} cannot link a file its messenger already keeps`);
+	return adapter.postMessage(threadID, message);
 }
 
 function replyKindTagsFor(adapter: PlatformChatAdapter, requestDocument: ReplySendRequest): string[][] {
@@ -964,18 +977,15 @@ async function handleMessagePost(
 ): Promise<MessagePostResponse> {
 	const requestDocument = parseMessagePostRequest(requestBody);
 	const keptAttachments = requestDocument.keptAttachments;
-	if (keptAttachments.length > 0 && !(adapter instanceof BuzzAdapter)) {
-		throw new MalformedRequest(`${adapter.name} cannot link a file its messenger already keeps`);
-	}
 	const fileUploads = await buildFileUploads(requestDocument.attachments ?? []);
 	const message: AdapterPostableMessage =
 		fileUploads.length > 0 ? { markdown: requestDocument.message, files: fileUploads } : requestDocument.message;
 	if (requestDocument.threadID) {
-		const posted =
-			adapter instanceof BuzzAdapter
-				? await adapter.postMessage(requestDocument.threadID, message, [], keptAttachments)
-				: await adapter.postMessage(requestDocument.threadID, message);
+		const posted = await postIntoThread(adapter, requestDocument.threadID, message, [], keptAttachments);
 		return { messageID: posted.id };
+	}
+	if (keptAttachments.length > 0 && !(adapter instanceof BuzzAdapter)) {
+		throw new MalformedRequest(`${adapter.name} cannot link a file its messenger already keeps`);
 	}
 	const channelID = await resolveMessagePostChannelID(adapter, requestDocument);
 	const posted =

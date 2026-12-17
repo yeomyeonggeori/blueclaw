@@ -20,7 +20,8 @@
 			"deliveryID",
 			"replyTargetID",
 			"isFinal",
-			"handoffID"
+			"handoffID",
+			"reply"
 		],
 		"deliveryEnded": [
 			"deliveryID"
@@ -31,6 +32,13 @@
 		"handoffEnded": [
 			"sessionId",
 			"handoffID"
+		],
+		"message": [
+			"messageID",
+			"replyTargetID",
+			"isThread",
+			"context",
+			"answeredChoice"
 		],
 		"undelivered": [
 			"deliveryID",

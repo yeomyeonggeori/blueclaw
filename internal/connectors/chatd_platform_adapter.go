@@ -91,15 +91,8 @@ func (adapter ChatdPlatformAdapter) SendReply(ctx context.Context, replyTarget R
 		ReplyTargetID:      replyTarget.ReplyTargetID,
 		AnsweringMessageID: replyTarget.AnsweringMessageID,
 		Message:            reply.Message,
-		TaskRunID:          reply.TaskRunID,
-		ReplyKind:          reply.ReplyKind,
-		RawEventID:         reply.RawEventID,
-		OutboxID:           reply.OutboxID,
 		Attachments:        outboundReplyAttachments(reply.Attachments),
-		RecoveryActions:    reply.RecoveryActions,
-		FailureNotice:      reply.FailureNotice,
-		IsRawFailure:       isRawFailureNotice(reply.FailureNotice),
-		Interaction:        reply.Interaction,
+		ReplyFacts:         FactsOfReply(reply),
 	}, &response)
 	if errorValue != nil {
 		return "", errorValue

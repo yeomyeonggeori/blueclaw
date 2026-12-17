@@ -10,10 +10,11 @@ import (
 const MessageMetaKey = "kim.intern/message"
 
 type MessageContext struct {
-	MessageID     string                    `json:"messageID,omitempty"`
-	ReplyTargetID string                    `json:"replyTargetID,omitempty"`
-	IsThread      bool                      `json:"isThread,omitempty"`
-	Context       connectors.VisibleContext `json:"context"`
+	MessageID      string                     `json:"messageID,omitempty"`
+	ReplyTargetID  string                     `json:"replyTargetID,omitempty"`
+	IsThread       bool                       `json:"isThread,omitempty"`
+	Context        connectors.VisibleContext  `json:"context"`
+	AnsweredChoice *connectors.AnsweredChoice `json:"answeredChoice,omitempty"`
 }
 
 func MessageContextFromMeta(meta map[string]any) MessageContext {

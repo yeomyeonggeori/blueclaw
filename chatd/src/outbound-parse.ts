@@ -1,4 +1,5 @@
 import { MalformedRequest, parseKeptAttachment } from "./personal/parse.ts";
+import type { AttachmentAlreadyKept } from "./outgoing-attachment.ts";
 import type {
 	AskChoiceOptionDocument,
 	AskInteractionDocument,
@@ -52,6 +53,21 @@ function optionalArray(record: Record<string, unknown>, field: string): unknown[
 	return Array.isArray(value) ? value : [];
 }
 
+type PostedAttachments = { attachments: ReplyAttachmentDocument[]; keptAttachments: AttachmentAlreadyKept[] };
+
+function attachmentsIn(record: Record<string, unknown>): PostedAttachments {
+	const entries = optionalArray(record, "attachments").map((entry) => requireRecord(entry, "attachment"));
+	return {
+		attachments: entries.filter((entry) => !("address" in entry)).map(parseReplyAttachment),
+		keptAttachments: entries.filter((entry) => "address" in entry).map(parseKeptAttachment),
+	};
+}
+
+function postedMessageIn(record: Record<string, unknown>, posted: PostedAttachments): string {
+	const carriesFiles = posted.attachments.length + posted.keptAttachments.length > 0;
+	return carriesFiles ? (optionalString(record, "message") ?? "") : requireString(record, "message");
+}
+
 function parseReplyAttachment(value: unknown): ReplyAttachmentDocument {
 	const record = requireRecord(value, "reply attachment");
 	return {
@@ -93,15 +109,16 @@ function parseAskInteraction(value: unknown): AskInteractionDocument {
 export function parseReplySendRequest(value: unknown): ReplySendRequest {
 	const record = requireRecord(value, "reply.send request");
 	const interactionValue = record.interaction;
+	const posted = attachmentsIn(record);
 	return {
 		replyTargetID: requireString(record, "replyTargetID"),
 		answeringMessageID: optionalString(record, "answeringMessageID"),
-		message: requireString(record, "message"),
+		message: postedMessageIn(record, posted),
 		taskRunID: optionalString(record, "taskRunID"),
 		replyKind: optionalString(record, "replyKind"),
 		rawEventID: optionalString(record, "rawEventID"),
 		outboxID: optionalString(record, "outboxID"),
-		attachments: optionalArray(record, "attachments").map(parseReplyAttachment),
+		...posted,
 		interaction: interactionValue === undefined ? undefined : parseAskInteraction(interactionValue),
 		isError: hasFailureNotice(record.failureNotice),
 		isRawFailure: record.isRawFailure === true,
@@ -166,15 +183,13 @@ export function parseHistoryFetchRequest(value: unknown): HistoryFetchRequest {
 
 export function parseMessageEditRequest(value: unknown): MessageEditRequest {
 	const record = requireRecord(value, "message.edit request");
-	const attachments = optionalArray(record, "attachments").map((entry) => requireRecord(entry, "attachment"));
 	return {
 		replyTargetID: optionalString(record, "replyTargetID") ?? "",
 		messageID: requireString(record, "messageID"),
 		message: requireString(record, "message"),
 		requesterPubkeyHex: optionalString(record, "requesterPubkeyHex"),
 		readAsRequester: record.readAsRequester === true,
-		attachments: attachments.filter((entry) => !("address" in entry)).map(parseReplyAttachment),
-		keptAttachments: attachments.filter((entry) => "address" in entry).map(parseKeptAttachment),
+		...attachmentsIn(record),
 	};
 }
 
@@ -279,14 +294,13 @@ function parseInputAttachment(value: unknown): InputAttachmentDocument {
 
 export function parseMessagePostRequest(value: unknown): MessagePostRequest {
 	const record = requireRecord(value, "message.post request");
-	const attachments = optionalArray(record, "attachments").map((entry) => requireRecord(entry, "attachment"));
+	const posted = attachmentsIn(record);
 	const request: MessagePostRequest = {
 		threadID: optionalString(record, "threadID"),
 		channelID: optionalString(record, "channelID"),
 		channelName: optionalString(record, "channelName"),
-		message: attachments.length > 0 ? (optionalString(record, "message") ?? "") : requireString(record, "message"),
-		attachments: attachments.filter((entry) => !("address" in entry)).map(parseReplyAttachment),
-		keptAttachments: attachments.filter((entry) => "address" in entry).map(parseKeptAttachment),
+		message: postedMessageIn(record, posted),
+		...posted,
 	};
 	if (!request.threadID && !request.channelID && !request.channelName) {
 		throw new Error("message.post requires threadID, channelID, or channelName");

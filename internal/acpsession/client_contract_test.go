@@ -47,6 +47,7 @@ func clientContractDeclared() clientContract {
 		},
 		Fields: map[string][]string{
 			"delivery":      jsonFieldNamesOf(Delivery{}),
+			"message":       jsonFieldNamesOf(MessageContext{}),
 			"delivered":     jsonFieldNamesOf(DeliveredReport{}),
 			"undelivered":   jsonFieldNamesOf(UndeliveredReport{}),
 			"deliveryEnded": jsonFieldNamesOf(DeliveryEndedNotice{}),

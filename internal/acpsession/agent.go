@@ -363,6 +363,7 @@ func inboundEventOf(messageContext MessageContext, launchRequest agentruntime.Ta
 		InputParts:       append([]agentcontract.AgentPart{}, launchRequest.InputParts...),
 		ResponseLanguage: launchRequest.ResponseLanguage,
 		Context:          visibleContext,
+		AnsweredChoice:   messageContext.AnsweredChoice,
 	}
 }
 
