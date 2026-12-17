@@ -4,6 +4,7 @@ import {
 	optionalLoopbackTypingURL,
 	optionalLoopbackWithdrawalsURL,
 	optionalLoopbackAttachmentsURL,
+	optionalLoopbackChangesURL,
 	parseCredentialAnswers,
 	parseMediaSource,
 	parseChannelChange,
@@ -210,6 +211,7 @@ export const personCapabilities: Record<string, PersonCapability> = {
 			optionalLoopbackTypingURL(request),
 			optionalLoopbackWithdrawalsURL(request),
 			optionalLoopbackAttachmentsURL(request),
+			optionalLoopbackChangesURL(request),
 		);
 		return {};
 	},

@@ -109,6 +109,7 @@ function watchTellingInto(typed: Typing[], participants: string[], channelID: st
 		tell: async () => {},
 		tellWithdrawal: async () => {},
 		tellAttachments: async () => {},
+		tellChange: async () => {},
 		tellTyping: async (_url, typing) => {
 			typed.push(typing);
 		},
@@ -185,6 +186,7 @@ describe("typing against a relay", () => {
 			tell: async () => {},
 			tellWithdrawal: async () => {},
 			tellAttachments: async () => {},
+			tellChange: async () => {},
 			tellTyping: async (_url, typing) => {
 				typed.push(typing);
 			},

@@ -125,9 +125,10 @@ class BuzzPersonalGateway implements PersonalGateway {
 		typingURL?: string,
 		withdrawalsURL?: string,
 		attachmentsURL?: string,
+		changesURL?: string,
 	): Promise<void> {
 		this.require(actor);
-		await this.arrivals.watch(actor.secret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		await this.arrivals.watch(actor.secret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL, changesURL);
 	}
 
 	async announceTyping(actor: ActorCredential, conversationID: string, threadRootID?: string): Promise<void> {
