@@ -295,6 +295,7 @@ export interface PersonalGateway {
 		typingURL?: string,
 		withdrawalsURL?: string,
 		attachmentsURL?: string,
+		changesURL?: string,
 	): Promise<void>;
 	announceTyping(actor: ActorCredential, conversationID: string, threadRootID?: string): Promise<void>;
 }

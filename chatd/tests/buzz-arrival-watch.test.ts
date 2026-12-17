@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { BuzzArrivalWatch, type Arrival, type AttachmentNaming, type Typing, type Withdrawal } from "../src/personal/buzz-arrival-watch.ts";
+import { BuzzArrivalWatch, type Arrival, type AttachmentNaming, type Change, type Typing, type Withdrawal } from "../src/personal/buzz-arrival-watch.ts";
 import { EDIT_MESSAGE_KIND } from "../src/adapters/buzz/types.ts";
 import {
 	MalformedRequest,
@@ -13,7 +13,7 @@ import {
 import type { BuzzRelayClient } from "../src/adapters/buzz/relay-client.ts";
 import { RelayLoginRefused } from "../src/adapters/buzz/relay-connection.ts";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
-import { channelMessagePageOf, type UserConversation } from "../src/adapters/buzz/user-session.ts";
+import { channelMessagePageOf, pubkeyFromSecret, type UserConversation } from "../src/adapters/buzz/user-session.ts";
 import { personalMessageOf } from "../src/personal/personal-message.ts";
 import { publisherClockAllowanceSeconds } from "../src/adapters/buzz/publisher-clock.ts";
 
@@ -23,6 +23,7 @@ const arrivalsURL = "http://127.0.0.1:18091/arrived";
 const typingURL = "http://127.0.0.1:18091/typing";
 const withdrawalsURL = "http://127.0.0.1:18091/withdrawn";
 const attachmentsURL = "http://127.0.0.1:18091/attachments";
+const changesURL = "http://127.0.0.1:18091/changed";
 const startedAt = 1_800_000_000_000;
 
 type FakeRelay = BuzzRelayClient & {
@@ -112,6 +113,7 @@ function harness(
 	const typed: Typing[] = [];
 	const withdrawn: Withdrawal[] = [];
 	const named: AttachmentNaming[] = [];
+	const changed: Change[] = [];
 	let now = startedAt;
 	const watch = new BuzzArrivalWatch({
 		openRelay: (secret) => {
@@ -135,6 +137,9 @@ function harness(
 		tellAttachments: async (_url, naming) => {
 			named.push(naming);
 		},
+		tellChange: async (_url, change) => {
+			changed.push(change);
+		},
 		now: () => now,
 		agentExternalID,
 	});
@@ -145,6 +150,7 @@ function harness(
 		typed,
 		withdrawn,
 		named,
+		changed,
 		advance: (milliseconds: number) => {
 			now += milliseconds;
 		},
@@ -447,6 +453,7 @@ describe("watching a person's conversations for arriving messages", () => {
 			tellTyping: async () => {},
 			tellWithdrawal: async () => {},
 			tellAttachments: async () => {},
+			tellChange: async () => {},
 			now: () => startedAt,
 		});
 
@@ -816,5 +823,66 @@ describe("telling the relay which files a message names", () => {
 		const actor = { kind: "nostr", secret: aliceSecret };
 		expect(optionalLoopbackAttachmentsURL(parsePersonRequest({ actor, attachmentsURL }))).toBe(attachmentsURL);
 		expect(() => optionalLoopbackAttachmentsURL(parsePersonRequest({ actor, attachmentsURL: "http://relay.example.com/attachments" }))).toThrow(MalformedRequest);
+	});
+});
+
+describe("watching a person's conversations for changes to what is already there", () => {
+	function reaction(id: string, channelID: string, author: string, createdAtMilliseconds: number): BuzzEvent {
+		return { ...message(id, channelID, author, createdAtMilliseconds), kind: 7, content: "+", tags: [["h", channelID], ["e", "m-1"]] };
+	}
+
+	test("a reaction tells everyone in the conversation once that its messages changed, however many watchers hear it", async () => {
+		const dm = conversation("dm-1", ["alice", "bob"]);
+		const { watch, relays, changed, now } = harness(new Map([[aliceSecret, [dm]], [bobSecret, [dm]]]));
+		await watch.watch(aliceSecret, arrivalsURL, "", "", "", changesURL);
+		await watch.watch(bobSecret, arrivalsURL, "", "", "", changesURL);
+		const liked = reaction("r-1", "dm-1", "bob", now());
+		deliverTo(openedRelay(relays, aliceSecret), "dm-1", liked);
+		deliverTo(openedRelay(relays, bobSecret), "dm-1", liked);
+
+		expect(changed).toEqual([{ subject: "message", conversationID: "dm-1", authorExternalID: "bob", recipientExternalIDs: ["alice", "bob"] }]);
+	});
+
+	test("an edit, a deletion and a withdrawn reaction are changes to messages, and a renamed channel a change to the channel", async () => {
+		const { watch, relays, changed, now } = harness(new Map([[aliceSecret, [group("group-1", ["alice", "bob"])]]]));
+		await watch.watch(aliceSecret, arrivalsURL, "", "", "", changesURL);
+		const relay = openedRelay(relays, aliceSecret);
+		deliverTo(relay, "group-1", { ...message("e-1", "group-1", "bob", now()), kind: 40003, tags: [["h", "group-1"], ["e", "m-1"]] });
+		deliverTo(relay, "group-1", deletion("d-1", "group-1", "bob", "m-1", now()));
+		deliverTo(relay, "group-1", { ...message("u-1", "group-1", "bob", now()), kind: 5, tags: [["h", "group-1"], ["e", "r-1"], ["k", "7"]] });
+		deliverTo(relay, "group-1", { ...message("t-1", "group-1", "bob", now()), kind: 9002, tags: [["h", "group-1"], ["name", "회의실"]] });
+
+		expect(changed.map(({ subject }) => subject)).toEqual(["message", "message", "message", "channel"]);
+	});
+
+	test("someone added to a channel hears that their channels changed, and nobody else is told", async () => {
+		const { watch, relays, changed, now } = harness(new Map([[aliceSecret, []]]));
+		await watch.watch(aliceSecret, arrivalsURL, "", "", "", changesURL);
+		const membership = openedRelay(relays, aliceSecret).subscriptions.find(({ filters }) =>
+			(filters as { kinds?: number[] }[])[0]?.kinds?.includes(44100),
+		);
+		const alice = pubkeyFromSecret(aliceSecret);
+		membership?.onEvent({ ...message("added-1", "group-9", "relay", now()), kind: 44100, tags: [["h", "group-9"], ["p", alice]] });
+
+		expect(changed).toEqual([{ subject: "channel", conversationID: "group-9", authorExternalID: "relay", recipientExternalIDs: [alice] }]);
+	});
+
+	test("watches for no reaction and tells no change when the relay gave no address for changes", async () => {
+		const { watch, relays, changed, now } = harness(new Map([[aliceSecret, [conversation("dm-1", ["alice", "bob"])]]]));
+		await watch.watch(aliceSecret, arrivalsURL);
+		const relay = openedRelay(relays, aliceSecret);
+		const watchedKinds = relay.subscriptions.flatMap(({ filters }) => (filters as { kinds?: number[] }[]).flatMap((filter) => filter.kinds ?? []));
+		deliverTo(relay, "dm-1", reaction("r-1", "dm-1", "bob", now()));
+
+		expect(watchedKinds).not.toContain(7);
+		expect(changed).toEqual([]);
+	});
+
+	test("an old change heard again on subscribing is not told", async () => {
+		const { watch, relays, changed, now } = harness(new Map([[aliceSecret, [conversation("dm-1", ["alice", "bob"])]]]));
+		await watch.watch(aliceSecret, arrivalsURL, "", "", "", changesURL);
+		deliverTo(openedRelay(relays, aliceSecret), "dm-1", reaction("r-old", "dm-1", "bob", now() - 60 * 60_000));
+
+		expect(changed).toEqual([]);
 	});
 });
