@@ -794,11 +794,51 @@ describe("telling the relay which files a message names", () => {
 		await watch.watch(aliceSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
 		deliverTo(relays.get(aliceSecret)!, "dm-1", edit("e-1", "dm-1", "alice", "m-1", [secondFile], now()));
 		deliverTo(relays.get(aliceSecret)!, "dm-1", edit("e-2", "dm-1", "alice", "m-1", [], now()));
+		await Bun.sleep(0);
 		expect(told).toEqual([]);
 		expect(named).toEqual([
 			{ conversationID: "dm-1", messageID: "m-1", digests: [secondFile] },
 			{ conversationID: "dm-1", messageID: "m-1", digests: [] }
 		]);
+	});
+
+	test("an older message heard after its edit does not take back the file the edit added", async () => {
+		const { watch, relays, named, now } = watchingOneDM();
+		await watch.watch(aliceSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		const relay = openedRelay(relays, aliceSecret);
+		const posted = carrying(message("m-1", "dm-1", "alice", now() - 2_000), [firstFile]);
+		deliverTo(relay, "dm-1", edit("e-1", "dm-1", "alice", "m-1", [firstFile, secondFile], now()));
+		deliverTo(relay, "dm-1", posted);
+		await Bun.sleep(0);
+		expect(named).toEqual([{ conversationID: "dm-1", messageID: "m-1", digests: [firstFile, secondFile] }]);
+	});
+
+	test("what one message names reaches the relay in the order it was heard, however slowly the relay answers", async () => {
+		const relay = fakeRelay();
+		const relayAnswered: AttachmentNaming[] = [];
+		const firstAnswer = Promise.withResolvers<void>();
+		const answers = [firstAnswer.promise, Promise.resolve()];
+		const watch = new BuzzArrivalWatch({
+			openRelay: () => relay,
+			listConversations: async () => [conversation("dm-1", ["alice", "bob"])],
+			tell: async () => {},
+			tellTyping: async () => {},
+			tellWithdrawal: async () => {},
+			tellChange: async () => {},
+			tellAttachments: async (_url, naming) => {
+				await answers.shift();
+				relayAnswered.push(naming);
+			},
+			now: () => startedAt,
+		});
+		await watch.watch(aliceSecret, arrivalsURL, typingURL, withdrawalsURL, attachmentsURL);
+		deliverTo(relay, "dm-1", carrying(message("m-1", "dm-1", "alice", startedAt), [firstFile]));
+		deliverTo(relay, "dm-1", deletion("d-1", "dm-1", "alice", "m-1", startedAt));
+		await Bun.sleep(0);
+		expect(relayAnswered).toEqual([]);
+		firstAnswer.resolve();
+		await Bun.sleep(0);
+		expect(relayAnswered.map((naming) => naming.digests)).toEqual([[firstFile], []]);
 	});
 
 	test("a deleted message names nothing, and a taken-back reaction is no message", async () => {
