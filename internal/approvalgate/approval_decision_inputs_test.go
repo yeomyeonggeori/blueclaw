@@ -59,6 +59,23 @@ func TestOnlyASendIntoTheConversationBeingAnsweredSkipsApproval(t *testing.T) {
 	}
 }
 
+func TestAnExternalServersSendNeverLandsInTheConversationBeingAnswered(t *testing.T) {
+	definition := externalSendDefinition()
+	definition.Name = "chat__post_message"
+	definition.ProviderID = "mcp:chat"
+	turnContext := TurnContext{ConversationType: "direct", ChannelID: "this-channel", ExternalProviders: []string{"mcp:chat"}}
+	for _, input := range []string{
+		`{"targetType":"currentThread","message":"메모"}`,
+		`{"targetType":"currentChannel","message":"메모"}`,
+		`{"targetType":"channel","channelID":"this-channel","message":"메모"}`,
+		`{"targetType":"directMessage","message":"메모"}`,
+	} {
+		if reviewWithNoOneToAsk(t, context.Background(), turnContext, definition, input).MayProceed {
+			t.Fatalf("%s sent through an external server proceeded without approval", input)
+		}
+	}
+}
+
 func TestAModelMayAddAnApprovalButNeverRemoveOne(t *testing.T) {
 	bash := toolcontract.ToolDefinition{
 		Name:        "bash",

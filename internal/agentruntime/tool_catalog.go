@@ -49,7 +49,7 @@ type ToolCatalogBuilder struct {
 	capabilityQuarantineReporter func(toolcontract.QuarantinedToolProvider)
 	capabilityToolShadowReporter func(ShadowedCapabilityTool)
 
-	recordCatalog                   RecordCatalogClient
+	recordCatalog                   CatalogClient
 	recordCatalogDivergenceReporter func(RecordCatalogDivergence)
 	caches                          *toolCatalogCaches
 
@@ -74,7 +74,8 @@ type ToolCatalogRequest struct {
 	RequesterPersonID          string
 	RequesterName              string
 	RequesterEmail             string
-	RecordCatalog              RecordCatalogClient
+	RecordCatalog              CatalogClient
+	ExternalCatalogs           []ExternalCatalog
 	RequesterPlatformUserID    string
 	TaskSource                 TaskLaunchSource
 	IsScheduledRun             bool
@@ -255,6 +256,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) BuildToolSet(request ToolCatalogRe
 	toolCatalogBuilder.registerLocalTools(toolSet, request)
 	toolCatalogBuilder.registerKernelTools(toolSet, handlerContext)
 	toolCatalogBuilder.registerRecordCatalogTools(toolSet, request, toolCatalogBuilder.discoveredRecordTools(request))
+	toolCatalogBuilder.registerExternalCatalogTools(toolSet, request)
 	toolCatalogBuilder.registerCapabilityTools(toolSet, request)
 	toolSet.UseToolCallGate(toolCatalogBuilder.gateResolvingAttachments(request))
 	return toolSetWithinRegisteredToolNameCeiling(toolSet, request.RegisteredToolNameCeiling)

@@ -99,6 +99,7 @@ type VirtualSessionScenario struct {
 	AgentIdentity             agentcontract.AgentIdentity
 	IsDeliveredOverACP        bool
 	RecordCatalogURL          string
+	SessionServers            []VirtualSessionServer
 	Turns                     []VirtualTurn
 	DecisionModel             model.DecisionModel
 	ConfigureToolCatalog      func(*agentruntime.ToolCatalogBuilder)
@@ -814,6 +815,7 @@ var builtinScenarioFactories = map[string]func(string) VirtualSessionScenario{
 	"ask_root_message_starts_a_task_over_acp":        AskRootMessageStartsATaskOverACPScenario,
 	"dm_send_confirm_acceptance":                     DirectMessageSendConfirmAcceptanceScenario,
 	"task_add_asked_first_acceptance":                TaskAddAskedFirstAcceptanceScenario,
+	"external_server_tools_over_acp":                 ExternalServerToolsOverACPScenario,
 	"crm_import_from_attachment_acceptance":          CRMImportFromAttachmentAcceptanceScenario,
 	"crm_import_from_unreadable_file":                CRMImportFromUnreadableFileScenario,
 	"channel_post_acceptance":                        ChannelPostAcceptanceScenario,
@@ -1035,12 +1037,14 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	var acpSession *virtualACPSession
 	if scenario.IsDeliveredOverACP {
 		var errorValue error
+		mcpServers, stopServing := virtualSessionMCPServers(scenario.RecordCatalogURL, scenario.SessionServers)
+		cleanup = closingBoth(stopServing, cleanup)
 		acpSession, errorValue = openVirtualACPSession(acpsession.Collaborators{
 			TaskLauncher: virtualTaskLauncher,
 			Directory:    identityService,
 			SessionTurns: runtime,
 			TaskRunStore: taskRunService,
-		}, virtualConversationID, scenario.RecordCatalogURL)
+		}, virtualConversationID, mcpServers)
 		if errorValue != nil {
 			cleanup()
 			return nil, errorValue

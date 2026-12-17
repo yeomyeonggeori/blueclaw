@@ -102,6 +102,7 @@ func (agent *Agent) resumeParkedRun(ctx context.Context, sessionID acp.SessionId
 	requester := sessionContext.Requester
 	addressing := sessionContext.Addressing
 	delivery.ReplyTargetID = firstNonEmpty(taskRun.OriginReplyTargetID, addressing.ReplyTargetID)
+	catalogs := agent.sessionCatalogs(sessionID)
 	launchRequest := agentruntime.TaskLaunchRequest{
 		Source:                 agentruntime.TaskLaunchSourceConnector,
 		SourceReference:        "acp:answered:" + taskRun.TaskRunID,
@@ -110,6 +111,8 @@ func (agent *Agent) resumeParkedRun(ctx context.Context, sessionID acp.SessionId
 		RequesterCallingName:   requester.CallingName,
 		RequesterHandle:        requester.Handle,
 		RequesterEmail:         requester.Email,
+		RecordCatalog:          catalogs.Record,
+		ExternalCatalogs:       catalogs.External,
 		IsRuntimeRestartResume: true,
 		ExistingTaskRunID:      taskRun.TaskRunID,
 		SettledCalls:           answer.SettledCalls,

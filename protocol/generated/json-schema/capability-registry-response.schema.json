@@ -131,11 +131,12 @@
         "additionalProperties": false,
         "properties": {
           "answeredBy": {
-            "description": "Which of three things holds the answer: the record, a service on the company machine, or a runtime beside the agent. A caller with no runtime of its own, a public API among them, refuses local rather than forwarding it.",
+            "description": "Which of four things holds the answer: the record, a service on the company machine, a runtime beside the agent, or an external server the company installed, reached through the session server that listed the tool. A caller with no runtime of its own, a public API among them, refuses local rather than forwarding it.",
             "enum": [
               "record",
               "company",
-              "local"
+              "local",
+              "external"
             ],
             "type": "string"
           },
@@ -444,11 +445,12 @@
         "additionalProperties": false,
         "properties": {
           "answeredBy": {
-            "description": "Which of three things holds the answer: the record, a service on the company machine, or a runtime beside the agent. A caller with no runtime of its own, a public API among them, refuses local rather than forwarding it.",
+            "description": "Which of four things holds the answer: the record, a service on the company machine, a runtime beside the agent, or an external server the company installed, reached through the session server that listed the tool. A caller with no runtime of its own, a public API among them, refuses local rather than forwarding it.",
             "enum": [
               "record",
               "company",
-              "local"
+              "local",
+              "external"
             ],
             "type": "string"
           },

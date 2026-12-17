@@ -76,10 +76,11 @@ type Idempotency struct {
 	Scope     string `json:"scope,omitempty"`
 }
 
-// Which of three things holds a tool's answer, as protocol/src/capability.ts
+// Which of four things holds a tool's answer, as protocol/src/capability.ts
 // spells them.
 const (
-	AnsweredByRecord  = "record"
-	AnsweredByCompany = "company"
-	AnsweredByLocal   = "local"
+	AnsweredByRecord   = "record"
+	AnsweredByCompany  = "company"
+	AnsweredByLocal    = "local"
+	AnsweredByExternal = "external"
 )

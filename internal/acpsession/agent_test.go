@@ -551,6 +551,28 @@ func TestATurnIsGivenTheCatalogTheSessionNamed(t *testing.T) {
 	}
 }
 
+func TestEveryFurtherServerTheSessionNamesIsAnExternalCatalog(t *testing.T) {
+	launcher := &recordingLauncher{reply: "네"}
+	connection, _ := connectedPair(t, launcher, &recordingClient{})
+	sessionID := openSessionNamingTheCatalog(t, connection,
+		sessionMeta("sample@example.test", "conversation-1"),
+		[]acp.McpServer{
+			{Http: &acp.McpServerHttpInline{Name: "internkim", Url: "http://127.0.0.1:18091/mcp/session-1", Headers: []acp.HttpHeader{}}},
+			{Http: &acp.McpServerHttpInline{Name: "calendar", Url: "http://127.0.0.1:18092/external/calendar", Headers: []acp.HttpHeader{}}},
+		},
+	)
+
+	promptForTest(t, connection, sessionID)
+
+	launched := theOnlyLaunch(t, launcher)
+	if launched.RecordCatalog == nil {
+		t.Fatal("the first server stopped being the record's catalog")
+	}
+	if len(launched.ExternalCatalogs) != 1 || launched.ExternalCatalogs[0].Name != "calendar" || launched.ExternalCatalogs[0].Client == nil {
+		t.Fatalf("the second server reached the turn as %+v", launched.ExternalCatalogs)
+	}
+}
+
 func TestATurnIsGivenNoCatalogWhenTheSessionNamedNone(t *testing.T) {
 	launcher := &recordingLauncher{reply: "네"}
 	connection, _ := connectedPair(t, launcher, &recordingClient{})

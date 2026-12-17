@@ -52,12 +52,12 @@ func (routes *SessionRoutes) routeFor(platform string, conversationID string) (s
 	return route, isFound
 }
 
-func (routes *SessionRoutes) RecordCatalogFor(platform string, conversationID string) agentruntime.RecordCatalogClient {
+func (routes *SessionRoutes) SessionCatalogsFor(platform string, conversationID string) agentruntime.SessionCatalogs {
 	route, isFound := routes.routeFor(platform, conversationID)
 	if !isFound {
-		return nil
+		return agentruntime.SessionCatalogs{}
 	}
-	return route.agent.sessionCatalog(route.sessionID)
+	return route.agent.sessionCatalogs(route.sessionID)
 }
 
 func (routes *SessionRoutes) Serves(platform string, conversationID string) bool {

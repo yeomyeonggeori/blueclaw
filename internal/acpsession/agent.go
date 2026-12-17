@@ -49,22 +49,31 @@ type PersonDirectory interface {
 type openSession struct {
 	context           SessionContext
 	workspaceRootPath string
-	recordCatalog     *mcp.RecordCatalog
+	recordCatalog     *mcp.Catalog
+	externalCatalogs  []*mcp.Catalog
 }
 
 // A nil pointer put in an interface is not a nil interface, and the caller
 // checks the interface.
-func (session openSession) catalog() agentruntime.RecordCatalogClient {
+func (session openSession) catalog() agentruntime.CatalogClient {
 	if session.recordCatalog == nil {
 		return nil
 	}
 	return session.recordCatalog
 }
 
-func (agent *Agent) sessionCatalog(sessionID acp.SessionId) agentruntime.RecordCatalogClient {
+func (session openSession) catalogs() agentruntime.SessionCatalogs {
+	external := make([]agentruntime.ExternalCatalog, 0, len(session.externalCatalogs))
+	for _, catalog := range session.externalCatalogs {
+		external = append(external, agentruntime.ExternalCatalog{Name: catalog.Name(), Client: catalog})
+	}
+	return agentruntime.SessionCatalogs{Record: session.catalog(), External: external}
+}
+
+func (agent *Agent) sessionCatalogs(sessionID acp.SessionId) agentruntime.SessionCatalogs {
 	agent.mutex.RLock()
 	defer agent.mutex.RUnlock()
-	return agent.sessions[sessionID].catalog()
+	return agent.sessions[sessionID].catalogs()
 }
 
 type Agent struct {
@@ -181,16 +190,17 @@ func (agent *Agent) LoadSession(ctx context.Context, request acp.LoadSessionRequ
 }
 
 func (agent *Agent) openSession(sessionID acp.SessionId, sessionContext SessionContext, workspaceRootPath string, mcpServers []acp.McpServer) {
-	recordCatalog := mcp.NewRecordCatalog(recordCatalogAddressOf(mcpServers))
+	recordAddress, externalAddresses := catalogAddressesOf(mcpServers)
 	agent.mutex.Lock()
 	replaced := agent.sessions[sessionID]
 	agent.sessions[sessionID] = openSession{
 		context:           sessionContext,
 		workspaceRootPath: workspaceRootPath,
-		recordCatalog:     recordCatalog,
+		recordCatalog:     mcp.NewCatalog(recordAddress),
+		externalCatalogs:  externalCatalogsAt(externalAddresses),
 	}
 	agent.mutex.Unlock()
-	closeRecordCatalog(replaced.recordCatalog)
+	closeCatalogs(append([]*mcp.Catalog{replaced.recordCatalog}, replaced.externalCatalogs...))
 	agent.sessionRoutes.hold(sessionContext, sessionID, agent)
 	agent.logger.Info("acpsession.opened",
 		"sessionID", string(sessionID),
@@ -315,6 +325,7 @@ func (agent *Agent) taskLaunchRequestFor(session openSession, sessionID acp.Sess
 		RequesterHandle:         requester.Handle,
 		RequesterEmail:          requester.Email,
 		RecordCatalog:           session.catalog(),
+		ExternalCatalogs:        session.catalogs().External,
 		OriginReplyTargetID:     replyTargetID,
 		OriginIsThread:          messageContext.isThread(addressing),
 		ProfileName:             defaultProfileName,
@@ -355,10 +366,11 @@ func inboundEventOf(messageContext MessageContext, launchRequest agentruntime.Ta
 	}
 }
 
-// The company's catalog is named by whoever opened the session. A turn that
-// arrived any other way is given none, and answers from what capabilityd
-// offers.
-func recordCatalogAddressOf(mcpServers []acp.McpServer) mcp.RecordCatalogAddress {
+// Every server is named by whoever opened the session, the company's record
+// first and each external server after it. A turn that arrived any other way is
+// given none, and answers from what capabilityd offers.
+func catalogAddressesOf(mcpServers []acp.McpServer) (mcp.CatalogAddress, []mcp.CatalogAddress) {
+	addresses := []mcp.CatalogAddress{}
 	for _, server := range mcpServers {
 		if server.Http == nil {
 			continue
@@ -367,16 +379,30 @@ func recordCatalogAddressOf(mcpServers []acp.McpServer) mcp.RecordCatalogAddress
 		for _, header := range server.Http.Headers {
 			headers[header.Name] = header.Value
 		}
-		return mcp.RecordCatalogAddress{Name: server.Http.Name, URL: server.Http.Url, Headers: headers}
+		addresses = append(addresses, mcp.CatalogAddress{Name: server.Http.Name, URL: server.Http.Url, Headers: headers})
 	}
-	return mcp.RecordCatalogAddress{}
+	if len(addresses) == 0 {
+		return mcp.CatalogAddress{}, nil
+	}
+	return addresses[0], addresses[1:]
 }
 
-func closeRecordCatalog(recordCatalog *mcp.RecordCatalog) {
-	if recordCatalog == nil {
-		return
+func externalCatalogsAt(addresses []mcp.CatalogAddress) []*mcp.Catalog {
+	catalogs := []*mcp.Catalog{}
+	for _, address := range addresses {
+		if catalog := mcp.NewCatalog(address); catalog != nil {
+			catalogs = append(catalogs, catalog)
+		}
 	}
-	_ = recordCatalog.Close()
+	return catalogs
+}
+
+func closeCatalogs(catalogs []*mcp.Catalog) {
+	for _, catalog := range catalogs {
+		if catalog != nil {
+			_ = catalog.Close()
+		}
+	}
 }
 
 const defaultProfileName = "default"

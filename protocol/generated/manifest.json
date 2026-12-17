@@ -1,5 +1,5 @@
 {
-  "aggregateHash": "50dd8016e313a77e9d8e52e730587814f30f3d015af6b6cd85a95b3efc45db4b",
+  "aggregateHash": "0369920c6aaebf949f85be67a3be48e62ccc215c1e3c0e4a393c76e98b9c7af1",
   "protocolVersion": "0.4.0",
   "schemas": [
     {
@@ -14,12 +14,12 @@
     },
     {
       "fileName": "capability-descriptor.schema.json",
-      "hash": "f1d866e752fe209c6b34d4fa8806b82b1d66845ddfb927b3616f3ac6d672d346",
+      "hash": "b2378cd8a33963ffffb59d57c5d0242f4061b9e5d9bec61edcd8e21fe49087f0",
       "name": "capability-descriptor"
     },
     {
       "fileName": "capability-registry-response.schema.json",
-      "hash": "1b6c49697d7aa8834ec61c12857f22c7f55b478f8d39495a54b3270d2f863a7d",
+      "hash": "59a2785ff87b455b9cd09191085a91c235e63a4d6df545300cfa72966707a979",
       "name": "capability-registry-response"
     },
     {

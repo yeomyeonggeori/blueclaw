@@ -196,7 +196,7 @@ func newApplicationComponents(runtimeConfiguration config.RuntimeConfiguration, 
 	components.connectorEventHandler = httpserver.NewConnectorEventHandler(components.connectorRuntime, inbound.admitsConnectorHTTPEvent())
 	components.acpSessionServer = newACPSessionServer(inbound, components.kernel, components.directory, components.taskLauncher, components.connectorRuntime, components.services.taskRunService, components.trustedClock, logger)
 	if rehearser != nil && components.acpSessionServer != nil {
-		rehearser.UseRecordCatalogs(components.acpSessionServer.RecordCatalogFor)
+		rehearser.UseSessionCatalogs(components.acpSessionServer.SessionCatalogsFor)
 	}
 	logger.Info("application.initializing", "stage", "router")
 	components.protocolIdentity = newProtocolIdentity(runtimeConfiguration, components.kernel.capabilityClient)

@@ -68,7 +68,8 @@ type TaskLaunchRequest struct {
 	RequesterCallingName       string
 	RequesterHandle            string
 	RequesterEmail             string
-	RecordCatalog              RecordCatalogClient
+	RecordCatalog              CatalogClient
+	ExternalCatalogs           []ExternalCatalog
 	RequesterPlatformUserID    string
 	IsRuntimeRestartResume     bool
 	ExistingTaskRunID          string
@@ -799,10 +800,11 @@ func launchStepTaskEventName(status string) string {
 
 func (taskLauncher *TaskLauncher) toolCatalogRequestForLaunch(request TaskLaunchRequest, profileName string) ToolCatalogRequest {
 	return ToolCatalogRequest{
-		ProfileName:   profileName,
-		Prompt:        request.Prompt,
-		RecordCatalog: request.RecordCatalog,
-		Rehearsal:     taskLauncher.rehearsal,
+		ProfileName:      profileName,
+		Prompt:           request.Prompt,
+		RecordCatalog:    request.RecordCatalog,
+		ExternalCatalogs: request.ExternalCatalogs,
+		Rehearsal:        taskLauncher.rehearsal,
 		ToolCallGate: taskLauncher.toolCallGateFor(approvalgate.TurnContext{
 			RequesterPersonID: request.RequesterPersonID,
 			RequesterEmail:    request.RequesterEmail,
@@ -815,6 +817,7 @@ func (taskLauncher *TaskLauncher) toolCatalogRequestForLaunch(request TaskLaunch
 			ConversationType:  request.ConversationType,
 			ChannelID:         request.ConversationChannelID,
 			ReplyTargetID:     request.ReplyTargetID,
+			ExternalProviders: externalCatalogProviderIDs(request.ExternalCatalogs),
 		}),
 		VisibleContext:             request.VisibleContext,
 		RequesterPersonID:          request.RequesterPersonID,
