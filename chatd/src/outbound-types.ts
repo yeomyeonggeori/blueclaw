@@ -29,6 +29,7 @@ export interface AskInteractionDocument {
 	selectionMode?: string;
 	responseLanguage?: string;
 	targetPlatformUserID?: string;
+	card?: string;
 }
 
 export interface ReplySendRequest {
@@ -51,6 +52,10 @@ export interface ReplySendRequest {
 
 export interface ReplySendResponse {
 	dispatchID: string;
+}
+
+export interface CardCompileRequest {
+	card: string;
 }
 
 export interface InteractionResolveRequest {

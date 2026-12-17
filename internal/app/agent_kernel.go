@@ -10,6 +10,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
+	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
 	"github.com/yeomyeonggeori/blueclaw/internal/harnessdriver"
 	"github.com/yeomyeonggeori/blueclaw/internal/harnessselection"
 	"github.com/yeomyeonggeori/blueclaw/internal/llm"
@@ -89,6 +90,7 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	kernel.terminalService = security.NewShellService(runtimeConfiguration.Terminal)
 	services.taskRunService.RegisterTaskRunTransitionObserver(task.NewTaskTemporaryDirectoryReclaimer(runtimeConfiguration.Terminal.WorkspaceRootPath, kernel.terminalService.WorkspaceActorFactory(), logger).Observe)
 	kernel.toolCatalog = newToolCatalogEndpoint(services.taskRunService, newQuestionWorder, kernel.taskTierLanguageModels.High, kernel.decisionModel, kernel.capabilityClient)
+	kernel.toolCatalog.approvalGate.UseCardCompiler(connectors.ChatdCardCompiler{ChatdClient: newChatdClient(runtimeConfiguration)})
 	harnessFactory, harnessName, selectionError := selectAgentHarness(runtimeConfiguration, bundledACPFactory, kernel, logger)
 	kernel.harnessName = harnessName
 	kernel.startupError = selectionError

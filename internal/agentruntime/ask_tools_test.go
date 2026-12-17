@@ -64,7 +64,7 @@ func askWithChoices(t *testing.T, recordAnswer func(*task.TaskRunService, string
 
 func TestAskInputWithChoicesAnswersWithTheChoiceTheRequesterPicked(t *testing.T) {
 	result, taskRunService, taskRunID := askWithChoices(t, func(taskRunService *task.TaskRunService, taskRunID string) {
-		approvalgate.RecordChoiceAnswer(taskRunService, taskRunID, holdrecord.Choice{Key: "2", Label: "Second"})
+		approvalgate.RecordChoiceAnswer(taskRunService, taskRunID, holdrecord.Choice{Key: "2", Label: "Second"}, nil)
 	})
 
 	if result.Failed() || !strings.Contains(result.ContentText(), "Second") {

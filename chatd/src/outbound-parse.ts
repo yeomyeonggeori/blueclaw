@@ -4,6 +4,7 @@ import type {
 	AskChoiceOptionDocument,
 	AskInteractionDocument,
 	AttachmentImportRequest,
+	CardCompileRequest,
 	ChannelEnsureRequest,
 	DirectMessageEnsureRequest,
 	DirectMessageOpenRequest,
@@ -103,7 +104,12 @@ function parseAskInteraction(value: unknown): AskInteractionDocument {
 		selectionMode: optionalString(record, "selectionMode"),
 		responseLanguage: optionalString(record, "responseLanguage"),
 		targetPlatformUserID: optionalString(record, "targetPlatformUserID"),
+		card: optionalString(record, "card"),
 	};
+}
+
+export function parseCardCompileRequest(value: unknown): CardCompileRequest {
+	return { card: requireString(requireRecord(value, "card.compile request"), "card") };
 }
 
 export function parseReplySendRequest(value: unknown): ReplySendRequest {

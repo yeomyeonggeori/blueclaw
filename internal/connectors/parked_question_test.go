@@ -473,9 +473,9 @@ func TestAnAnswerAnotherReaderAlreadySettledDoesNotResumeTheRunAgain(t *testing.
 	fixture := newThreadAskFixture(t, deleteApprovalScript())
 	taskRun := parkedRunWithItsQuestionPosted(t, fixture)
 	parked, _ := fixture.connectorRuntime.parkedRunOf(taskRun)
-	first := fixture.connectorRuntime.settleParkedRun(context.Background(), parked, approvalgate.ApproveOptionKey, requesterAnswerSource)
+	first := fixture.connectorRuntime.settleParkedRun(context.Background(), parked, approvalgate.ApproveOptionKey, nil, requesterAnswerSource)
 
-	second := fixture.connectorRuntime.settleParkedRun(context.Background(), parked, approvalgate.ApproveOptionKey, requesterAnswerSource)
+	second := fixture.connectorRuntime.settleParkedRun(context.Background(), parked, approvalgate.ApproveOptionKey, nil, requesterAnswerSource)
 
 	if !first.ShouldResume || !second.IsAnswer || second.ShouldResume {
 		t.Fatalf("first %+v second %+v: one answer read twice must resume the run once", first, second)

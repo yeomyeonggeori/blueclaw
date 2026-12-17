@@ -16,7 +16,7 @@ func heldCallInteraction(holdID string, choices []holdrecord.Choice, heldToolInp
 		return nil
 	}
 	if approvalgate.TakesOwnWords(choices) {
-		return &AskInteraction{InteractionID: strings.TrimSpace(holdID), Kind: agentcontract.AskKindInput, Question: approvalgate.AskedQuestion(heldToolInput), Options: answerOptionsOf(choices)}
+		return &AskInteraction{InteractionID: strings.TrimSpace(holdID), Kind: agentcontract.AskKindInput, Question: approvalgate.AskedQuestion(heldToolInput), Options: answerOptionsOf(choices), Card: approvalgate.CardOf(heldToolInput)}
 	}
 	if len(choices) > 0 {
 		return nil

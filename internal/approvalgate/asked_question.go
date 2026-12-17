@@ -16,6 +16,7 @@ const TaskEventChoiceAnswered = "ask.choice_answered"
 type askedQuestion struct {
 	Question string   `json:"question"`
 	Choices  []string `json:"choices"`
+	Card     string   `json:"card"`
 }
 
 func AskedChoices(toolName string, toolInput json.RawMessage) []holdrecord.Choice {
@@ -35,6 +36,19 @@ func AskedChoices(toolName string, toolInput json.RawMessage) []holdrecord.Choic
 	return choices
 }
 
+func AskedCard(toolName string, toolInput json.RawMessage) string {
+	if strings.TrimSpace(toolName) != toolcontract.AskInputToolName {
+		return ""
+	}
+	return CardOf(toolInput)
+}
+
+func CardOf(toolInput json.RawMessage) string {
+	asked := askedQuestion{}
+	_ = json.Unmarshal(toolInput, &asked)
+	return strings.TrimSpace(asked.Card)
+}
+
 func AskedQuestion(toolInput json.RawMessage) string {
 	asked := askedQuestion{}
 	_ = json.Unmarshal(toolInput, &asked)
@@ -51,15 +65,16 @@ func TakesOwnWords(choices []holdrecord.Choice) bool {
 }
 
 type choiceAnswered struct {
-	Key      string `json:"key,omitempty"`
-	OwnWords string `json:"ownWords,omitempty"`
+	Key      string          `json:"key,omitempty"`
+	OwnWords string          `json:"ownWords,omitempty"`
+	Values   json.RawMessage `json:"values,omitempty"`
 }
 
-func RecordChoiceAnswer(taskRunStore taskstate.TaskRunStore, taskRunID string, choice holdrecord.Choice) {
+func RecordChoiceAnswer(taskRunStore taskstate.TaskRunStore, taskRunID string, choice holdrecord.Choice, values json.RawMessage) {
 	if !choice.IsAnAnswer() {
 		return
 	}
-	recordChoiceAnswered(taskRunStore, taskRunID, choiceAnswered{Key: strings.TrimSpace(choice.Key)})
+	recordChoiceAnswered(taskRunStore, taskRunID, choiceAnswered{Key: strings.TrimSpace(choice.Key), Values: values})
 }
 
 func RecordOwnWordsAnswer(taskRunStore taskstate.TaskRunStore, taskRunID string, ownWords string) {
@@ -80,6 +95,7 @@ func recordChoiceAnswered(taskRunStore taskstate.TaskRunStore, taskRunID string,
 type RequesterAnswer struct {
 	ChoiceKey string
 	Text      string
+	Values    json.RawMessage
 }
 
 func AnswerChosen(taskEvents []agentcontract.TaskEvent, choices []holdrecord.Choice) (RequesterAnswer, bool) {
@@ -91,7 +107,7 @@ func AnswerChosen(taskEvents []agentcontract.TaskEvent, choices []holdrecord.Cho
 		return RequesterAnswer{Text: answered.OwnWords}, true
 	}
 	choice, isChosen := ChoiceByKey(choices, answered.Key)
-	return RequesterAnswer{ChoiceKey: choice.Key, Text: choice.Label}, isChosen
+	return RequesterAnswer{ChoiceKey: choice.Key, Text: choice.Label, Values: answered.Values}, isChosen
 }
 
 func latestChoiceAnswered(taskEvents []agentcontract.TaskEvent) (choiceAnswered, bool) {
@@ -109,7 +125,7 @@ func latestChoiceAnswered(taskEvents []agentcontract.TaskEvent) (choiceAnswered,
 }
 
 func ChosenAnswerResult(taskEvents []agentcontract.TaskEvent, toolInput json.RawMessage) toolcontract.ToolResult {
-	answer, isAnswered := AnswerChosen(taskEvents, AskedChoices(toolcontract.AskInputToolName, toolInput))
+	answer, isAnswered := AnswerChosen(taskEvents, answerableChoices(taskEvents, toolInput))
 	if !isAnswered {
 		return toolcontract.ToolFailureResult(toolcontract.FailureInvalidInput, toolcontract.FailureCodes.InvalidInput, toolcontract.AskInputToolName, "a question with choices is answered by the requester picking one or answering in their own words, and neither happened")
 	}
@@ -119,6 +135,18 @@ func ChosenAnswerResult(taskEvents []agentcontract.TaskEvent, toolInput json.Raw
 		return toolcontract.ToolSuccessData("The requester answered in their own words: "+answer.Text, document)
 	}
 	data["choiceKey"] = answer.ChoiceKey
+	content := "The requester chose: " + answer.Text
+	if len(answer.Values) > 0 {
+		data["values"] = string(answer.Values)
+		content += "\nWith the values the card sent: " + string(answer.Values)
+	}
 	document, _ := json.Marshal(data)
-	return toolcontract.ToolSuccessData("The requester chose: "+answer.Text, document)
+	return toolcontract.ToolSuccessData(content, document)
+}
+
+func answerableChoices(taskEvents []agentcontract.TaskEvent, toolInput json.RawMessage) []holdrecord.Choice {
+	if AskedCard(toolcontract.AskInputToolName, toolInput) != "" {
+		return OfferedChoices(taskEvents)
+	}
+	return AskedChoices(toolcontract.AskInputToolName, toolInput)
 }
