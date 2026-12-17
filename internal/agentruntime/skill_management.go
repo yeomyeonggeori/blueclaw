@@ -395,3 +395,7 @@ func BundledSkillRootPath(workspaceRootPath string) string {
 	}
 	return filepath.Join(workspaceRootPath, "skills")
 }
+
+func PluginSkillRootPath() string {
+	return strings.TrimSpace(os.Getenv("BLUECLAW_PLUGIN_SKILLS_PATH"))
+}

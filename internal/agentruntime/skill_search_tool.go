@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/learning"
@@ -390,7 +391,15 @@ func stableSkillSourcePath(skillInstruction agentcontract.SkillInstruction) stri
 	if strings.Contains(sourcePath, "/.agents/skills/") {
 		return "/workspace/.agents/skills/" + skillName + "/SKILL.md"
 	}
+	if isPluginSkillSourcePath(skillInstruction.Source.Path) {
+		return filepath.Clean(skillInstruction.Source.Path)
+	}
 	return "/workspace/skills/" + skillName + "/SKILL.md"
+}
+
+func isPluginSkillSourcePath(sourcePath string) bool {
+	pluginSkillRootPath := PluginSkillRootPath()
+	return pluginSkillRootPath != "" && strings.HasPrefix(filepath.Clean(sourcePath), filepath.Clean(pluginSkillRootPath)+string(filepath.Separator))
 }
 
 func searchSkillResultLimit(requestedLimit int) int {

@@ -148,6 +148,23 @@ func TestSkillSearchNameModeReturnsCanonicalPromptMetadata(t *testing.T) {
 	}
 }
 
+func TestSkillSearchNameModeGivesAPluginSkillItsOwnPath(t *testing.T) {
+	t.Setenv("BLUECLAW_PLUGIN_SKILLS_PATH", "/opt/internkim/plugins")
+	pluginSkillPath := "/opt/internkim/plugins/scheduling-kit/skills/meeting-link/SKILL.md"
+	toolSet := canonicalSkillSearchToolSet(&recordingSkillSearchRetriever{}, []agentcontract.SkillInstruction{{
+		Name:        "scheduling-kit:meeting-link",
+		Description: "Shares a video meeting link.",
+		Prompt:      "Plugin body.",
+		Source:      agentcontract.InstructionSource{Path: pluginSkillPath},
+	}})
+
+	result := invokeSkillSearch(t, toolSet, json.RawMessage(`{"name":"scheduling-kit:meeting-link"}`))
+
+	if len(result.Skills) != 1 || result.Skills[0].SourcePath != pluginSkillPath {
+		t.Fatalf("expected the plugin skill at %s, got %+v", pluginSkillPath, result.Skills)
+	}
+}
+
 func TestSkillSearchLoadsOnlyCurrentRequestersLearnedSkills(t *testing.T) {
 	retriever := &recordingSkillSearchRetriever{}
 	var requestedAudience string

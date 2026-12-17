@@ -33,6 +33,9 @@ func logSkillsThisHostCannotSatisfy(logger *slog.Logger, unavailableSkills []ski
 		if len(unavailableSkill.MissingAnyFilePaths) > 0 {
 			logger.Error("skill.file.missing", "skill", unavailableSkill.Name, "anyOfTheseWouldHaveDone", strings.Join(unavailableSkill.MissingAnyFilePaths, ", "), "path", unavailableSkill.Path)
 		}
+		if unavailableSkill.OversizedDocument != "" {
+			logger.Error("skill.document.oversized", "skill", unavailableSkill.Name, "size", unavailableSkill.OversizedDocument, "path", unavailableSkill.Path)
+		}
 	}
 }
 
@@ -78,6 +81,7 @@ func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration, cap
 	rejectedDocuments := []instructionDocument{}
 	includedSkillByName := map[string]bool{}
 	offeredToolNames := offeredToolNamesOf(capabilityRegistry)
+	discoveredSkillSets := []discoveredSkills{}
 	for _, rootPath := range instructionRootPaths(runtimeConfiguration) {
 		for _, instructionDocument := range readInstructionDocuments(rootPath) {
 			if instructionDocument.Error != nil {
@@ -94,7 +98,10 @@ func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration, cap
 			parts = append(parts, instructionDocument)
 			sources = append(sources, instructionSource)
 		}
-		discovered := readSkillInstructions(rootPath, agentruntime.BundledSkillRootPath(rootPath), offeredToolNames)
+		discoveredSkillSets = append(discoveredSkillSets, readSkillInstructions(rootPath, agentruntime.BundledSkillRootPath(rootPath), offeredToolNames))
+	}
+	discoveredSkillSets = append(discoveredSkillSets, readPluginSkillInstructions(agentruntime.PluginSkillRootPath(), offeredToolNames))
+	for _, discovered := range discoveredSkillSets {
 		for _, skillInstruction := range discovered.Selectable {
 			skillName := strings.TrimSpace(skillInstruction.Name)
 			if includedSkillByName[skillName] {
@@ -236,34 +243,45 @@ func readSkillInstructions(rootPath string, bundledSkillsPath string, offeredToo
 		if errorValue != nil {
 			continue
 		}
-		for _, skillBundle := range discoveredSkillBundles {
-			documentPath := filepath.Join(skillBundle.DirectoryPath, "SKILL.md")
-			document, readError := os.ReadFile(documentPath)
-			if readError != nil {
-				continue
-			}
-			missingVariableNames := skillBundle.MissingEnvironmentVariables()
-			missingToolNames := skillBundle.MissingToolNames(offeredToolNames)
-			missingAnyFilePaths := skillBundle.MissingAnyFilePaths()
-			if len(missingVariableNames) > 0 || len(missingToolNames) > 0 || len(missingAnyFilePaths) > 0 {
-				discovered.Unavailable = append(discovered.Unavailable, skill.UnavailableSkill{
-					Name:                        skillBundle.Name,
-					Description:                 skillBundle.Description,
-					Path:                        documentPath,
-					MissingEnvironmentVariables: missingVariableNames,
-					MissingToolNames:            missingToolNames,
-					MissingAnyFilePaths:         missingAnyFilePaths,
-				})
-				continue
-			}
-			discovered.Selectable = append(discovered.Selectable, agentcontract.SkillInstruction{
-				Name:           skillBundle.Name,
-				Description:    skillBundle.Description,
-				Prompt:         strings.TrimSpace((skill.SkillPromptBuilder{}).BuildSkillPrompt([]skill.SkillBundle{skillBundle})),
-				ToolReferences: skillBundle.ReferencedToolNames(),
-				Source:         instructionSource(documentPath, skillBundle.Name, document),
-			})
+		discovered = discovered.offering(discoveredSkillBundles, offeredToolNames)
+	}
+	return discovered
+}
+
+func readPluginSkillInstructions(pluginSkillsPath string, offeredToolNames []string) discoveredSkills {
+	pluginSkills := skill.DiscoverPluginSkills(pluginSkillsPath)
+	discovered := discoveredSkills{Selectable: []agentcontract.SkillInstruction{}, Unavailable: pluginSkills.Oversized}
+	return discovered.offering(pluginSkills.Bundles, offeredToolNames)
+}
+
+func (discovered discoveredSkills) offering(skillBundles []skill.SkillBundle, offeredToolNames []string) discoveredSkills {
+	for _, skillBundle := range skillBundles {
+		documentPath := filepath.Join(skillBundle.DirectoryPath, "SKILL.md")
+		document, readError := os.ReadFile(documentPath)
+		if readError != nil {
+			continue
 		}
+		missingVariableNames := skillBundle.MissingEnvironmentVariables()
+		missingToolNames := skillBundle.MissingToolNames(offeredToolNames)
+		missingAnyFilePaths := skillBundle.MissingAnyFilePaths()
+		if len(missingVariableNames) > 0 || len(missingToolNames) > 0 || len(missingAnyFilePaths) > 0 {
+			discovered.Unavailable = append(discovered.Unavailable, skill.UnavailableSkill{
+				Name:                        skillBundle.Name,
+				Description:                 skillBundle.Description,
+				Path:                        documentPath,
+				MissingEnvironmentVariables: missingVariableNames,
+				MissingToolNames:            missingToolNames,
+				MissingAnyFilePaths:         missingAnyFilePaths,
+			})
+			continue
+		}
+		discovered.Selectable = append(discovered.Selectable, agentcontract.SkillInstruction{
+			Name:           skillBundle.Name,
+			Description:    skillBundle.Description,
+			Prompt:         strings.TrimSpace((skill.SkillPromptBuilder{}).BuildSkillPrompt([]skill.SkillBundle{skillBundle})),
+			ToolReferences: skillBundle.ReferencedToolNames(),
+			Source:         instructionSource(documentPath, skillBundle.Name, document),
+		})
 	}
 	return discovered
 }

@@ -12,6 +12,7 @@ type UnavailableSkill struct {
 	MissingEnvironmentVariables []string `json:"missingEnvironmentVariables"`
 	MissingToolNames            []string `json:"missingToolNames,omitempty"`
 	MissingAnyFilePaths         []string `json:"missingAnyFilePaths,omitempty"`
+	OversizedDocument           string   `json:"oversizedDocument,omitempty"`
 }
 
 func (skillBundle SkillBundle) MissingEnvironmentVariables() []string {
