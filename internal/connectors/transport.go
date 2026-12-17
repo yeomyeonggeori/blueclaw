@@ -26,18 +26,35 @@ type capabilityReactionRequest struct {
 }
 
 type capabilityReplyRequest struct {
-	ReplyTargetID      string                        `json:"replyTargetID"`
-	AnsweringMessageID string                        `json:"answeringMessageID,omitempty"`
-	Message            string                        `json:"message"`
-	TaskRunID          string                        `json:"taskRunID,omitempty"`
-	ReplyKind          string                        `json:"replyKind,omitempty"`
-	RawEventID         string                        `json:"rawEventID,omitempty"`
-	OutboxID           string                        `json:"outboxID,omitempty"`
-	Attachments        []outboundReplyAttachment     `json:"attachments,omitempty"`
-	RecoveryActions    []toolcontract.RecoveryAction `json:"recoveryActions,omitempty"`
-	FailureNotice      agentcontract.FailureNotice   `json:"failureNotice,omitempty"`
-	IsRawFailure       bool                          `json:"isRawFailure,omitempty"`
-	Interaction        *AskInteraction               `json:"interaction,omitempty"`
+	ReplyTargetID      string                    `json:"replyTargetID"`
+	AnsweringMessageID string                    `json:"answeringMessageID,omitempty"`
+	Message            string                    `json:"message"`
+	Attachments        []outboundReplyAttachment `json:"attachments,omitempty"`
+	ReplyFacts
+}
+
+type ReplyFacts struct {
+	TaskRunID       string                        `json:"taskRunID,omitempty"`
+	ReplyKind       string                        `json:"replyKind,omitempty"`
+	RawEventID      string                        `json:"rawEventID,omitempty"`
+	OutboxID        string                        `json:"outboxID,omitempty"`
+	RecoveryActions []toolcontract.RecoveryAction `json:"recoveryActions,omitempty"`
+	FailureNotice   agentcontract.FailureNotice   `json:"failureNotice,omitempty"`
+	IsRawFailure    bool                          `json:"isRawFailure,omitempty"`
+	Interaction     *AskInteraction               `json:"interaction,omitempty"`
+}
+
+func FactsOfReply(reply OutboundReply) ReplyFacts {
+	return ReplyFacts{
+		TaskRunID:       reply.TaskRunID,
+		ReplyKind:       reply.ReplyKind,
+		RawEventID:      reply.RawEventID,
+		OutboxID:        reply.OutboxID,
+		RecoveryActions: reply.RecoveryActions,
+		FailureNotice:   reply.FailureNotice,
+		IsRawFailure:    isRawFailureNotice(reply.FailureNotice),
+		Interaction:     reply.Interaction,
+	}
 }
 
 type capabilityHistoryRequest struct {

@@ -22,10 +22,11 @@ const (
 )
 
 type Delivery struct {
-	DeliveryID    string `json:"deliveryID,omitempty"`
-	ReplyTargetID string `json:"replyTargetID,omitempty"`
-	IsFinal       bool   `json:"isFinal,omitempty"`
-	HandoffID     string `json:"handoffID,omitempty"`
+	DeliveryID    string                 `json:"deliveryID,omitempty"`
+	ReplyTargetID string                 `json:"replyTargetID,omitempty"`
+	IsFinal       bool                   `json:"isFinal,omitempty"`
+	HandoffID     string                 `json:"handoffID,omitempty"`
+	Reply         *connectors.ReplyFacts `json:"reply,omitempty"`
 }
 
 type DeliveredReport struct {
@@ -127,6 +128,8 @@ func (agent *Agent) deliverReply(ctx context.Context, sessionID acp.SessionId, d
 	if message == "" {
 		return fileMessageID, nil
 	}
+	facts := connectors.FactsOfReply(reply)
+	delivery.Reply = &facts
 	return agent.deliver(ctx, sessionID, delivery, acp.UpdateAgentMessageText(message))
 }
 

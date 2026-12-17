@@ -42,6 +42,7 @@ export interface ReplySendRequest {
 	rawEventID?: string;
 	outboxID?: string;
 	attachments?: ReplyAttachmentDocument[];
+	keptAttachments: AttachmentAlreadyKept[];
 	interaction?: AskInteractionDocument;
 	isError?: boolean;
 	isRawFailure?: boolean;

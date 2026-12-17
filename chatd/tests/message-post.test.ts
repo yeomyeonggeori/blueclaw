@@ -105,7 +105,11 @@ function buzzAdapterRecordingWhatItPublishes(): { adapter: BuzzAdapter; publishe
 }
 
 function buzzPostRequest(body: unknown): Request {
-	return new Request("https://chatd.internal/v1/platform/buzz/message.post", {
+	return buzzRequest("message.post", body);
+}
+
+function buzzRequest(capability: string, body: unknown): Request {
+	return new Request(`https://chatd.internal/v1/platform/buzz/${capability}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
@@ -152,6 +156,29 @@ describe("message.post with a file the messenger already keeps", () => {
 		const handler = createOutboundHandler({ mattermost: createAdapter() }, createConfiguration());
 
 		const response = await handler(postRequest({ channelID: "channel-1", message: "", attachments: [keptDeck] }));
+
+		expect(response.status).toBeGreaterThanOrEqual(400);
+	});
+});
+
+describe("reply.send with a file the messenger already keeps", () => {
+	it("posts it in the thread like any other reply, linked and named", async () => {
+		globalThis.fetch = mock(async () => new Response("unexpected", { status: 599 })) as never;
+		const { adapter, published } = buzzAdapterRecordingWhatItPublishes();
+		const handler = createOutboundHandler({ buzz: adapter }, createConfiguration());
+
+		const response = await handler(buzzRequest("reply.send", { replyTargetID: "buzz:channel-1", message: "", attachments: [keptDeck] }));
+
+		expect(response.status).toBe(200);
+		expect(((await response.json()) as { dispatchID: string }).dispatchID).toBe("posted-file-1");
+		expect(published[0]?.content).toBe("[분기 보고.pdf](http://localhost:3000/media/9f2c.pdf)");
+	});
+
+	it("still needs words when it carries no file", async () => {
+		const { adapter } = buzzAdapterRecordingWhatItPublishes();
+		const handler = createOutboundHandler({ buzz: adapter }, createConfiguration());
+
+		const response = await handler(buzzRequest("reply.send", { replyTargetID: "buzz:channel-1", message: "" }));
 
 		expect(response.status).toBeGreaterThanOrEqual(400);
 	});

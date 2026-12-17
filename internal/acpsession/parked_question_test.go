@@ -108,12 +108,17 @@ func (plane *parkingPlane) holds(taskRunID string) []holdrecord.Hold {
 
 func (plane *parkingPlane) replyInTheThread(t *testing.T, sessionID acp.SessionId, messageID string, words string) {
 	t.Helper()
+	plane.sayInTheThread(t, sessionID, words, MessageContext{MessageID: messageID, ReplyTargetID: "thread-root", IsThread: true})
+}
+
+func (plane *parkingPlane) sayInTheThread(t *testing.T, sessionID acp.SessionId, words string, message MessageContext) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, errorValue := plane.connection.Prompt(ctx, acp.PromptRequest{
 		SessionId: sessionID,
 		Prompt:    []acp.ContentBlock{acp.TextBlock(words)},
-		Meta:      map[string]any{MessageMetaKey: MessageContext{MessageID: messageID, ReplyTargetID: "thread-root", IsThread: true}},
+		Meta:      map[string]any{MessageMetaKey: message},
 	})
 	if errorValue != nil {
 		t.Fatalf("prompt: %v", errorValue)
