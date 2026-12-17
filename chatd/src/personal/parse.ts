@@ -39,6 +39,7 @@ export type PersonRequest = {
 	typingURL?: string;
 	withdrawalsURL?: string;
 	attachmentsURL?: string;
+	changesURL?: string;
 	mediaURL?: string;
 	range?: string;
 	sourceURL?: string;
@@ -115,6 +116,7 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		typingURL: optionalText(record, "typingURL"),
 		withdrawalsURL: optionalText(record, "withdrawalsURL"),
 		attachmentsURL: optionalText(record, "attachmentsURL"),
+		changesURL: optionalText(record, "changesURL"),
 		mediaURL: optionalText(record, "mediaURL"),
 		range: optionalText(record, "range"),
 		sourceURL: optionalText(record, "sourceURL"),
@@ -300,6 +302,11 @@ export function optionalLoopbackWithdrawalsURL(request: PersonRequest): string |
 export function optionalLoopbackAttachmentsURL(request: PersonRequest): string | undefined {
 	if (!request.attachmentsURL) return undefined;
 	return loopbackURL("attachmentsURL", request.attachmentsURL);
+}
+
+export function optionalLoopbackChangesURL(request: PersonRequest): string | undefined {
+	if (!request.changesURL) return undefined;
+	return loopbackURL("changesURL", request.changesURL);
 }
 
 function loopbackURL(field: string, offered: string): string {

@@ -11,7 +11,7 @@ import { EDIT_MESSAGE_KIND, firstTagValue, threadTagsOf, type BuzzEvent } from "
 import { mentionsOf } from "../adapters/buzz/user-mentions.ts";
 import { publisherClockAllowanceSeconds } from "../adapters/buzz/publisher-clock.ts";
 import { TYPING_INDICATOR_KIND } from "../adapters/buzz/user-typing.ts";
-import { DELETE_MESSAGE_KIND, REACTION_KIND, isAbout } from "../adapters/buzz/deletions.ts";
+import { DELETE_MESSAGE_KIND, EVENT_DELETION_KIND, REACTION_KIND, isAbout } from "../adapters/buzz/deletions.ts";
 import { arrivalPreviewOf, type AttachmentKind } from "./arrival-preview.ts";
 import type { PersonalMessage } from "./gateway.ts";
 import { personalMessageOf } from "./personal-message.ts";
@@ -20,6 +20,8 @@ const STREAM_MESSAGE_KIND = 9;
 const MEMBER_ADDED_NOTIFICATION_KIND = 44100;
 const MEMBER_REMOVED_NOTIFICATION_KIND = 44101;
 const SYSTEM_MESSAGE_KIND = 40099;
+const EDIT_METADATA_KIND = 9002;
+const MESSAGE_CHANGE_KINDS = new Set([REACTION_KIND, EVENT_DELETION_KIND, DELETE_MESSAGE_KIND, EDIT_MESSAGE_KIND]);
 const renewalWindowMilliseconds = 10 * 60_000;
 const freshnessSeconds = 10 * 60;
 const typingFreshnessSeconds = 8;
@@ -55,6 +57,15 @@ export type Withdrawal = {
 	recipientExternalIDs: string[];
 };
 
+export type ChangeSubject = "message" | "channel";
+
+export type Change = {
+	subject: ChangeSubject;
+	conversationID: string;
+	authorExternalID: string;
+	recipientExternalIDs: string[];
+};
+
 export type AttachmentNaming = {
 	conversationID: string;
 	messageID: string;
@@ -68,6 +79,7 @@ export type ArrivalWatchDependencies = {
 	tellTyping: (typingURL: string, typing: Typing) => Promise<void>;
 	tellWithdrawal: (withdrawalsURL: string, withdrawal: Withdrawal) => Promise<void>;
 	tellAttachments: (attachmentsURL: string, naming: AttachmentNaming) => Promise<void>;
+	tellChange: (changesURL: string, change: Change) => Promise<void>;
 	now: () => number;
 	agentExternalID?: string;
 };
@@ -97,6 +109,7 @@ export function createBuzzArrivalWatch(
 		tellTyping: postToTheRelay,
 		tellWithdrawal: postToTheRelay,
 		tellAttachments: postToTheRelay,
+		tellChange: postToTheRelay,
 		now: () => Date.now(),
 		agentExternalID,
 	});
@@ -111,6 +124,7 @@ export class BuzzArrivalWatch {
 	private typingURL = "";
 	private withdrawalsURL = "";
 	private attachmentsURL = "";
+	private changesURL = "";
 
 	constructor(private readonly dependencies: ArrivalWatchDependencies) {}
 
@@ -120,7 +134,9 @@ export class BuzzArrivalWatch {
 		typingURL = "",
 		withdrawalsURL = "",
 		attachmentsURL = "",
+		changesURL = "",
 	): Promise<void> {
+		this.changesURL = changesURL;
 		this.arrivalsURL = arrivalsURL;
 		this.typingURL = typingURL;
 		this.withdrawalsURL = withdrawalsURL;
@@ -167,7 +183,8 @@ export class BuzzArrivalWatch {
 							since: openedAtSeconds,
 						},
 					],
-					() => {
+					(event) => {
+						this.membershipChanged(pubkey, event);
 						void this.followConversations(watcher).catch((reason) => reportWatchFailure(pubkey, reason));
 					},
 				),
@@ -216,7 +233,8 @@ export class BuzzArrivalWatch {
 			EDIT_MESSAGE_KIND,
 			SYSTEM_MESSAGE_KIND,
 			...(this.typingURL ? [TYPING_INDICATOR_KIND] : []),
-			...(this.withdrawalsURL || this.attachmentsURL ? [DELETE_MESSAGE_KIND] : []),
+			...(this.withdrawalsURL || this.attachmentsURL || this.changesURL ? [DELETE_MESSAGE_KIND] : []),
+			...(this.changesURL ? [REACTION_KIND, EVENT_DELETION_KIND, EDIT_METADATA_KIND] : []),
 		];
 	}
 
@@ -230,6 +248,28 @@ export class BuzzArrivalWatch {
 		if (event.kind === EDIT_MESSAGE_KIND) this.edited(watcher, channelID, event);
 		if (event.kind === TYPING_INDICATOR_KIND) this.typed(watcher, channelID, event);
 		if (event.kind === DELETE_MESSAGE_KIND) this.withdrawn(watcher, channelID, event);
+		if (MESSAGE_CHANGE_KINDS.has(event.kind)) this.changed(watcher, "message", channelID, event);
+		if (event.kind === EDIT_METADATA_KIND) this.changed(watcher, "channel", channelID, event);
+	}
+
+	private changed(watcher: Watcher, subject: ChangeSubject, channelID: string, event: BuzzEvent): void {
+		this.tellChange(subject, channelID, event, watcher.participantsByChannel.get(channelID) ?? []);
+	}
+
+	private membershipChanged(pubkey: string, event: BuzzEvent): void {
+		const channelID = firstTagValue(event, "h");
+		if (!channelID || this.toldEventIDs.has(`${event.id}:${pubkey}`)) return;
+		this.remember(`${event.id}:${pubkey}`);
+		this.tellChange("channel", channelID, event, [pubkey]);
+	}
+
+	private tellChange(subject: ChangeSubject, channelID: string, event: BuzzEvent, recipientExternalIDs: string[]): void {
+		if (!this.changesURL || this.nowSeconds() - event.created_at > freshnessSeconds) return;
+		this.remember(event.id);
+		const change: Change = { subject, conversationID: channelID, authorExternalID: event.pubkey, recipientExternalIDs };
+		void this.dependencies
+			.tellChange(this.changesURL, change)
+			.catch((reason) => reportWatchFailure(`${subject} change ${event.id} in ${channelID}`, reason));
 	}
 
 	private membershipMayHaveChanged(watcher: Watcher, event: BuzzEvent): void {
@@ -400,7 +440,7 @@ export function attachmentNamingOf(channelID: string, event: BuzzEvent): Attachm
 	return messageID ? { conversationID: channelID, messageID, digests } : null;
 }
 
-async function postToTheRelay(url: string, heard: Arrival | Typing | Withdrawal | AttachmentNaming): Promise<void> {
+async function postToTheRelay(url: string, heard: Arrival | Typing | Withdrawal | AttachmentNaming | Change): Promise<void> {
 	const response = await fetch(url, asAHostService({
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
