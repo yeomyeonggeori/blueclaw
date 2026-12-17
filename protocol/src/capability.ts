@@ -117,6 +117,7 @@ export enum CapabilityAnsweredBy {
   Record = 'record',
   Company = 'company',
   Local = 'local',
+  External = 'external',
 }
 
 export enum CapabilityModelVisibility {
@@ -308,7 +309,7 @@ export const capabilityDescriptorSchema = z.strictObject({
     'How many seconds one call may run. The caller sends it as the invoke request timeoutSecond and stops waiting shortly after; a tool that names none runs under the caller\'s own limit.',
   ),
   answeredBy: z.enum(CapabilityAnsweredBy).describe(
-    'Which of three things holds the answer: the record, a service on the company machine, or a runtime beside the agent. A caller with no runtime of its own, a public API among them, refuses local rather than forwarding it.',
+    'Which of four things holds the answer: the record, a service on the company machine, a runtime beside the agent, or an external server the company installed, reached through the session server that listed the tool. A caller with no runtime of its own, a public API among them, refuses local rather than forwarding it.',
   ),
   requiresUserPresence: z.boolean(),
   worksOffline: z.boolean(),

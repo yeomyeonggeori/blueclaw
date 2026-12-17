@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yeomyeonggeori/blueclaw/internal/access"
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
 	"github.com/yeomyeonggeori/blueclaw/internal/mcp"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
@@ -20,7 +19,7 @@ const (
 	recordCatalogTimeout      = 10 * time.Second
 )
 
-type RecordCatalogClient interface {
+type CatalogClient interface {
 	DiscoverTools(context.Context, string) ([]capability.ToolDescriptor, error)
 	CallTool(context.Context, string, string, json.RawMessage) (mcp.ToolResult, error)
 }
@@ -32,6 +31,7 @@ type discoveredCatalog struct {
 
 type RecordCatalogDivergence struct {
 	RequesterEmail  string
+	Catalog         string
 	DiscoveredOnly  []string
 	StampedOnly     []string
 	DiscoveryFailed string
@@ -62,7 +62,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) discoveredRecordTools(request Tool
 		return nil
 	}
 
-	recordAnswered := descriptorsAnsweredByTheRecord(discovered)
+	recordAnswered := descriptorsAnsweredBy(discovered, capability.AnsweredByRecord)
 	toolCatalogBuilder.keepDiscovery(requesterEmail, recordAnswered)
 	toolCatalogBuilder.reportRecordCatalogDivergence(divergenceBetween(
 		requesterEmail,
@@ -72,23 +72,23 @@ func (toolCatalogBuilder *ToolCatalogBuilder) discoveredRecordTools(request Tool
 	return recordAnswered
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) freshDiscovery(requesterEmail string) ([]capability.ToolDescriptor, bool) {
+func (toolCatalogBuilder *ToolCatalogBuilder) freshDiscovery(discoveryKey string) ([]capability.ToolDescriptor, bool) {
 	toolCatalogBuilder.caches.recordCatalogMutex.Lock()
 	defer toolCatalogBuilder.caches.recordCatalogMutex.Unlock()
-	cached, isKnown := toolCatalogBuilder.caches.recordCatalogByRequester[requesterEmail]
+	cached, isKnown := toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey]
 	if !isKnown || time.Since(cached.discoveredAt) > recordCatalogDiscoveryAge {
 		return nil, false
 	}
 	return cached.descriptors, true
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) keepDiscovery(requesterEmail string, descriptors []capability.ToolDescriptor) {
+func (toolCatalogBuilder *ToolCatalogBuilder) keepDiscovery(discoveryKey string, descriptors []capability.ToolDescriptor) {
 	toolCatalogBuilder.caches.recordCatalogMutex.Lock()
 	defer toolCatalogBuilder.caches.recordCatalogMutex.Unlock()
 	if toolCatalogBuilder.caches.recordCatalogByRequester == nil {
 		toolCatalogBuilder.caches.recordCatalogByRequester = map[string]discoveredCatalog{}
 	}
-	toolCatalogBuilder.caches.recordCatalogByRequester[requesterEmail] = discoveredCatalog{
+	toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey] = discoveredCatalog{
 		descriptors:  descriptors,
 		discoveredAt: time.Now(),
 	}
@@ -104,10 +104,10 @@ func (toolCatalogBuilder *ToolCatalogBuilder) reportRecordCatalogDivergence(dive
 	toolCatalogBuilder.recordCatalogDivergenceReporter(divergence)
 }
 
-func descriptorsAnsweredByTheRecord(descriptors []capability.ToolDescriptor) []capability.ToolDescriptor {
+func descriptorsAnsweredBy(descriptors []capability.ToolDescriptor, answeredBy string) []capability.ToolDescriptor {
 	answered := make([]capability.ToolDescriptor, 0, len(descriptors))
 	for _, descriptor := range descriptors {
-		if strings.TrimSpace(descriptor.AnsweredBy) != capability.AnsweredByRecord {
+		if strings.TrimSpace(descriptor.AnsweredBy) != answeredBy {
 			continue
 		}
 		answered = append(answered, descriptor)
@@ -154,7 +154,7 @@ func modelNameOf(descriptor capability.ToolDescriptor) string {
 }
 
 type recordCatalogToolProvider struct {
-	recordCatalog      RecordCatalogClient
+	recordCatalog      CatalogClient
 	request            ToolCatalogRequest
 	descriptors        []capability.ToolDescriptor
 	fileKeeper         answeredFileKeeper
@@ -183,17 +183,33 @@ func (provider recordCatalogToolProvider) ListTools(context.Context) ([]toolcont
 func (provider recordCatalogToolProvider) boundTool(descriptor capability.ToolDescriptor) toolcontract.BoundTool {
 	toolName := modelNameOf(descriptor)
 	resultContract := capabilityResultContract(descriptor.ResultContract)
+	return catalogBoundTool(descriptor, provider.ProviderID(), provider.request, provider.inputUnderApproval,
+		func(toolContext context.Context, input json.RawMessage) (toolcontract.ToolResult, error) {
+			result, errorValue := provider.recordCatalog.CallTool(toolContext, provider.request.RequesterEmail, toolName, input)
+			if errorValue != nil {
+				return toolcontract.ToolResult{}, errorValue
+			}
+			result = provider.fileKeeper.withFilesKept(toolContext, toolName, input, result)
+			provider.answered(toolContext, toolName, input, result)
+			return recordCatalogToolResult(result, resultContract)
+		},
+	)
+}
+
+func catalogBoundTool(
+	descriptor capability.ToolDescriptor,
+	providerID string,
+	request ToolCatalogRequest,
+	inputUnderApproval func(context.Context, json.RawMessage) json.RawMessage,
+	call func(context.Context, json.RawMessage) (toolcontract.ToolResult, error),
+) toolcontract.BoundTool {
 	return boundToolFromDescriptor(
 		descriptor,
-		recordCatalogProviderID+"/"+strings.TrimSpace(descriptor.CanonicalName),
-		provider.ProviderID(),
+		providerID+"/"+strings.TrimSpace(descriptor.CanonicalName),
+		providerID,
 		toolcontract.ToolAvailability{Status: toolcontract.ToolAvailabilityAvailable},
 		func(toolContext context.Context, invocation toolcontract.ToolInvocation) (toolcontract.ToolResult, error) {
-			if !access.CanAccess(access.Request{
-				PersonAccess: provider.request.PersonAccess,
-				Action:       access.ActionExecute,
-				Resource:     descriptor.PolicyResource,
-			}) {
+			if !requesterMayCall(request, descriptor) {
 				return toolcontract.ToolFailureResult(
 					toolcontract.FailurePermissionDenied,
 					toolcontract.FailureCodes.AccessDenied,
@@ -201,22 +217,11 @@ func (provider recordCatalogToolProvider) boundTool(descriptor capability.ToolDe
 					"current account cannot execute this tool",
 				), nil
 			}
-			input, toolFailure := inputToCarryOut(provider.inputUnderApproval(toolContext, invocation.Input))
+			input, toolFailure := inputToCarryOut(inputUnderApproval(toolContext, invocation.Input))
 			if toolFailure != nil {
 				return *toolFailure, nil
 			}
-			result, errorValue := provider.recordCatalog.CallTool(
-				toolContext,
-				provider.request.RequesterEmail,
-				toolName,
-				input,
-			)
-			if errorValue != nil {
-				return toolcontract.ToolResult{}, errorValue
-			}
-			result = provider.fileKeeper.withFilesKept(toolContext, toolName, input, result)
-			provider.answered(toolContext, toolName, input, result)
-			return recordCatalogToolResult(result, resultContract)
+			return call(toolContext, input)
 		},
 	)
 }

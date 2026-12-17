@@ -3,6 +3,7 @@ package approvalgate
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate/holdrule"
@@ -23,6 +24,7 @@ type TurnContext struct {
 	ConversationType  string
 	ChannelID         string
 	ReplyTargetID     string
+	ExternalProviders []string
 }
 
 type turnToolCallGate struct {
@@ -98,6 +100,9 @@ func callNeedsApproval(toolDefinition toolcontract.ToolDefinition, toolInput jso
 }
 
 func landsInTheConversationBeingAnswered(turnContext TurnContext, toolDefinition toolcontract.ToolDefinition, toolInput json.RawMessage) bool {
+	if slices.Contains(turnContext.ExternalProviders, strings.TrimSpace(toolDefinition.ProviderID)) {
+		return false
+	}
 	return CallLandsInTheConversationBeingAnswered(turnContext.ConversationType, turnContext.ChannelID, agentcontract.ToolCallRequested{
 		Input:           toolInput,
 		SideEffectClass: toolcontract.ToolDefinitionSideEffectClass(toolDefinition),

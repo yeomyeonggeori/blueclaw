@@ -66,7 +66,7 @@ func documentOf(t *testing.T, written string) map[string]any {
 	return document
 }
 
-func aCatalogOnAServer(t *testing.T) (*RecordCatalog, *carriedMessages) {
+func aCatalogOnAServer(t *testing.T) (*Catalog, *carriedMessages) {
 	t.Helper()
 	carried := &carriedMessages{}
 
@@ -115,7 +115,7 @@ func aCatalogOnAServer(t *testing.T) (*RecordCatalog, *carriedMessages) {
 		func(*http.Request) *sdkmcp.Server { return server },
 		&sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
 	))
-	catalog := NewRecordCatalog(RecordCatalogAddress{Name: "internkim", URL: httpServer.URL})
+	catalog := NewCatalog(CatalogAddress{Name: "internkim", URL: httpServer.URL})
 	t.Cleanup(func() {
 		_ = catalog.Close()
 		httpServer.Close()
@@ -132,7 +132,7 @@ func requesterOf(meta sdkmcp.Meta) string {
 	return email
 }
 
-func TestRecordCatalogDiscoversWhatTheServerDescribes(t *testing.T) {
+func TestCatalogDiscoversWhatTheServerDescribes(t *testing.T) {
 	catalog, carried := aCatalogOnAServer(t)
 
 	discovered, errorValue := catalog.DiscoverTools(context.Background(), "Sample@Example.test")
@@ -159,7 +159,7 @@ func TestRecordCatalogDiscoversWhatTheServerDescribes(t *testing.T) {
 	}
 }
 
-func TestRecordCatalogCallsAToolAsTheRequester(t *testing.T) {
+func TestCatalogCallsAToolAsTheRequester(t *testing.T) {
 	catalog, carried := aCatalogOnAServer(t)
 
 	result, errorValue := catalog.CallTool(
@@ -187,7 +187,7 @@ func TestRecordCatalogCallsAToolAsTheRequester(t *testing.T) {
 	}
 }
 
-func TestRecordCatalogReadsTheDescriptorOffAListedTool(t *testing.T) {
+func TestCatalogReadsTheDescriptorOffAListedTool(t *testing.T) {
 	read, isCarried := descriptorCarriedBy(&sdkmcp.Tool{
 		Name: "task_add",
 		Meta: sdkmcp.Meta{DescriptorMetaKey: documentOf(t, taskAddDescriptor)},

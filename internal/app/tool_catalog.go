@@ -91,6 +91,7 @@ func logRecordCatalogDivergence(logger *slog.Logger, divergence agentruntime.Rec
 	}
 	logger.Warn("record.catalog.divergence",
 		"requesterEmail", divergence.RequesterEmail,
+		"catalog", divergence.Catalog,
 		"discoveredOnly", divergence.DiscoveredOnly,
 		"stampedOnly", divergence.StampedOnly,
 		"discoveryFailed", divergence.DiscoveryFailed,

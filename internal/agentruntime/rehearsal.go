@@ -64,17 +64,17 @@ type Rehearsal struct {
 }
 
 type Rehearser struct {
-	launcher       *TaskLauncher
-	stageFor       func() RehearsalStage
-	recordCatalogs func(platform string, conversationID string) RecordCatalogClient
+	launcher        *TaskLauncher
+	stageFor        func() RehearsalStage
+	sessionCatalogs func(platform string, conversationID string) SessionCatalogs
 }
 
 func NewRehearser(launcher *TaskLauncher, stageFor func() RehearsalStage) *Rehearser {
 	return &Rehearser{launcher: launcher, stageFor: stageFor}
 }
 
-func (rehearser *Rehearser) UseRecordCatalogs(recordCatalogs func(platform string, conversationID string) RecordCatalogClient) {
-	rehearser.recordCatalogs = recordCatalogs
+func (rehearser *Rehearser) UseSessionCatalogs(sessionCatalogs func(platform string, conversationID string) SessionCatalogs) {
+	rehearser.sessionCatalogs = sessionCatalogs
 }
 
 func (rehearser *Rehearser) Rehearse(ctx context.Context, experience learning.Experience, skills []learning.Skill) (learning.Rehearsal, error) {
@@ -164,8 +164,10 @@ func (rehearser *Rehearser) requestFor(experience learning.Experience) (TaskLaun
 		Prompt:            experience.Request,
 		TurnStartedAt:     experience.RecordedAt,
 	}
-	if rehearser.recordCatalogs != nil {
-		request.RecordCatalog = rehearser.recordCatalogs(origin.Platform, origin.ConversationID)
+	if rehearser.sessionCatalogs != nil {
+		catalogs := rehearser.sessionCatalogs(origin.Platform, origin.ConversationID)
+		request.RecordCatalog = catalogs.Record
+		request.ExternalCatalogs = catalogs.External
 	}
 	return request, nil
 }

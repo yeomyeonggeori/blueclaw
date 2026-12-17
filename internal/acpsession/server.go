@@ -23,8 +23,8 @@ type Server struct {
 
 const socketMode = 0o660
 
-func (server *Server) RecordCatalogFor(platform string, conversationID string) agentruntime.RecordCatalogClient {
-	return server.sessionRoutes.RecordCatalogFor(platform, conversationID)
+func (server *Server) SessionCatalogsFor(platform string, conversationID string) agentruntime.SessionCatalogs {
+	return server.sessionRoutes.SessionCatalogsFor(platform, conversationID)
 }
 
 func NewServer(socketPath string, collaborators Collaborators, sessionRoutes *SessionRoutes, logger *slog.Logger) *Server {

@@ -22,21 +22,22 @@ const (
 
 const answeredFilesKept = "kept"
 
-const recordCatalogTimeout = 30 * time.Second
+const catalogTimeout = 30 * time.Second
 
-// Where a session says its company's catalog answers, and what to send to be
-// let in.
-type RecordCatalogAddress struct {
+// Where a session says one of its servers answers, and what to send to be let
+// in.
+type CatalogAddress struct {
 	Name    string
 	URL     string
 	Headers map[string]string
 }
 
-func (address RecordCatalogAddress) IsAddressed() bool {
+func (address CatalogAddress) IsAddressed() bool {
 	return strings.TrimSpace(address.URL) != ""
 }
 
-type RecordCatalog struct {
+type Catalog struct {
+	name       string
 	endpoint   string
 	httpClient *http.Client
 
@@ -44,14 +45,15 @@ type RecordCatalog struct {
 	session *sdkmcp.ClientSession
 }
 
-func NewRecordCatalog(address RecordCatalogAddress) *RecordCatalog {
+func NewCatalog(address CatalogAddress) *Catalog {
 	if !address.IsAddressed() {
 		return nil
 	}
-	return &RecordCatalog{
+	return &Catalog{
+		name:     strings.TrimSpace(address.Name),
 		endpoint: strings.TrimSpace(address.URL),
 		httpClient: &http.Client{
-			Timeout:   recordCatalogTimeout,
+			Timeout:   catalogTimeout,
 			Transport: headerCarryingTransport{headers: copyHeaders(address.Headers)},
 		},
 	}
@@ -81,7 +83,11 @@ func copyHeaders(headers map[string]string) map[string]string {
 	return copied
 }
 
-func (catalog *RecordCatalog) DiscoverTools(ctx context.Context, requesterEmail string) ([]capability.ToolDescriptor, error) {
+func (catalog *Catalog) Name() string {
+	return catalog.name
+}
+
+func (catalog *Catalog) DiscoverTools(ctx context.Context, requesterEmail string) ([]capability.ToolDescriptor, error) {
 	session, errorValue := catalog.connected(ctx)
 	if errorValue != nil {
 		return nil, errorValue
@@ -103,7 +109,7 @@ func (catalog *RecordCatalog) DiscoverTools(ctx context.Context, requesterEmail 
 	return descriptors, nil
 }
 
-func (catalog *RecordCatalog) CallTool(
+func (catalog *Catalog) CallTool(
 	ctx context.Context,
 	requesterEmail string,
 	toolName string,
@@ -133,7 +139,7 @@ func (catalog *RecordCatalog) CallTool(
 	return ParseToolResult(normalized)
 }
 
-func (catalog *RecordCatalog) Close() error {
+func (catalog *Catalog) Close() error {
 	catalog.mutex.Lock()
 	session := catalog.session
 	catalog.session = nil
@@ -144,14 +150,14 @@ func (catalog *RecordCatalog) Close() error {
 	return session.Close()
 }
 
-func (catalog *RecordCatalog) connected(ctx context.Context) (*sdkmcp.ClientSession, error) {
+func (catalog *Catalog) connected(ctx context.Context) (*sdkmcp.ClientSession, error) {
 	catalog.mutex.Lock()
 	defer catalog.mutex.Unlock()
 	if catalog.session != nil {
 		return catalog.session, nil
 	}
 	if catalog.httpClient == nil {
-		return nil, errors.New("the record catalog was given no address to reach")
+		return nil, errors.New("the catalog was given no address to reach")
 	}
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "blueclaw", Version: "1"}, nil)
 	session, errorValue := client.Connect(ctx, &sdkmcp.StreamableClientTransport{
@@ -167,7 +173,7 @@ func (catalog *RecordCatalog) connected(ctx context.Context) (*sdkmcp.ClientSess
 	return session, nil
 }
 
-func (catalog *RecordCatalog) forget(session *sdkmcp.ClientSession) {
+func (catalog *Catalog) forget(session *sdkmcp.ClientSession) {
 	catalog.mutex.Lock()
 	if catalog.session == session {
 		catalog.session = nil

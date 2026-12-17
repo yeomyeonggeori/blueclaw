@@ -10,12 +10,15 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yeomyeonggeori/blueclaw/internal/acpsession"
 	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
@@ -31,7 +34,7 @@ type virtualACPSession struct {
 	close      func()
 }
 
-func openVirtualACPSession(collaborators acpsession.Collaborators, conversationID string, recordCatalogURL string) (*virtualACPSession, error) {
+func openVirtualACPSession(collaborators acpsession.Collaborators, conversationID string, mcpServers []acp.McpServer) (*virtualACPSession, error) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	agentSide, clientSide := net.Pipe()
 	agent := acpsession.NewAgent(collaborators, acpsession.NewSessionRoutes(logger), logger)
@@ -56,7 +59,7 @@ func openVirtualACPSession(collaborators acpsession.Collaborators, conversationI
 	}
 	opened, errorValue := connection.NewSession(ctx, acp.NewSessionRequest{
 		Cwd:        "/workspace",
-		McpServers: virtualRecordCatalogServers(recordCatalogURL),
+		McpServers: mcpServers,
 		Meta: map[string]any{acpsession.SessionMetaKey: acpsession.SessionContext{
 			Requester:  acpsession.Requester{Email: virtualACPRequesterEmail},
 			Addressing: acpsession.Addressing{Platform: "virtual", ConversationID: conversationID},
@@ -70,11 +73,34 @@ func openVirtualACPSession(collaborators acpsession.Collaborators, conversationI
 	return session, nil
 }
 
-func virtualRecordCatalogServers(recordCatalogURL string) []acp.McpServer {
-	if strings.TrimSpace(recordCatalogURL) == "" {
-		return []acp.McpServer{}
+type VirtualSessionServer struct {
+	Name   string
+	Server *sdkmcp.Server
+}
+
+func virtualSessionMCPServers(recordCatalogURL string, sessionServers []VirtualSessionServer) ([]acp.McpServer, func()) {
+	mcpServers := []acp.McpServer{}
+	if strings.TrimSpace(recordCatalogURL) != "" {
+		mcpServers = append(mcpServers, virtualMCPServerEntry("internkim", recordCatalogURL))
 	}
-	return []acp.McpServer{{Http: &acp.McpServerHttpInline{Type: "http", Name: "internkim", Url: recordCatalogURL, Headers: []acp.HttpHeader{}}}}
+	httpServers := []*httptest.Server{}
+	for _, sessionServer := range sessionServers {
+		httpServer := httptest.NewServer(sdkmcp.NewStreamableHTTPHandler(
+			func(*http.Request) *sdkmcp.Server { return sessionServer.Server },
+			&sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
+		))
+		httpServers = append(httpServers, httpServer)
+		mcpServers = append(mcpServers, virtualMCPServerEntry(sessionServer.Name, httpServer.URL))
+	}
+	return mcpServers, func() {
+		for _, httpServer := range httpServers {
+			httpServer.Close()
+		}
+	}
+}
+
+func virtualMCPServerEntry(name string, url string) acp.McpServer {
+	return acp.McpServer{Http: &acp.McpServerHttpInline{Type: "http", Name: name, Url: url, Headers: []acp.HttpHeader{}}}
 }
 
 func (session *virtualACPSession) prompt(ctx context.Context, event connectors.PlatformInboundEvent) (string, []toolcontract.FileAttachment, error) {

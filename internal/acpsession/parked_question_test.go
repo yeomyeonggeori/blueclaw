@@ -227,6 +227,25 @@ func TestAQuestionTheRelayNeverReportedOnBecauseItLeftStaysPendingToBePostedOnce
 	}
 }
 
+func TestAResumedRunIsGivenTheCatalogsItsSessionNamed(t *testing.T) {
+	plane := aParkingPlane(t, approvalgate.RejectOptionKey)
+	session := openSessionNamingTheCatalog(t, plane.connection, sessionMeta("sample@example.test", parkedConversationID), []acp.McpServer{
+		{Http: &acp.McpServerHttpInline{Name: "internkim", Url: "http://127.0.0.1:18091/mcp/session-1", Headers: []acp.HttpHeader{}}},
+		{Http: &acp.McpServerHttpInline{Name: "calendar", Url: "http://127.0.0.1:18092/external/calendar", Headers: []acp.HttpHeader{}}},
+	})
+	plane.parkARun(t)
+
+	plane.replyInTheThread(t, session, "message-2", "ㄴ")
+
+	launches := plane.launches()
+	if len(launches) != 1 || launches[0].RecordCatalog == nil {
+		t.Fatalf("the resumed run was given no record catalog: %+v", launches)
+	}
+	if len(launches[0].ExternalCatalogs) != 1 || launches[0].ExternalCatalogs[0].Name != "calendar" {
+		t.Fatalf("the resumed run was given %+v, expected the session's external server", launches[0].ExternalCatalogs)
+	}
+}
+
 func TestOneReplyAfterASessionReloadResumesTheRunOnceAndRepliesOnceWithOneReading(t *testing.T) {
 	plane := aParkingPlane(t, approvalgate.RejectOptionKey)
 	firstSession := openSessionForTest(t, plane.connection, sessionMeta("sample@example.test", parkedConversationID))
