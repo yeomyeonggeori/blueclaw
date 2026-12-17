@@ -28,6 +28,7 @@ func TestTheAdminAPIAndTheConnectorDoorAnswerOnlyTheHostServices(t *testing.T) {
 		"/admin/api/policy/save",
 		"/admin/api/run/start",
 		"/admin/api/held-call/redeem",
+		"/admin/api/tool-results/forget",
 		"/admin/api/workspace/file",
 		"/connectors/buzz/events",
 		"/agent/api/replies?conversationID=conversation-1",

@@ -41,6 +41,7 @@ func newRouterDependencies(components applicationComponents) httpserver.RouterDe
 		ToolInventoryHandler:  adminapi.ToolInventoryHandler{ToolCatalogBuilder: components.toolCatalogBuilder},
 		TaskApprovalHandler:   newTaskApprovalHandler(services, directory, components.taskLauncher, components.connectorRuntime),
 		HeldCallRedemption:    adminapi.HeldCallRedemptionHandler{TaskRunService: services.taskRunService},
+		ToolResultForgetting:  adminapi.ToolResultForgettingHandler{Repository: services.repositories.toolResults},
 		QuiesceHandler: adminapi.QuiesceHandler{
 			Controller:     components.taskIntakeController,
 			TaskRunService: services.taskRunService,

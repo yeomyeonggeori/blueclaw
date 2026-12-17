@@ -44,12 +44,20 @@ func (registry *CapabilityRegistry) StampedToolDescriptors() []CapabilityToolDes
 }
 
 func (registry *CapabilityRegistry) IsAnsweredByTheRecord(toolName string) bool {
+	return registry.answererOf(toolName) == capability.AnsweredByRecord
+}
+
+func (registry *CapabilityRegistry) IsAnsweredByAnExternalServer(toolName string) bool {
+	return registry.answererOf(toolName) == capability.AnsweredByExternal
+}
+
+func (registry *CapabilityRegistry) answererOf(toolName string) string {
 	for _, descriptor := range registry.ToolDescriptors() {
 		if descriptor.ModelName == toolName || descriptor.Name == toolName {
-			return strings.TrimSpace(descriptor.AnsweredBy) == capability.AnsweredByRecord
+			return strings.TrimSpace(descriptor.AnsweredBy)
 		}
 	}
-	return false
+	return ""
 }
 
 func (registry *CapabilityRegistry) ToolDescriptors() []CapabilityToolDescriptor {

@@ -22,6 +22,7 @@ type RouterDependencies struct {
 	MemoryHandler         adminapi.MemoryHandler
 	TaskApprovalHandler   adminapi.TaskApprovalHandler
 	HeldCallRedemption    adminapi.HeldCallRedemptionHandler
+	ToolResultForgetting  adminapi.ToolResultForgettingHandler
 	HarnessStatusHandler  adminapi.HarnessStatusHandler
 	SkillInventoryHandler adminapi.SkillInventoryHandler
 	ToolInventoryHandler  adminapi.ToolInventoryHandler
@@ -78,6 +79,7 @@ func NewRouter(routerDependencies RouterDependencies) http.Handler {
 	multiplexer.HandleFunc("POST /admin/api/run/cancel", routerDependencies.TaskRunHandler.HandleCancelTaskRun)
 	multiplexer.HandleFunc("POST /admin/api/run/approve", routerDependencies.TaskApprovalHandler.HandleApproveTaskRun)
 	multiplexer.HandleFunc("POST /admin/api/held-call/redeem", routerDependencies.HeldCallRedemption.HandleRedeemHeldCall)
+	multiplexer.HandleFunc("POST /admin/api/tool-results/forget", routerDependencies.ToolResultForgetting.HandleForget)
 	multiplexer.HandleFunc("GET /admin/api/harness", routerDependencies.HarnessStatusHandler.HandleGetHarnessStatus)
 	multiplexer.HandleFunc("GET /admin/api/skills", routerDependencies.SkillInventoryHandler.HandleListSkills)
 	multiplexer.HandleFunc("GET /admin/api/tools", routerDependencies.ToolInventoryHandler.HandleListTools)

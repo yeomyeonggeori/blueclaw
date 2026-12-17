@@ -177,11 +177,13 @@ func (repository LLMCallRepository) PruneTasklessLLMCallsBefore(cutoff time.Time
 	return result.RowsAffected()
 }
 
-func (repository LLMCallRepository) DeleteUnreferencedLedgerParts() (int64, error) {
-	result, errorValue := repository.database.SQL.ExecContext(context.Background(), `
+const deleteUnreferencedLedgerPartsStatement = `
 DELETE FROM ledger_part part
 WHERE NOT EXISTS (SELECT 1 FROM llm_call WHERE llm_call.part_hashes @> ARRAY[part.part_hash])
-  AND NOT EXISTS (SELECT 1 FROM task_event WHERE task_event.part_hashes @> ARRAY[part.part_hash])`)
+  AND NOT EXISTS (SELECT 1 FROM task_event WHERE task_event.part_hashes @> ARRAY[part.part_hash])`
+
+func (repository LLMCallRepository) DeleteUnreferencedLedgerParts() (int64, error) {
+	result, errorValue := repository.database.SQL.ExecContext(context.Background(), deleteUnreferencedLedgerPartsStatement)
 	if errorValue != nil {
 		return 0, errorValue
 	}

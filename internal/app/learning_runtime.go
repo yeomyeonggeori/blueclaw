@@ -38,7 +38,7 @@ func useRehearsedLearning(coordinator *learning.Coordinator, taskLauncher *agent
 	return rehearser
 }
 
-func learningTaskObserver(coordinator *learning.Coordinator, taskRunService *task.TaskRunService) func(agentruntime.TaskLaunchRequest) func(agentruntime.TaskLaunchResult, error) {
+func learningTaskObserver(coordinator *learning.Coordinator, taskRunService *task.TaskRunService, isAnsweredByAnExternalServer func(toolName string) bool) func(agentruntime.TaskLaunchRequest) func(agentruntime.TaskLaunchResult, error) {
 	if coordinator == nil || taskRunService == nil {
 		return func(agentruntime.TaskLaunchRequest) func(agentruntime.TaskLaunchResult, error) {
 			return func(agentruntime.TaskLaunchResult, error) {}
@@ -52,7 +52,7 @@ func learningTaskObserver(coordinator *learning.Coordinator, taskRunService *tas
 		return func(result agentruntime.TaskLaunchResult, launchError error) {
 			defer finishTask()
 			events := taskRunService.ListTaskEvent(result.TurnResult.TaskRun.TaskRunID)
-			experience, isComplete := agentruntime.LearningExperienceOf(request, result, events, launchError)
+			experience, isComplete := agentruntime.LearningExperienceOf(request, result, events, launchError, isAnsweredByAnExternalServer)
 			if !isComplete {
 				return
 			}
