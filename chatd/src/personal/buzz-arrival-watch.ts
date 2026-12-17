@@ -105,6 +105,8 @@ export function createBuzzArrivalWatch(
 export class BuzzArrivalWatch {
 	private readonly watchers = new Map<string, Watcher>();
 	private readonly toldEventIDs = new Set<string>();
+	private readonly namingVersions = new Map<string, number>();
+	private readonly namingsBeingTold = new Map<string, Promise<void>>();
 	private arrivalsURL = "";
 	private typingURL = "";
 	private withdrawalsURL = "";
@@ -239,9 +241,32 @@ export class BuzzArrivalWatch {
 		const naming = this.attachmentsURL ? attachmentNamingOf(channelID, event) : null;
 		if (!naming || this.nowSeconds() - event.created_at > freshnessSeconds) return;
 		this.remember(event.id);
-		void this.dependencies
-			.tellAttachments(this.attachmentsURL, naming)
-			.catch((reason) => reportWatchFailure(`attachments of ${naming.messageID} in ${channelID}`, reason));
+		if (!this.recordedAsTheNewestNaming(naming.messageID, namingVersionOf(event))) return;
+		this.tellNamingAfterTheOneBefore(channelID, naming);
+	}
+
+	private recordedAsTheNewestNaming(messageID: string, version: number): boolean {
+		if (version < (this.namingVersions.get(messageID) ?? Number.NEGATIVE_INFINITY)) return false;
+		this.namingVersions.delete(messageID);
+		this.namingVersions.set(messageID, version);
+		if (this.namingVersions.size > rememberedEventLimit) {
+			const oldest = this.namingVersions.keys().next().value;
+			if (oldest !== undefined) this.namingVersions.delete(oldest);
+		}
+		return true;
+	}
+
+	private tellNamingAfterTheOneBefore(channelID: string, naming: AttachmentNaming): void {
+		const tell = () =>
+			this.dependencies
+				.tellAttachments(this.attachmentsURL, naming)
+				.catch((reason) => reportWatchFailure(`attachments of ${naming.messageID} in ${channelID}`, reason));
+		const before = this.namingsBeingTold.get(naming.messageID);
+		const telling = before ? before.then(tell) : tell();
+		this.namingsBeingTold.set(naming.messageID, telling);
+		void telling.then(() => {
+			if (this.namingsBeingTold.get(naming.messageID) === telling) this.namingsBeingTold.delete(naming.messageID);
+		});
 	}
 
 	private withdrawn(watcher: Watcher, channelID: string, event: BuzzEvent): void {
@@ -349,6 +374,11 @@ export class BuzzArrivalWatch {
 function conversationKindOf(watcher: Watcher, channelID: string): { conversationKind?: ConversationKind } {
 	const conversationKind = watcher.conversationKindByChannel.get(channelID);
 	return conversationKind ? { conversationKind } : {};
+}
+
+function namingVersionOf(event: BuzzEvent): number {
+	if (event.kind === DELETE_MESSAGE_KIND) return Number.POSITIVE_INFINITY;
+	return event.created_at * 2 + (event.kind === EDIT_MESSAGE_KIND ? 1 : 0);
 }
 
 const mediaDigestPattern = /\/media\/([0-9a-f]{64})(?:\.[^/]*)?$/;
