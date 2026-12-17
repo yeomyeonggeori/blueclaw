@@ -824,6 +824,7 @@ describe("telling the relay which files a message names", () => {
 			tell: async () => {},
 			tellTyping: async () => {},
 			tellWithdrawal: async () => {},
+			tellChange: async () => {},
 			tellAttachments: async (_url, naming) => {
 				await answers.shift();
 				relayAnswered.push(naming);
