@@ -261,6 +261,9 @@ func (agent *Agent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 	defer agent.tellDeliveryEnded(ctx, delivery)
 	sessionTurn := agent.sessionTurns.OpenSessionTurn(ctx, inboundEventOf(messageContext, launchRequest), launchRequest.RequesterPersonID, agent.replySenderForDelivery(request.SessionId, delivery.DeliveryID))
 	defer sessionTurn.EndProgress()
+	if sessionTurn.ApplyTaskControl(ctx) {
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+	}
 	if answer := sessionTurn.AnswerParkedQuestion(ctx); answer.IsAnswer {
 		return agent.promptAnsweredAParkedQuestion(ctx, request.SessionId, session.context, answer, delivery), nil
 	}

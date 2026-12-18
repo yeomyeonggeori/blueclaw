@@ -9,6 +9,7 @@
 		"deliveryEnded": "_kim.intern/deliveryEnded",
 		"handoffClosed": "_kim.intern/handoffClosed",
 		"handoffEnded": "_kim.intern/handoffEnded",
+		"messageDuringTurn": "_kim.intern/messageDuringTurn",
 		"undelivered": "_kim.intern/undelivered"
 	},
 	"fields": {
@@ -39,6 +40,14 @@
 			"isThread",
 			"context",
 			"answeredChoice"
+		],
+		"messageDuringTurn": [
+			"sessionId",
+			"prompt",
+			"_meta"
+		],
+		"messageDuringTurnAnswer": [
+			"isSettled"
 		],
 		"undelivered": [
 			"deliveryID",

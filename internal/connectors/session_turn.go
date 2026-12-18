@@ -64,6 +64,32 @@ func (sessionTurn *SessionTurn) ResolveEngagement(ctx context.Context) inbounden
 	return turn.addressingLaunch
 }
 
+func (sessionTurn *SessionTurn) ApplyTaskControl(ctx context.Context) bool {
+	connectorRuntime, turn := sessionTurn.connectorRuntime, sessionTurn.turn
+	if turn.adapter == nil {
+		return false
+	}
+	ctx = withConnectorEvent(connectorRuntime.withInboundRequester(ctx, turn), turn.event)
+	_, isHandled := connectorRuntime.handleTaskControlIfRequested(ctx, turn.platform, turn.adapter, turn.event, turn.replyTarget, turn.personID, turn.sendReply)
+	return isHandled
+}
+
+func (sessionTurn *SessionTurn) SettleBesideTheTurnInFlight(ctx context.Context) (bool, error) {
+	if sessionTurn.ApplyTaskControl(ctx) {
+		return true, nil
+	}
+	connectorRuntime, turn := sessionTurn.connectorRuntime, sessionTurn.turn
+	if turn.adapter == nil {
+		return false, nil
+	}
+	ctx = withConnectorEvent(connectorRuntime.withInboundRequester(ctx, turn), turn.event)
+	if !connectorRuntime.isAboutTheOpenTask(ctx, turn) {
+		return false, nil
+	}
+	_, isSettled, errorValue := connectorRuntime.resolveOpenInteractions(ctx, turn)
+	return isSettled, errorValue
+}
+
 func (sessionTurn *SessionTurn) PrepareLaunch(ctx context.Context, launchRequest agentruntime.TaskLaunchRequest) (agentruntime.TaskLaunchRequest, bool, error) {
 	connectorRuntime, turn := sessionTurn.connectorRuntime, sessionTurn.turn
 	ctx = connectorRuntime.withInboundRequester(ctx, turn)

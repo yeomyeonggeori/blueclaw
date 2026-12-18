@@ -158,19 +158,19 @@ func (connectorRuntime *ConnectorRuntime) shouldProcessBeforeConversationLock(ct
 	if exactTaskControlIntent(event.Prompt) != agentcontract.TaskControlIntentNone {
 		return true
 	}
-	return connectorRuntime.looksLikeActiveTaskFollowUp(ctx, adapter, event)
-}
-
-func (connectorRuntime *ConnectorRuntime) looksLikeActiveTaskFollowUp(ctx context.Context, adapter PlatformAdapter, event PlatformInboundEvent) bool {
 	if _, isFound := connectorRuntime.identityService.ResolvePersonIDByPlatformAccount(adapter.Name(), event.SenderID); !isFound {
 		return false
 	}
-	open := connectorRuntime.readOpenInteractions(connectorRuntime.inboundTurnFor(ctx, adapter, event))
+	return connectorRuntime.isAboutTheOpenTask(ctx, connectorRuntime.inboundTurnFor(ctx, adapter, event))
+}
+
+func (connectorRuntime *ConnectorRuntime) isAboutTheOpenTask(ctx context.Context, turn *inboundTurn) bool {
+	open := connectorRuntime.readOpenInteractions(turn)
 	if open.isEmpty() {
-		connectorRuntime.reuseTheDecisionAboutTheRunThatEnded(event)
+		connectorRuntime.reuseTheDecisionAboutTheRunThatEnded(turn.event)
 		return false
 	}
-	judgment, isDecided := connectorRuntime.decideOnceAboutTheOpenTask(ctx, adapter, event, open.taskRunID())
+	judgment, isDecided := connectorRuntime.decideOnceAboutTheOpenTask(ctx, turn, open.taskRunID())
 	return isDecided && isAboutTheTask(judgment)
 }
 
@@ -180,7 +180,8 @@ func (connectorRuntime *ConnectorRuntime) reuseTheDecisionAboutTheRunThatEnded(e
 	}
 }
 
-func (connectorRuntime *ConnectorRuntime) decideOnceAboutTheOpenTask(ctx context.Context, adapter PlatformAdapter, event PlatformInboundEvent, taskRunID string) (inboundengagement.Judgment, bool) {
+func (connectorRuntime *ConnectorRuntime) decideOnceAboutTheOpenTask(ctx context.Context, turn *inboundTurn, taskRunID string) (inboundengagement.Judgment, bool) {
+	event := turn.event
 	held := connectorRuntime.heldDecisions.about(event, taskRunID)
 	if held.isDecided {
 		seedInboundDecision(event, []inboundengagement.Judgment{held.judgment}, nil)
@@ -189,11 +190,11 @@ func (connectorRuntime *ConnectorRuntime) decideOnceAboutTheOpenTask(ctx context
 	if held.hasStoppedDeciding() {
 		return inboundengagement.Judgment{}, false
 	}
-	judgment, errorValue := connectorRuntime.judgeInboundMessage(ctx, adapter, event)
+	judgment, errorValue := connectorRuntime.judgeTurn(ctx, turn)
 	held = held.settledBy(judgment, errorValue)
 	connectorRuntime.heldDecisions.keep(event, held)
 	if errorValue != nil {
-		connectorRuntime.logHeldUndecided(adapter, event, held, errorValue)
+		connectorRuntime.logHeldUndecided(turn.adapter, event, held, errorValue)
 	}
 	return judgment, errorValue == nil
 }
