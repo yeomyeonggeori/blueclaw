@@ -2,31 +2,58 @@
 
 package connectors
 
-import "testing"
+import (
+	"testing"
 
-func questionTurnWithoutASender(platform string) *inboundTurn {
-	return &inboundTurn{platform: platform, event: PlatformInboundEvent{Platform: platform, ConversationID: "conversation-1", ReplyTargetID: "conversation-1"}}
+	"github.com/yeomyeonggeori/blueclaw/internal/identity"
+)
+
+type addressingFixture struct {
+	connectorRuntime *ConnectorRuntime
 }
 
-func TestAQuestionPostedWithoutItsSenderIsAddressedToTheRequestersAccount(t *testing.T) {
+func requesterWithAccounts(t *testing.T, externalUserIDs ...string) addressingFixture {
+	t.Helper()
 	fixture := newThreadAskFixture(t, threadAskScript{})
-	fixture.connectorRuntime.UseRequesterDirectMessages(openRequesterDirectMessage, requesterAccountsOnThePlatform())
+	for _, externalUserID := range externalUserIDs {
+		fixture.connectorRuntime.identityService.RememberPlatformAccount(identity.PlatformAccountIdentity{Platform: "test", ExternalUserID: externalUserID, Email: "invited@example.com"})
+	}
+	return addressingFixture{connectorRuntime: fixture.connectorRuntime}
+}
 
-	interaction := fixture.connectorRuntime.addressedInteraction(&AskInteraction{InteractionID: "hold-1"}, "run-1", "person-1", questionTurnWithoutASender("test"))
+func (fixture addressingFixture) targetOfAQuestionSentBy(senderID string) string {
+	turn := &inboundTurn{platform: "test", event: PlatformInboundEvent{Platform: "test", ConversationID: "conversation-1", ReplyTargetID: "conversation-1", SenderID: senderID}}
+	return fixture.connectorRuntime.addressedInteraction(&AskInteraction{InteractionID: "hold-1"}, "run-1", "person-1", turn).TargetPlatformUserID
+}
 
-	if interaction.TargetPlatformUserID != "sender-user" {
-		t.Fatalf("the question was addressed to %q, expected the requester's account on its platform", interaction.TargetPlatformUserID)
+func TestAQuestionPostedWithoutASenderIsAddressedToTheRequester(t *testing.T) {
+	fixture := requesterWithAccounts(t, "requester-account")
+
+	if target := fixture.targetOfAQuestionSentBy(""); target != "requester-account" {
+		t.Fatalf("the question was addressed to %q, expected the requester's account", target)
 	}
 }
 
-func TestAQuestionIsNotAddressedToTheRequestersAccountOnAnotherPlatform(t *testing.T) {
-	fixture := newThreadAskFixture(t, threadAskScript{})
-	accounts := fixedPlatformAccounts{{Platform: "other", ExternalUserID: "elsewhere-user", PersonID: "person-1"}}
-	fixture.connectorRuntime.UseRequesterDirectMessages(openRequesterDirectMessage, accounts)
+func TestAQuestionPostedOnSomeoneElsesTurnIsAddressedToTheRequester(t *testing.T) {
+	fixture := requesterWithAccounts(t, "requester-account")
 
-	interaction := fixture.connectorRuntime.addressedInteraction(&AskInteraction{InteractionID: "hold-1"}, "run-1", "person-1", questionTurnWithoutASender("test"))
+	if target := fixture.targetOfAQuestionSentBy("someone-else"); target != "requester-account" {
+		t.Fatalf("the question was addressed to %q, expected the requester's account rather than whoever sent the turn", target)
+	}
+}
 
-	if interaction.TargetPlatformUserID != "" {
-		t.Fatalf("the question was addressed to %q, expected no target when the requester has no account on its platform", interaction.TargetPlatformUserID)
+func TestARequesterWithTwoAccountsIsAskedOnTheOneTheyWroteFrom(t *testing.T) {
+	fixture := requesterWithAccounts(t, "phone-account", "laptop-account")
+
+	if target := fixture.targetOfAQuestionSentBy("phone-account"); target != "phone-account" {
+		t.Fatalf("the question was addressed to %q, expected the account the requester wrote from", target)
+	}
+}
+
+func TestARequesterWithTwoAccountsWhoDidNotWriteIsNotGuessed(t *testing.T) {
+	fixture := requesterWithAccounts(t, "phone-account", "laptop-account")
+
+	if target := fixture.targetOfAQuestionSentBy(""); target != "" {
+		t.Fatalf("the question was addressed to %q, expected no target when the requester's account is ambiguous", target)
 	}
 }

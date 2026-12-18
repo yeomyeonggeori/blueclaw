@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 
@@ -122,6 +123,21 @@ func (identityService *IdentityService) ResolvePersonIDByPlatformAccount(platfor
 
 	personID, isFound := identityService.personIDByPlatformAccountKey[platform+":"+externalUserID]
 	return personID, isFound
+}
+
+func (identityService *IdentityService) PlatformAccountsOfPerson(platform string, personID string) []string {
+	identityService.mutex.RLock()
+	defer identityService.mutex.RUnlock()
+
+	keyPrefix := platform + ":"
+	externalUserIDs := []string{}
+	for accountKey, accountPersonID := range identityService.personIDByPlatformAccountKey {
+		if accountPersonID == personID && strings.HasPrefix(accountKey, keyPrefix) {
+			externalUserIDs = append(externalUserIDs, strings.TrimPrefix(accountKey, keyPrefix))
+		}
+	}
+	slices.Sort(externalUserIDs)
+	return externalUserIDs
 }
 
 func (identityService *IdentityService) IsApprovedInternalEmail(email string) bool {
