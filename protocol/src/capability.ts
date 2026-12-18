@@ -459,6 +459,12 @@ export const approvalTargetSchema = z.strictObject({
   ),
   startsAt: z.string().optional(),
   preview: z.string().optional(),
+  facts: z.record(z.string(), jsonValueSchema).optional().describe(
+    'What the person deciding needs to know about the action, as structured data. The approval question states it in plain words; it is never printed as given.',
+  ),
+  detail: z.string().optional().describe(
+    'The exact record of what the action does, printed folded beneath the approval question where the person deciding can open it. The model wording the question is not shown it.',
+  ),
   handoffID: z.string().optional(),
 });
 
