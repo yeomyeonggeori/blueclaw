@@ -23,7 +23,7 @@ func Prompt(request agentcontract.AgentTurnRequest, briefing Briefing) string {
 	if !briefing.TurnContextBriefedByAgent {
 		sections = append(sections, TurnContext(request))
 	}
-	sections = append(sections, request.Prompt, declinedCallNote(request, briefing.TaskEvents))
+	sections = append(sections, agentcontract.WhatYouAreAskedNow(request.Prompt), declinedCallNote(request, briefing.TaskEvents))
 	return joinPresent(sections)
 }
 
