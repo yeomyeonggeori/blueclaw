@@ -2,9 +2,11 @@ package connectors
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
+	"github.com/yeomyeonggeori/blueclaw/internal/identity"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/holdrecord"
 )
@@ -45,11 +47,27 @@ func (connectorRuntime *ConnectorRuntime) addressedInteraction(interaction *AskI
 func (connectorRuntime *ConnectorRuntime) requesterPlatformUserID(turn *inboundTurn, requesterPersonID string) string {
 	senderID := strings.TrimSpace(turn.event.SenderID)
 	if senderID == "" {
-		return ""
+		return connectorRuntime.requesterAccountOn(turn.platform, requesterPersonID)
 	}
 	personID, isFound := connectorRuntime.identityService.ResolvePersonIDByPlatformAccount(turn.platform, senderID)
 	if !isFound || personID != requesterPersonID {
 		return ""
 	}
 	return senderID
+}
+
+func (connectorRuntime *ConnectorRuntime) requesterAccountOn(platform string, requesterPersonID string) string {
+	if connectorRuntime.directMessageAccounts == nil {
+		return ""
+	}
+	accounts, errorValue := connectorRuntime.directMessageAccounts.ListPlatformAccount()
+	if errorValue != nil {
+		return ""
+	}
+	onPlatform := slices.DeleteFunc(accounts, func(account identity.PlatformAccountIdentity) bool { return account.Platform != platform })
+	account, isFound := identity.DirectMessageAccount(requesterPersonID, onPlatform)
+	if !isFound {
+		return ""
+	}
+	return account.ExternalUserID
 }
