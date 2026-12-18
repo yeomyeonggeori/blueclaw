@@ -14,6 +14,7 @@ import (
 type askInputToolInput struct {
 	Question string   `json:"question"`
 	Choices  []string `json:"choices"`
+	Card     string   `json:"card"`
 }
 
 type askInputResult struct {
@@ -24,9 +25,9 @@ type askInputResult struct {
 }
 
 var (
-	askInputSchema       = json.RawMessage(`{"type":"object","properties":{"question":{"type":"string","minLength":1,"pattern":"\\S"},"choices":{"type":"array","items":{"type":"string","minLength":1,"pattern":"\\S"},"uniqueItems":true}},"required":["question"],"additionalProperties":false}`)
+	askInputSchema       = json.RawMessage(`{"type":"object","properties":{"question":{"type":"string","minLength":1,"pattern":"\\S"},"choices":{"type":"array","items":{"type":"string","minLength":1,"pattern":"\\S"},"uniqueItems":true},"card":{"type":"string","description":"A card shown in place of choices, for an answer that needs more than one pick: the lines of an A2UI Express block, written as the card skill says. Each Button's Event name comes back as the answer, with the values its context names. Ask with either choices or a card."}},"required":["question"],"additionalProperties":false}`)
 	askInputIntentSchema = json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)
-	askInputResultSchema = json.RawMessage(`{"type":"object","properties":{"taskRunID":{"type":"string","minLength":1,"pattern":"\\S"},"status":{"type":"string","enum":["waiting_user_input","answered"]},"question":{"type":"string","minLength":1,"pattern":"\\S"},"kind":{"const":"ask_input"},"choiceKey":{"type":"string","minLength":1},"answer":{"type":"string","minLength":1}},"required":["status","question"],"additionalProperties":false}`)
+	askInputResultSchema = json.RawMessage(`{"type":"object","properties":{"taskRunID":{"type":"string","minLength":1,"pattern":"\\S"},"status":{"type":"string","enum":["waiting_user_input","answered"]},"question":{"type":"string","minLength":1,"pattern":"\\S"},"kind":{"const":"ask_input"},"choiceKey":{"type":"string","minLength":1},"answer":{"type":"string","minLength":1},"values":{"type":"string"}},"required":["status","question"],"additionalProperties":false}`)
 )
 
 func (toolCatalogBuilder *ToolCatalogBuilder) registerAskInputTool(toolRegistry *toolcontract.ToolSet) {
@@ -50,7 +51,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) askInputTool(toolContext context.C
 	if question == "" {
 		return toolcontract.ToolFailureResult(toolcontract.FailureInvalidInput, toolcontract.FailureCodes.InvalidInput, toolcontract.AskInputToolName, "ask_input requires a nonblank question"), nil
 	}
-	if len(trimNonEmptyStrings(input.Choices)) > 0 {
+	if len(trimNonEmptyStrings(input.Choices)) > 0 || strings.TrimSpace(input.Card) != "" {
 		return approvalgate.ChosenAnswerResult(toolCatalogBuilder.taskRunService.ListTaskEvent(taskRunID), json.RawMessage(MarshalBody(input))), nil
 	}
 	_, errorValue := toolCatalogBuilder.taskRunService.PauseTaskRun(taskRunID, task.TaskStatusWaitingUserInput, question)

@@ -13,10 +13,12 @@ export type PersonalAsk = {
 	kind: "choice" | "approval";
 	targetExternalID: string;
 	options: PersonalAskOption[];
+	card?: unknown[];
 	resolution?: PersonalAskResolution;
 };
 
 export type AnsweredChoice = {
 	interactionID: string;
 	key: string;
+	values?: Record<string, unknown>;
 };

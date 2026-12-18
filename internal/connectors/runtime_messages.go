@@ -31,8 +31,9 @@ type PlatformInboundEvent struct {
 }
 
 type AnsweredChoice struct {
-	InteractionID string `json:"interactionID"`
-	Key           string `json:"key"`
+	InteractionID string          `json:"interactionID"`
+	Key           string          `json:"key"`
+	Values        json.RawMessage `json:"values,omitempty"`
 }
 
 type TaskRetryReference struct {
@@ -94,6 +95,7 @@ type AskInteraction struct {
 	SelectionMode        string            `json:"selectionMode,omitempty"`
 	ResponseLanguage     string            `json:"responseLanguage,omitempty"`
 	TargetPlatformUserID string            `json:"targetPlatformUserID,omitempty"`
+	Card                 string            `json:"card,omitempty"`
 }
 
 type AskChoiceOption struct {

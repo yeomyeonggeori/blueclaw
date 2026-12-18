@@ -147,7 +147,12 @@ function parseAnswer(record: Record<string, unknown>): AnsweredChoice | undefine
 	if (typeof interactionID !== "string" || interactionID.trim() === "" || typeof key !== "string" || key.trim() === "") {
 		throw new MalformedRequest("answer must name a non-empty interactionID and key");
 	}
-	return { interactionID, key };
+	const values = answer.values;
+	if (values === undefined) return { interactionID, key };
+	if (typeof values !== "object" || values === null || Array.isArray(values)) {
+		throw new MalformedRequest("answer values must be an object of the values the pressed button sends");
+	}
+	return { interactionID, key, values: { ...values } };
 }
 
 function parseTimeZone(record: Record<string, unknown>): string | undefined {

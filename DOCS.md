@@ -290,6 +290,8 @@ An approval answers the one call it was asked about: nothing carries it to anoth
 
 A capability's `target.resolve` answer may carry `choices`, each a `key` and an optional `startsAt` instant. The person is then asked to pick one of them or cancel, in the order given, and the reply is read against exactly those options (carried on the `approval.hold_opened` record). A choice without `startsAt` runs the call now. A choice with `startsAt` runs nothing now: the gate writes a once schedule of the person who approved it, carrying the approved call in its `approved_call` column (`approval.deferred`), and the model is told the schedule's ID and time.
 
+An `ask_input` question may carry a `card`, one A2UI Express block, in place of `choices`. Before holding it, the gate has the conversation's chatd adapter compile it (`card.compile`, `chatd/src/card.ts`), against the basic catalog cut down to the components the messenger draws. A refusal goes back to the model as the tool's failure and names what to fix, and outside a messenger conversation a card is refused outright. The hold offers each Button's event as a choice, and an event named like one of the gate's own answer keys is refused, since pressing it would approve or decline the question instead of answering it. chatd posts the compiled surface in an `a2ui` tag beside the `ask` and `option` tags, and a press answers with the values its event's context names, which `ask_input` returns beside the pressed label.
+
 ## Policy
 
 The policy document is the list of people and circles blueclaw serves, and the source every identity is derived from.

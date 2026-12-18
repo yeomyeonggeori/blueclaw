@@ -13,9 +13,11 @@ import {
 	sendDirectMessageAsUser,
 } from "./adapters/buzz/user-session.ts";
 import { encodeHistoryCursor } from "./visible-context.ts";
+import { CardRefused, compileCard, type CardAction } from "./card.ts";
 import { buildVisibleContext, decodeHistoryCursor } from "./visible-context.ts";
 import {
 	parseAttachmentImportRequest,
+	parseCardCompileRequest,
 	parseChannelEnsureRequest,
 	parseDirectMessageEnsureRequest,
 	parseDirectMessageOpenRequest,
@@ -125,6 +127,7 @@ const capabilityHandlers: Record<string, CapabilityHandler> = {
 	"message.search": handleMessageSearch,
 	"message_delete": handleMessageDelete,
 	"interaction.resolve": handleInteractionResolve,
+	"card.compile": handleCardCompile,
 };
 
 export function createOutboundHandler(
@@ -301,7 +304,33 @@ function questionTagsFor(adapter: PlatformChatAdapter, interaction: AskInteracti
 		targetExternalID: interaction.targetPlatformUserID ?? "",
 		options,
 		recommendedOptionKey: interaction.recommendedOptionKey,
+		card: drawnCard(interaction),
 	});
+}
+
+function drawnCard(interaction: AskInteractionDocument): unknown[] | undefined {
+	if (!interaction.card) return undefined;
+	try {
+		return compileCard(interaction.card).messages;
+	} catch (error) {
+		if (!(error instanceof CardRefused)) throw error;
+		console.error("chatd.card.refused_after_the_gate_took_it", { interactionID: interaction.interactionID, refusal: error.message });
+		return undefined;
+	}
+}
+
+async function handleCardCompile(
+	_adapter: PlatformChatAdapter,
+	_configuration: ChatdConfiguration,
+	requestBody: unknown,
+): Promise<{ actions: CardAction[] } | { refusal: string }> {
+	const requestDocument = parseCardCompileRequest(requestBody);
+	try {
+		return { actions: compileCard(requestDocument.card).actions };
+	} catch (error) {
+		if (error instanceof CardRefused) return { refusal: error.message };
+		throw error;
+	}
 }
 
 async function handleInteractionResolve(

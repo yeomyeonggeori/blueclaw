@@ -243,11 +243,18 @@ func (connectorRuntime *ConnectorRuntime) answerParkedQuestion(ctx context.Conte
 		approvalgate.RecordOwnWordsAnswer(connectorRuntime.taskRunService, parked.taskRun.TaskRunID, turn.event.Prompt)
 	}
 	connectorRuntime.recordConfirmationReplyClassified(parked.taskRun.TaskRunID, turn.event, optionKey)
-	return connectorRuntime.settleParkedRun(ctx, parked, optionKey, requesterAnswerSource)
+	return connectorRuntime.settleParkedRun(ctx, parked, optionKey, pressedValues(turn.event.AnsweredChoice, isPressed), requesterAnswerSource)
 }
 
-func (connectorRuntime *ConnectorRuntime) settleParkedRun(ctx context.Context, parked parkedRun, optionKey string, source string) ParkedAnswer {
-	settlement, errorValue := connectorRuntime.approvalGate.SettleAnswer(ctx, connectorRuntime.approvalRequestOf(parked), optionKey, source)
+func pressedValues(answered *AnsweredChoice, isPressed bool) json.RawMessage {
+	if !isPressed {
+		return nil
+	}
+	return answered.Values
+}
+
+func (connectorRuntime *ConnectorRuntime) settleParkedRun(ctx context.Context, parked parkedRun, optionKey string, values json.RawMessage, source string) ParkedAnswer {
+	settlement, errorValue := connectorRuntime.approvalGate.SettlePressedAnswer(ctx, connectorRuntime.approvalRequestOf(parked), optionKey, values, source)
 	if errors.Is(errorValue, approvalgate.ErrAnswerSettledElsewhere) {
 		return ParkedAnswer{IsAnswer: true, TaskRun: parked.taskRun}
 	}
@@ -349,7 +356,7 @@ func (connectorRuntime *ConnectorRuntime) AnswerParkedHandoff(ctx context.Contex
 		if strings.TrimSpace(handoffID) == "" || parked.hold.Call.HandoffID != strings.TrimSpace(handoffID) {
 			continue
 		}
-		return connectorRuntime.settleParkedRun(ctx, parked, approvalgate.ApproveOptionKey, handoffAnswerSource)
+		return connectorRuntime.settleParkedRun(ctx, parked, approvalgate.ApproveOptionKey, nil, handoffAnswerSource)
 	}
 	return ParkedAnswer{}
 }

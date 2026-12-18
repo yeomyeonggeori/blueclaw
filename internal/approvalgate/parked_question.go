@@ -2,6 +2,7 @@ package approvalgate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -126,6 +127,10 @@ func (settlement AnswerSettlement) SettledCalls() []agentcontract.CarriedOutCall
 }
 
 func (gate *Gate) SettleAnswer(ctx context.Context, approvalRequest mcpserver.ApprovalRequest, optionKey string, source string) (AnswerSettlement, error) {
+	return gate.SettlePressedAnswer(ctx, approvalRequest, optionKey, nil, source)
+}
+
+func (gate *Gate) SettlePressedAnswer(ctx context.Context, approvalRequest mcpserver.ApprovalRequest, optionKey string, values json.RawMessage, source string) (AnswerSettlement, error) {
 	taskRunID := strings.TrimSpace(approvalRequest.TaskRunID)
 	taskEvents := gate.taskRunService.ListTaskEvent(taskRunID)
 	if _, errorValue := gate.taskRunService.AdvanceAnsweredTaskRun(taskRunID, gate.currentAgentProfileName(taskRunID)); errorValue != nil {
@@ -138,7 +143,7 @@ func (gate *Gate) SettleAnswer(ctx context.Context, approvalRequest mcpserver.Ap
 		return AnswerSettlement{Signal: answer.Signal, SettledCall: gate.deferHeldCall(ctx, approvalRequest, heldCall, choice)}, nil
 	}
 	if isChosen {
-		RecordChoiceAnswer(gate.taskRunService, taskRunID, choice)
+		RecordChoiceAnswer(gate.taskRunService, taskRunID, choice, values)
 	}
 	SettleSignal(gate.taskRunService, taskRunID, &answer.Signal, source)
 	if answer.Signal == agentcontract.ApprovalSignalReject {
