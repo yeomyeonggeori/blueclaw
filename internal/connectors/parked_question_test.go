@@ -547,14 +547,14 @@ func TestAnOperatorCannotApproveAQuestionThatAsksThePersonToPick(t *testing.T) {
 	}
 }
 
-func TestARunResumedOnAHeldCallOwesThatCallSoTheLoopDoesNotRefuseItAsUnrequested(t *testing.T) {
+func TestARunResumedOnAHeldCallKeepsThatCallWithinReach(t *testing.T) {
 	fixture := newThreadAskFixture(t, deleteApprovalScript())
 	taskRun := parkedRunWithItsQuestionPosted(t, fixture)
 
 	activeGoal := interruptedTaskActiveGoal(taskRun, fixture.connectorRuntime.taskRunService.ListTaskEvent(taskRun.TaskRunID), "")
 
-	if !slices.Contains(activeGoal.OutcomeContract.RequiredEvidenceTools, "event_delete") {
-		t.Fatalf("the resumed goal requires %v, and a send or delete the goal does not require is refused by the loop as unrequested", activeGoal.OutcomeContract.RequiredEvidenceTools)
+	if !slices.Contains(activeGoal.SelectedToolNames, "event_delete") {
+		t.Fatalf("the resumed goal selects %v, so the call it was held on is not exposed to the resumed run", activeGoal.SelectedToolNames)
 	}
 }
 

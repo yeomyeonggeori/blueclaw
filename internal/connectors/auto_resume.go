@@ -233,7 +233,7 @@ func interruptedTaskActiveGoalWithInstruction(taskRun task.TaskRun, taskEvents [
 	}
 	activeGoal.CurrentObjective = firstNonEmptyString(activeGoal.CurrentObjective, taskRun.Prompt)
 	activeGoal.KnownContext = append(activeGoal.KnownContext, guidanceNote)
-	activeGoal.OutcomeContract.RequiredEvidenceTools = toolcontract.AppendUniqueStrings(activeGoal.OutcomeContract.RequiredEvidenceTools, heldToolNames(taskEvents)...)
+	activeGoal.SelectedToolNames = toolcontract.AppendUniqueStrings(activeGoal.SelectedToolNames, heldToolNames(taskEvents)...)
 	activeGoal.Status = agentcontract.ActiveGoalStatusActive
 	return activeGoal
 }

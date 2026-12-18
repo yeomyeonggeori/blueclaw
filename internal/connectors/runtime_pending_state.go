@@ -193,36 +193,12 @@ func outcomeContractRequiresFileAttachment(contract agentcontract.OutcomeContrac
 	if len(contract.RequiredAttachmentSuffixes) > 0 {
 		return true
 	}
-	if toolNamesContain(contract.RequiredEvidenceTools, toolcontract.FileDeliverToolName) {
-		return true
-	}
-	if toolNameGroupsContain(contract.RequiredEvidenceAnyOf, toolcontract.FileDeliverToolName) {
-		return true
-	}
 	for _, result := range contract.ExpectedResults {
 		if result.Required && result.Type == agentcontract.ExpectedResultTypeFile {
 			return true
 		}
 	}
 	return contract.ArtifactRequirement == agentcontract.ArtifactRequirementRequired && agentcontract.OutcomeContractHasRequirements(contract)
-}
-
-func toolNamesContain(toolNames []string, expectedToolName string) bool {
-	for _, toolName := range toolNames {
-		if strings.TrimSpace(toolName) == expectedToolName {
-			return true
-		}
-	}
-	return false
-}
-
-func toolNameGroupsContain(toolNameGroups [][]string, expectedToolName string) bool {
-	for _, toolNameGroup := range toolNameGroups {
-		if toolNamesContain(toolNameGroup, expectedToolName) {
-			return true
-		}
-	}
-	return false
 }
 
 func latestActiveGoal(taskEvents []task.TaskEvent) agentcontract.ActiveGoal {

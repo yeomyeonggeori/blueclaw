@@ -306,15 +306,11 @@ func defaultContractSkillArbitrationResponse(request model.StructuredResponseReq
 	}
 	skillNames := schema.Properties["selectedSkillNames"].Items.Enum
 	selectedSkillNames := append([]string{}, skillNames...)
-	rejectedSkillNames := []string{}
-	expectedEvidence := []string{}
 	document, errorValue := json.Marshal(map[string]any{
-		"selectedSkillNames":    selectedSkillNames,
-		"rejectedSkillNames":    rejectedSkillNames,
-		"requiredNextToolNames": []string{},
-		"expectedEvidence":      expectedEvidence,
-		"unmetPreconditions":    []string{},
-		"reason":                "scripted test default",
+		"selectedSkillNames": selectedSkillNames,
+		"rejectedSkillNames": []string{},
+		"unmetPreconditions": []string{},
+		"reason":             "scripted test default",
 	})
 	if errorValue != nil {
 		return "", fmt.Errorf("encode contract skill arbitration fixture: %w", errorValue)
