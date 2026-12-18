@@ -268,8 +268,8 @@ func TestOneReplyAfterASessionReloadResumesTheRunOnceAndRepliesOnceWithOneReadin
 	if len(launches[0].SettledCalls) != 1 || launches[0].SettledCalls[0].ToolName != "event_delete" || !launches[0].SettledCalls[0].Result.Failed() {
 		t.Fatalf("the resumed run was told %+v, expected its held call carried as declined", launches[0].SettledCalls)
 	}
-	if !slices.Contains(launches[0].ActiveGoal.OutcomeContract.RequiredEvidenceTools, "event_delete") {
-		t.Fatalf("the resumed run does not owe the call it was held on: %+v", launches[0].ActiveGoal.OutcomeContract)
+	if !slices.Contains(launches[0].ActiveGoal.SelectedToolNames, "event_delete") {
+		t.Fatalf("the resumed run cannot reach the call it was held on: %+v", launches[0].ActiveGoal.SelectedToolNames)
 	}
 	if plane.reader.reads() != 1 {
 		t.Fatalf("the reply was read %d times, expected once", plane.reader.reads())

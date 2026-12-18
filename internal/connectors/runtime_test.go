@@ -818,7 +818,6 @@ func TestConnectorRuntimeDoesNotContinueFailedRecoverableArtifactGoal(t *testing
 		OriginalInstruction: taskRun.Prompt,
 		Status:              agentcontract.ActiveGoalStatusBlocked,
 		OutcomeContract: agentcontract.OutcomeContract{
-			RequiredEvidenceTools:      []string{"file_attach"},
 			RequiredAttachmentSuffixes: []string{".docx"},
 			ExpectedResults: []agentcontract.ExpectedResult{{
 				ID:       "attached-file",
@@ -850,7 +849,6 @@ func TestConnectorRuntimeFindsPriorTaskContextForFailedArtifactGoal(t *testing.T
 		OriginalInstruction: taskRun.Prompt,
 		Status:              agentcontract.ActiveGoalStatusBlocked,
 		OutcomeContract: agentcontract.OutcomeContract{
-			RequiredEvidenceTools:      []string{"file_attach"},
 			RequiredAttachmentSuffixes: []string{".docx"},
 			ExpectedResults: []agentcontract.ExpectedResult{{
 				ID:          "attached-file",
@@ -884,9 +882,6 @@ func TestConnectorRuntimeFindsPriorTaskContextForFailedArtifactGoal(t *testing.T
 	}
 	if !agentcontract.OutcomeContractHasRequirements(priorTaskContext.OutcomeContract) {
 		t.Fatalf("expected recoverable outcome contract, got %+v", priorTaskContext.OutcomeContract)
-	}
-	if !slices.Contains(priorTaskContext.OutcomeContract.RequiredEvidenceTools, "file_attach") {
-		t.Fatalf("expected file.attach requirement, got %+v", priorTaskContext.OutcomeContract.RequiredEvidenceTools)
 	}
 	if !slices.Contains(priorTaskContext.OutcomeContract.RequiredAttachmentSuffixes, ".docx") {
 		t.Fatalf("expected docx suffix requirement, got %+v", priorTaskContext.OutcomeContract.RequiredAttachmentSuffixes)
@@ -932,7 +927,6 @@ func TestConnectorRuntimeDoesNotContinueFailedLinkOnlyGoal(t *testing.T) {
 		OriginalInstruction: taskRun.Prompt,
 		Status:              agentcontract.ActiveGoalStatusBlocked,
 		OutcomeContract: agentcontract.OutcomeContract{
-			RequiredEvidenceTools: []string{"document_share"},
 			ExpectedResults: []agentcontract.ExpectedResult{{
 				ID:       "shared-document-link",
 				Type:     agentcontract.ExpectedResultTypeLink,
