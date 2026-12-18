@@ -33,6 +33,15 @@ describe("a card", () => {
 		expect(() => compileCard('root = Image("https://example.com/a.png")\nok = Button(Text("OK"), action=Event("ok"))')).toThrow(CardRefused);
 	});
 
+	test("refuses two buttons that send the same event, since the answer could not tell them apart", () => {
+		const card = [
+			'root = Card(Row([korean, western]))',
+			'korean = Button(Text("한식"), action=Event("pick_lunch", {menu: "한식"}))',
+			'western = Button(Text("양식"), action=Event("pick_lunch", {menu: "양식"}))',
+		].join("\n");
+		expect(() => compileCard(card)).toThrow(/pick_lunch/);
+	});
+
 	test("refuses a card nobody can answer", () => {
 		expect(() => compileCard('root = Text("Nothing to press")')).toThrow(/at least one Button/);
 	});

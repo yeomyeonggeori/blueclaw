@@ -109,7 +109,8 @@ function actionsOf(components: CardComponent[]): CardAction[] {
 	const actions: CardAction[] = [];
 	for (const component of components) {
 		const key = eventNameOf(component);
-		if (!key || actions.some((action) => action.key === key)) continue;
+		if (!key) continue;
+		if (actions.some((action) => action.key === key)) throw new CardRefused(`more than one Button sends the event "${key}", so the answer could not say which was pressed; give each Button its own event name`);
 		actions.push({ key, label: buttonLabelOf(component, components) ?? key });
 	}
 	return actions;
