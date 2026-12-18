@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
-	"github.com/yeomyeonggeori/blueclaw/internal/identity"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/holdrecord"
 )
@@ -40,34 +39,18 @@ func (connectorRuntime *ConnectorRuntime) addressedInteraction(interaction *AskI
 	}
 	addressed := *interaction
 	addressed.TaskRunID = taskRunID
-	addressed.TargetPlatformUserID = connectorRuntime.requesterPlatformUserID(turn, requesterPersonID)
+	addressed.TargetPlatformUserID = connectorRuntime.requesterAccountOn(turn, requesterPersonID)
 	return &addressed
 }
 
-func (connectorRuntime *ConnectorRuntime) requesterPlatformUserID(turn *inboundTurn, requesterPersonID string) string {
+func (connectorRuntime *ConnectorRuntime) requesterAccountOn(turn *inboundTurn, requesterPersonID string) string {
+	accounts := connectorRuntime.identityService.PlatformAccountsOfPerson(turn.platform, requesterPersonID)
 	senderID := strings.TrimSpace(turn.event.SenderID)
-	if senderID == "" {
-		return connectorRuntime.requesterAccountOn(turn.platform, requesterPersonID)
+	if slices.Contains(accounts, senderID) {
+		return senderID
 	}
-	personID, isFound := connectorRuntime.identityService.ResolvePersonIDByPlatformAccount(turn.platform, senderID)
-	if !isFound || personID != requesterPersonID {
-		return ""
+	if len(accounts) == 1 {
+		return accounts[0]
 	}
-	return senderID
-}
-
-func (connectorRuntime *ConnectorRuntime) requesterAccountOn(platform string, requesterPersonID string) string {
-	if connectorRuntime.directMessageAccounts == nil {
-		return ""
-	}
-	accounts, errorValue := connectorRuntime.directMessageAccounts.ListPlatformAccount()
-	if errorValue != nil {
-		return ""
-	}
-	onPlatform := slices.DeleteFunc(accounts, func(account identity.PlatformAccountIdentity) bool { return account.Platform != platform })
-	account, isFound := identity.DirectMessageAccount(requesterPersonID, onPlatform)
-	if !isFound {
-		return ""
-	}
-	return account.ExternalUserID
+	return ""
 }
