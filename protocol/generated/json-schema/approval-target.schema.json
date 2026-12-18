@@ -1,4 +1,37 @@
 {
+  "$defs": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/__schema0"
+          },
+          "propertyNames": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      ]
+    }
+  },
   "$id": "https://schemas.blueclaw.dev/0.4.0/approval-target.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -6,6 +39,20 @@
     "address": {
       "description": "An address that tells the target apart from another directory member rendered to the same name, printed on a line of its own beneath the approval question.",
       "type": "string"
+    },
+    "detail": {
+      "description": "The exact record of what the action does, printed folded beneath the approval question where the person deciding can open it. The model wording the question is not shown it.",
+      "type": "string"
+    },
+    "facts": {
+      "additionalProperties": {
+        "$ref": "#/$defs/__schema0"
+      },
+      "description": "What the person deciding needs to know about the action, as structured data. The approval question states it in plain words; it is never printed as given.",
+      "propertyNames": {
+        "type": "string"
+      },
+      "type": "object"
     },
     "handoffID": {
       "type": "string"

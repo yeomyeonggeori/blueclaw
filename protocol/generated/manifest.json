@@ -1,5 +1,5 @@
 {
-  "aggregateHash": "0369920c6aaebf949f85be67a3be48e62ccc215c1e3c0e4a393c76e98b9c7af1",
+  "aggregateHash": "f6fb46a2a3d31f3e980e195908cb6bb85c1f5aca96a4bbf484e7d5e2ec387225",
   "protocolVersion": "0.4.0",
   "schemas": [
     {
@@ -9,7 +9,7 @@
     },
     {
       "fileName": "approval-target.schema.json",
-      "hash": "f0006b3b890de11d1f55a84a2e35d42becf043ef9aec9807684c85666e9ebeb2",
+      "hash": "ad199ca0e80b3f199d36b5886253972202aef53d774280d9ab15aed56c7ca33f",
       "name": "approval-target"
     },
     {

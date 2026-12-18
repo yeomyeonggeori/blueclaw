@@ -28,6 +28,13 @@
   ],
   "approval-target": [
     {
+      "inputField": "commit",
+      "id": "0123456789abcdef0123456789abcdef01234567",
+      "title": "calendar 0.1.0",
+      "facts": {"plugin": "calendar", "toolsThatRunWithoutAsking": ["calendar__list_events"]},
+      "detail": "commit: 0123456789abcdef0123456789abcdef01234567"
+    },
+    {
       "inputField": "eventHint",
       "id": "event-1",
       "title": "부산 공급사 미팅",
