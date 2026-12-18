@@ -37,6 +37,8 @@ func (agent *Agent) HandleExtensionMethod(ctx context.Context, method string, pa
 		return agent.settleDelivered(params)
 	case UndeliveredExtensionMethod:
 		return agent.settleUndelivered(params)
+	case MessageDuringTurnExtensionMethod:
+		return agent.settleMessageDuringTurn(ctx, params)
 	}
 	return nil, acp.NewMethodNotFound(method)
 }
