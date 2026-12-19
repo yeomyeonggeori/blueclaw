@@ -363,12 +363,14 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 		NormalizedProfileName: normalizedProfileName,
 		TaskEvents:            taskEvents,
 	}
+	toolSetBuilding := startLaunchStep(ctx, *execution, buildToolSetLaunchStep{})
 	_, record = workspaceProvisioning.wait()
 	launchRecords = append(launchRecords, record)
 	if record.Error != "" {
+		toolSetBuilding.wait()
 		return completeFailedLaunch(record, nil), nil
 	}
-	toolSet, record := runLaunchStep(ctx, execution, buildToolSetLaunchStep{})
+	toolSet, record := toolSetBuilding.wait()
 	launchRecords = append(launchRecords, record)
 	if record.Error != "" {
 		return completeFailedLaunch(record, nil), nil

@@ -260,3 +260,28 @@ func TestTheStepsBeforeTheLaunchAreRecordedBesideItsOwn(t *testing.T) {
 		t.Fatalf("the time a message spent before its run existed is part of the turn, and a turn that does not record it cannot say where its time went, got %+v", engagement)
 	}
 }
+
+func TestTheLaunchBuildsItsToolsWhileItProvisionsTheWorkspace(t *testing.T) {
+	taskEventService := task.NewTaskEventService()
+	taskRunService := task.NewTaskRunService(taskEventService)
+	taskLauncher := NewTaskLauncher(harnesstest.New(taskRunService), taskRunService, NewToolCatalogBuilder())
+	taskLauncher.UseRequesterWorkspaceProvisioner(slowRequesterWorkspaceProvisioner{takes: 500 * time.Millisecond})
+
+	launchResult, errorValue := taskLauncher.Launch(context.Background(), TaskLaunchRequest{
+		Source:            TaskLaunchSourceConnector,
+		RequesterPersonID: "person-1",
+		ConversationID:    "conversation-1",
+		Prompt:            "오늘 무슨 요일이야?",
+		PersonAccess:      policy.PersonAccess{PersonID: "person-1"},
+	})
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	taskEvents := taskEventService.ListTaskEvent(launchResult.TurnResult.TaskRun.TaskRunID)
+	provisioning := launchStepRecordNamed(t, taskEvents, "provision_requester_workspace")
+	building := launchStepRecordNamed(t, taskEvents, "build_tool_set")
+	if building.StartedAtUnixMs >= provisioning.StartedAtUnixMs+provisioning.DurationMs {
+		t.Fatalf("the tool set reads nothing in the workspace and still waited for it to be provisioned: provisioning %+v, building %+v", provisioning, building)
+	}
+}
