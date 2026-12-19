@@ -147,17 +147,29 @@ func uniqueUnavailableSkills(unavailableSkills []skill.UnavailableSkill, include
 }
 
 func instructionRootPaths(runtimeConfiguration config.RuntimeConfiguration) []string {
-	rootPathByPath := map[string]bool{}
+	rootPathByDirectory := map[string]bool{}
 	rootPaths := []string{}
 	for _, rootPath := range []string{runtimeConfiguration.Terminal.WorkspaceRootPath, "/workspace", "."} {
 		cleanRootPath := strings.TrimSpace(rootPath)
-		if cleanRootPath == "" || rootPathByPath[cleanRootPath] {
+		directory := directoryNamedBy(cleanRootPath)
+		if cleanRootPath == "" || rootPathByDirectory[directory] {
 			continue
 		}
-		rootPathByPath[cleanRootPath] = true
+		rootPathByDirectory[directory] = true
 		rootPaths = append(rootPaths, cleanRootPath)
 	}
 	return rootPaths
+}
+
+func directoryNamedBy(rootPath string) string {
+	absolutePath, errorValue := filepath.Abs(rootPath)
+	if errorValue != nil {
+		return rootPath
+	}
+	if resolvedPath, errorValue := filepath.EvalSymlinks(absolutePath); errorValue == nil {
+		return resolvedPath
+	}
+	return absolutePath
 }
 
 type instructionDocument struct {

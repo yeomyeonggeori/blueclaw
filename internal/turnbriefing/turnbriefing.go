@@ -13,18 +13,22 @@ type TaskEventReader interface {
 }
 
 type Briefing struct {
-	InstructionPrompt         string
-	TurnContextBriefedByAgent bool
-	TaskEvents                TaskEventReader
+	InstructionPrompt string
+	IsBriefedByAgent  bool
+	TaskEvents        TaskEventReader
 }
 
 func Prompt(request agentcontract.AgentTurnRequest, briefing Briefing) string {
-	sections := []string{Preamble(request, briefing.InstructionPrompt), strings.TrimSpace(request.HostInstruction)}
-	if !briefing.TurnContextBriefedByAgent {
-		sections = append(sections, TurnContext(request))
+	if briefing.IsBriefedByAgent {
+		return joinPresent([]string{request.Prompt, declinedCallNote(request, briefing.TaskEvents)})
 	}
-	sections = append(sections, agentcontract.WhatYouAreAskedNow(request.Prompt), declinedCallNote(request, briefing.TaskEvents))
-	return joinPresent(sections)
+	return joinPresent([]string{
+		Preamble(request, briefing.InstructionPrompt),
+		strings.TrimSpace(request.HostInstruction),
+		TurnContext(request),
+		agentcontract.WhatYouAreAskedNow(request.Prompt),
+		declinedCallNote(request, briefing.TaskEvents),
+	})
 }
 
 func Preamble(request agentcontract.AgentTurnRequest, instructionPrompt string) string {

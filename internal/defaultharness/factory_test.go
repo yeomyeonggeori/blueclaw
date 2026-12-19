@@ -43,7 +43,7 @@ func toolSetWithOneGatedTool(t *testing.T) *toolcontract.ToolSet {
 	return toolSet
 }
 
-func TestThePromptMetaNamesTheRunAndHandsOverTheRequestWithoutWhatTheAgentOwns(t *testing.T) {
+func TestThePromptMetaNamesTheRunAndHandsOverTheRequestTheAgentBriefsItselfFrom(t *testing.T) {
 	request := agentcontract.AgentTurnRequest{
 		ExistingTaskRunID: "run-7",
 		ToolSet:           toolSetWithOneGatedTool(t),
@@ -68,8 +68,11 @@ func TestThePromptMetaNamesTheRunAndHandsOverTheRequestWithoutWhatTheAgentOwns(t
 	if len(handedOver.InputParts) != 1 || handedOver.InputParts[0].Type != agentcontract.AgentPartTypeFile {
 		t.Fatalf("the files go in the turn request and the images in the prompt blocks, got %+v", handedOver.InputParts)
 	}
-	if handedOver.ToolSet != nil || handedOver.HostInstruction != "" || len(handedOver.MemoryFacts) != 0 {
-		t.Fatalf("what the preamble says and what the agent owns are not said a second time, got %+v", handedOver)
+	if handedOver.ToolSet != nil {
+		t.Fatalf("the agent owns its tool set and is not handed the host's, got %+v", handedOver.ToolSet)
+	}
+	if handedOver.HostInstruction != request.HostInstruction || len(handedOver.MemoryFacts) != 1 {
+		t.Fatalf("the agent briefs itself from the request, so the host instruction and the memory go in it and nowhere else, got %+v", handedOver)
 	}
 }
 

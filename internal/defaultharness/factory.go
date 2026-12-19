@@ -33,8 +33,7 @@ func factoryOver(processFor ProcessFor, toolCatalogPublisher acpharness.ToolCata
 		skillRetriever := newSkillRetriever(dependencies)
 		harness := acpharness.New(processFor(dependencies, skillRetriever), toolCatalogPublisher, dependencies.TaskRunStore)
 		harness.UseToolAudience(mcpserver.ToolAudienceBare)
-		harness.UseInstructionBundleLoader(dependencies.InstructionBundleLoader)
-		harness.UseAgentBriefingItsOwnTurnContext()
+		harness.UseAgentBriefingItself()
 		harness.UsePromptMeta(promptMetaFor(dependencies))
 		harness.UseCheckpointMarker(acpagent.CheckpointMetaKey)
 		harness.UseTurnResultMeta(acpagent.TurnResultMetaKey)
@@ -70,10 +69,8 @@ func handedOverRequest(request agentcontract.AgentTurnRequest) agentcontract.Age
 	request.ToolSet = nil
 	request.AvailableSkills = nil
 	request.PinnedToolNames = nil
-	request.HostInstruction = ""
 	request.InstructionPrompt = ""
 	request.InstructionSources = nil
-	request.MemoryFacts = nil
 	request.CarriedOutCalls = nil
 	request.InputParts = partsWithoutImages(request.InputParts)
 	return request

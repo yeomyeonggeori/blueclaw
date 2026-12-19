@@ -61,13 +61,13 @@ func TestAnImageIsNotSentToAnAgentThatDoesNotDeclareImages(t *testing.T) {
 	}
 }
 
-func TestEveryAgentIsHandedTheHostInstructionAndOnlyOneThatBriefsItselfSkipsTheTurnContext(t *testing.T) {
+func TestOnlyAnExternalAgentIsBriefedInItsPromptOnTheHostInstructionAndTheTurnContext(t *testing.T) {
 	for _, briefsItself := range []bool{true, false} {
 		agent := &externalAgent{}
 		executed := []daemonExecutedTool{}
 		harness := New(&inProcessAgentProcess{agent: agent}, newPublishedToolCatalog(t), nil)
 		if briefsItself {
-			harness.UseAgentBriefingItsOwnTurnContext()
+			harness.UseAgentBriefingItself()
 		}
 
 		harness.RunTurn(context.Background(), agentcontract.AgentTurnRequest{
@@ -83,8 +83,11 @@ func TestEveryAgentIsHandedTheHostInstructionAndOnlyOneThatBriefsItselfSkipsTheT
 
 		hostInstructionIndex := strings.Index(agent.observedPrompt, "The requester prefers terse answers.")
 		promptIndex := strings.Index(agent.observedPrompt, "그거 고쳐줘")
-		if hostInstructionIndex < 0 || hostInstructionIndex > promptIndex {
-			t.Fatalf("the host instruction and the requester persona it carries come before the request in every harness, got:\n%s", agent.observedPrompt)
+		if !briefsItself && (hostInstructionIndex < 0 || hostInstructionIndex > promptIndex) {
+			t.Fatalf("an external agent learns the host instruction and the requester persona only from its prompt, before the request, got:\n%s", agent.observedPrompt)
+		}
+		if briefsItself && hostInstructionIndex >= 0 {
+			t.Fatalf("an agent that briefs itself puts the host instruction in its own system context, and a copy in the prompt reads as the person's words, got:\n%s", agent.observedPrompt)
 		}
 		carriesPriorTask := strings.Contains(agent.observedPrompt, "회의록 정리해줘")
 		if !briefsItself && !carriesPriorTask {
@@ -136,5 +139,37 @@ func TestAPromptMetaTheHostAddsReachesTheAgentBesideTheCarriedOutCalls(t *testin
 
 	if agent.observedPromptMeta["example.com/run"] != "run-7" {
 		t.Fatalf("expected the host's meta on the prompt, got %+v", agent.observedPromptMeta)
+	}
+}
+
+func TestOnlyAnAgentThatBriefsItselfIsNotHandedTheInstructionsInItsPrompt(t *testing.T) {
+	for _, briefsItself := range []bool{true, false} {
+		agent := &externalAgent{}
+		executed := []daemonExecutedTool{}
+		harness := New(&inProcessAgentProcess{agent: agent}, newPublishedToolCatalog(t), nil)
+		harness.UseInstructionBundleLoader(func() agentcontract.InstructionBundle {
+			return agentcontract.InstructionBundle{Prompt: "Introduce yourself only when asked who you are."}
+		})
+		if briefsItself {
+			harness.UseAgentBriefingItself()
+		}
+
+		harness.RunTurn(context.Background(), agentcontract.AgentTurnRequest{
+			RequesterIdentity: agentcontract.RequesterIdentity{RequesterPersonID: "person-1"},
+			Prompt:            "테스트 중이야",
+			WorkspaceRootPath: t.TempDir(),
+			ToolSet:           requesterToolSet(t, "person-1", &executed),
+		})
+
+		carriesInstructions := strings.Contains(agent.observedPrompt, "Introduce yourself only when asked who you are.")
+		if briefsItself && carriesInstructions {
+			t.Fatalf("an agent that holds its own instructions was handed them again as the request, got:\n%s", agent.observedPrompt)
+		}
+		if !briefsItself && !carriesInstructions {
+			t.Fatalf("an agent that holds no instructions of its own was handed none, got:\n%s", agent.observedPrompt)
+		}
+		if !strings.Contains(agent.observedPrompt, "테스트 중이야") {
+			t.Fatalf("the request itself is always handed over, got:\n%s", agent.observedPrompt)
+		}
 	}
 }
