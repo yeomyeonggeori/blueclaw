@@ -31,6 +31,7 @@ export type PersonRequest = {
 	until?: string;
 	since?: string;
 	excludeConversationIDs?: string[];
+	unreadOnly?: boolean;
 	conversationIDs?: string[];
 	query?: string;
 	name?: string;
@@ -108,6 +109,7 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		until: optionalText(record, "until"),
 		since: optionalText(record, "since"),
 		excludeConversationIDs: optionalStringList(record, "excludeConversationIDs"),
+		unreadOnly: optionalFlag(record, "unreadOnly"),
 		conversationIDs: optionalStringList(record, "conversationIDs"),
 		query: optionalText(record, "query"),
 		name: optionalText(record, "name"),
@@ -347,6 +349,13 @@ function requireText(record: Record<string, unknown>, field: string): string {
 function optionalText(record: Record<string, unknown>, field: string): string | undefined {
 	const value = record[field];
 	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function optionalFlag(record: Record<string, unknown>, field: string): boolean | undefined {
+	const value = record[field];
+	if (value === undefined) return undefined;
+	if (typeof value !== "boolean") throw new MalformedRequest(`${field} must be true or false`);
+	return value;
 }
 
 function optionalCount(record: Record<string, unknown>, field: string): number | undefined {

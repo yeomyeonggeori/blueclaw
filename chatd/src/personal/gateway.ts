@@ -116,6 +116,12 @@ export type PersonalInboxItem = {
 	isUnread: boolean;
 };
 
+export type PersonalInboxPage = {
+	until?: Date;
+	excludeConversationIDs?: string[];
+	isUnreadOnly?: boolean;
+};
+
 export type PersonalInbox = {
 	items: PersonalInboxItem[];
 	hasMoreBefore: boolean;
@@ -239,7 +245,7 @@ export interface PersonalGateway {
 	deleteChannel(actor: ActorCredential, conversationID: string): Promise<void>;
 	markReadThrough(actor: ActorCredential, conversationID: string, messageID: string, threadRootID?: string): Promise<void>;
 	markEveryConversationRead(actor: ActorCredential): Promise<string[]>;
-	listInbox(actor: ActorCredential, until?: Date, excludeConversationIDs?: string[]): Promise<PersonalInbox>;
+	listInbox(actor: ActorCredential, page: PersonalInboxPage): Promise<PersonalInbox>;
 	listMessages(
 		actor: ActorCredential,
 		conversationID: string,

@@ -168,6 +168,10 @@ function inboxUntil(untilSeconds?: number, excludeConversationIDs?: string[]) {
 	return listInboxAsUser({ relayURL, userSecretHex: readerSecretHex, untilSeconds, excludeConversationIDs });
 }
 
+function unreadInboxUntil(untilSeconds?: number) {
+	return listInboxAsUser({ relayURL, userSecretHex: readerSecretHex, untilSeconds, isUnreadOnly: true });
+}
+
 describe("a person's inbox against a relay", () => {
 	test("holds mentions, direct messages, channel posts, and latest participated thread replies newest first, skipping unparticipated thread replies", async () => {
 		seedDefaultConversations();
@@ -313,6 +317,47 @@ describe("a person's inbox against a relay", () => {
 			older[54]!.id,
 		]);
 		expect(last.hasMoreBefore).toBe(false);
+	});
+});
+
+describe("a person's unread inbox against a relay", () => {
+	test("holds every unread message however far back the scanned window reaches, and nothing read", async () => {
+		seedDefaultConversations();
+		const oldUnreadDirect = post(writer, "dm-1", 9_000);
+		const ownRoot = post(reader, "channel-1", 8_000);
+		const unreadReply = post(writer, "channel-1", 7_000, replyTo(ownRoot));
+		const unreadMention = post(writer, "channel-1", 6_000, [["p", readerPubkey]]);
+		Array.from({ length: 210 }, (_, index) => post(writer, "channel-1", 10 + index));
+		unreadRows = [
+			{ channelID: "dm-1", newestFirst: [oldUnreadDirect.id] },
+			{ channelID: "channel-1", rootID: ownRoot.id, newestFirst: [unreadReply.id] },
+		];
+		unreadMentions = [{ channelID: "channel-1", newestFirst: [unreadMention.id] }];
+
+		const everything = await inboxUntil();
+		const unread = await unreadInboxUntil();
+
+		expect(everything.items.some((item) => item.message.id === oldUnreadDirect.id)).toBe(false);
+		expect(unread.items.map((item) => [item.message.id, item.reason, item.isUnread])).toEqual([
+			[unreadMention.id, "mention", true],
+			[unreadReply.id, "thread_reply", true],
+			[oldUnreadDirect.id, "direct", true],
+		]);
+		expect(unread.hasMoreBefore).toBe(false);
+	});
+
+	test("asked until a moment, pages through unread messages older than it", async () => {
+		seedDefaultConversations();
+		const unread = Array.from({ length: 55 }, (_, index) => post(writer, "dm-1", 100 + index));
+		unreadRows = [{ channelID: "dm-1", newestFirst: unread.map((event) => event.id) }];
+
+		const first = await unreadInboxUntil();
+		const rest = await unreadInboxUntil(now - 150);
+
+		expect(first.items).toHaveLength(50);
+		expect(first.hasMoreBefore).toBe(true);
+		expect(rest.items.map((item) => item.message.id)).toEqual(unread.slice(50).map((event) => event.id));
+		expect(rest.hasMoreBefore).toBe(false);
 	});
 });
 

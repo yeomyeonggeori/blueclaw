@@ -576,8 +576,8 @@ describe("person.inbox.list", () => {
 			mattermost: {
 				platform: "mattermost",
 				credentialKind: "mattermost-token",
-				listInbox: async (reader: unknown, until?: Date, excludeConversationIDs?: string[]) => {
-					pages.push({ reader, until, excludeConversationIDs });
+				listInbox: async (reader: unknown, page: object) => {
+					pages.push({ reader, ...page });
 					return { items: [], hasMoreBefore: false };
 				},
 			},
@@ -612,13 +612,26 @@ describe("person.inbox.list", () => {
 		]);
 	});
 
-	test("refuses an until that is not a time or an excludeConversationIDs that is not a list of ids", async () => {
+	test("asked for unread only, passes that on", async () => {
+		const actor = { kind: "mattermost-token", secret: "token" };
+		const { pages, gateways } = recordingInbox();
+
+		const answer = await call("person.inbox.list", { actor, unreadOnly: true }, gateways);
+
+		expect(answer.status).toBe(200);
+		expect(pages).toEqual([{ reader: actor, isUnreadOnly: true }]);
+	});
+
+	test("refuses an until that is not a time, an excludeConversationIDs that is not a list of ids, or an unreadOnly that is not a flag", async () => {
 		const { gateways } = recordingInbox();
-		const badTime = await call("person.inbox.list", { actor: { kind: "mattermost-token", secret: "token" }, until: "yesterday" }, gateways);
-		const badExcludes = await call("person.inbox.list", { actor: { kind: "mattermost-token", secret: "token" }, excludeConversationIDs: [123] }, gateways);
+		const actor = { kind: "mattermost-token", secret: "token" };
+		const badTime = await call("person.inbox.list", { actor, until: "yesterday" }, gateways);
+		const badExcludes = await call("person.inbox.list", { actor, excludeConversationIDs: [123] }, gateways);
+		const badUnreadOnly = await call("person.inbox.list", { actor, unreadOnly: "yes" }, gateways);
 
 		expect(badTime.status).toBe(400);
 		expect(badExcludes.status).toBe(400);
+		expect(badUnreadOnly.status).toBe(400);
 	});
 });
 

@@ -66,6 +66,7 @@ import {
 	MediaRefused,
 	type PersonalMentions,
 	type PersonalInbox,
+	type PersonalInboxPage,
 	type PersonalMessage,
 	type PersonalMessageMatch,
 	type PersonalMessageChanges,
@@ -374,13 +375,14 @@ class BuzzPersonalGateway implements PersonalGateway {
 		return await markEverythingReadAsUser(this.settings.relayURL, actor.secret);
 	}
 
-	async listInbox(actor: ActorCredential, until?: Date, excludeConversationIDs?: string[]): Promise<PersonalInbox> {
+	async listInbox(actor: ActorCredential, page: PersonalInboxPage): Promise<PersonalInbox> {
 		this.require(actor);
 		const inbox = await listInboxAsUser({
 			relayURL: this.settings.relayURL,
 			userSecretHex: actor.secret,
-			untilSeconds: until ? Math.floor(until.getTime() / 1000) : undefined,
-			excludeConversationIDs,
+			untilSeconds: page.until ? Math.floor(page.until.getTime() / 1000) : undefined,
+			excludeConversationIDs: page.excludeConversationIDs,
+			isUnreadOnly: page.isUnreadOnly,
 			authTagJSON: this.settings.authTagJSON,
 		});
 		const items = inbox.items.map((item) => ({
