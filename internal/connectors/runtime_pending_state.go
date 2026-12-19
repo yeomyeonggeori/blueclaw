@@ -41,11 +41,10 @@ func (connectorRuntime *ConnectorRuntime) findActiveGoal(personID string, event 
 	var selectedTaskRun task.TaskRun
 	isSelected := false
 	for _, taskRun := range taskRuns {
-		taskEvents := connectorRuntime.taskRunService.ListTaskEvent(taskRun.TaskRunID)
-		if !taskRunCanContinueGoal(taskRun, taskEvents) {
+		if !taskRunSharesMessageThread(taskRun, event) {
 			continue
 		}
-		if !taskRunSharesMessageThread(taskRun, event) {
+		if !taskRunCanContinueGoal(taskRun, func() []task.TaskEvent { return connectorRuntime.taskRunService.ListTaskEvent(taskRun.TaskRunID) }) {
 			continue
 		}
 		if task.StaleUnattendedTaskRunReason(taskRun, time.Now()) != "" {
@@ -163,11 +162,12 @@ func latestIntakeDecision(taskEvents []task.TaskEvent) agentcontract.IntakeDecis
 	return agentcontract.IntakeDecision{}
 }
 
-func taskRunCanContinueGoal(taskRun task.TaskRun, taskEvents []task.TaskEvent) bool {
+func taskRunCanContinueGoal(taskRun task.TaskRun, readTaskEvents func() []task.TaskEvent) bool {
 	switch taskRun.Status {
 	case task.TaskStatusWaitingUserInput, task.TaskStatusWaitingApproval:
 		return true
 	case task.TaskStatusBlocked:
+		taskEvents := readTaskEvents()
 		return taskRunHasLimitStop(taskEvents) || taskRunHasRecoverableArtifactDelivery(taskEvents)
 	default:
 		return false
