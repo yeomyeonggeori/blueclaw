@@ -101,11 +101,35 @@ func (handler WorkspaceFilesHandler) HandleDownload(responseWriter http.Response
 		lastByte := fileRange.Offset + fileRange.Length - 1
 		responseWriter.Header().Set("Content-Range", "bytes "+strconv.FormatInt(fileRange.Offset, 10)+"-"+strconv.FormatInt(lastByte, 10)+"/"+strconv.FormatInt(stat.SizeBytes, 10))
 	}
-	responseWriter.WriteHeader(status)
 	if fileRange.Length == 0 {
+		responseWriter.WriteHeader(status)
 		return
 	}
-	_ = streamer.StreamFile(request.Context(), hostPath, fileRange, responseWriter)
+	answer := &statusOnFirstByte{responseWriter: responseWriter, status: status}
+	if errorValue := streamer.StreamFile(request.Context(), hostPath, fileRange, answer); errorValue != nil && !answer.isCommitted {
+		forgetTheFileHeaders(responseWriter.Header())
+		writeWorkspaceActorError(responseWriter, errorValue)
+	}
+}
+
+type statusOnFirstByte struct {
+	responseWriter http.ResponseWriter
+	status         int
+	isCommitted    bool
+}
+
+func (answer *statusOnFirstByte) Write(content []byte) (int, error) {
+	if !answer.isCommitted {
+		answer.responseWriter.WriteHeader(answer.status)
+		answer.isCommitted = true
+	}
+	return answer.responseWriter.Write(content)
+}
+
+func forgetTheFileHeaders(header http.Header) {
+	for _, name := range []string{"Accept-Ranges", "Content-Disposition", "Content-Length", "Content-Range", "Last-Modified"} {
+		header.Del(name)
+	}
 }
 
 var singleByteRangePattern = regexp.MustCompile(`^bytes=(\d+)-(\d*)$`)
