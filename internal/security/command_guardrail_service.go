@@ -51,6 +51,7 @@ func (commandGuardrailService CommandGuardrailService) BuildCommandPlan(commandR
 	commandPlan := CommandPlan{
 		ExecutablePath:       resolvedExecutablePath,
 		Arguments:            append([]string{}, commandRequest.Arguments...),
+		Stdin:                commandRequest.Stdin,
 		WorkingDirectoryPath: workingDirectoryPath,
 		EnvironmentVariables: sanitizeEnvironmentVariables(commandRequest.EnvironmentVariables, workspaceRootPath),
 		Timeout:              time.Duration(commandGuardrailService.timeoutSecond(commandRequest)) * time.Second,

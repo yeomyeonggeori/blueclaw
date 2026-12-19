@@ -254,3 +254,32 @@ func TestAnAgentTurnIsNotCutToTheLengthOfOneShellCommand(t *testing.T) {
 		t.Fatalf("a command the model asks for still stops at the terminal's limit, got %s", commandPlan.Timeout)
 	}
 }
+
+func TestAnExecutableIsHandedTheInputItWasGiven(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root cannot build terminal command plans")
+	}
+	commandGuardrailService := NewCommandGuardrailService(config.TerminalConfiguration{
+		Mode:              "native",
+		WorkspaceRootPath: t.TempDir(),
+		AllowNetwork:      true,
+		TimeoutSecond:     3,
+	})
+	executablePath, errorValue := os.Executable()
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	commandPlan, errorValue := commandGuardrailService.BuildCommandPlan(CommandRequest{
+		ExecutableName: executablePath,
+		Arguments:      []string{"memory-read"},
+		Stdin:          `{"storePaths":["/workspace/private/people/person-1/.memory"]}`,
+	})
+
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if commandPlan.Stdin != `{"storePaths":["/workspace/private/people/person-1/.memory"]}` {
+		t.Fatalf("an executable that reads its request from standard input starts with nothing on it, which made every memory recall fail with EOF; got %q", commandPlan.Stdin)
+	}
+}
