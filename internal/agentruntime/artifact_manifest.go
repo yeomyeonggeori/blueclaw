@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/taskstate"
@@ -20,21 +22,68 @@ type artifactManifestCandidate struct {
 	producingSkill string
 }
 
-func buildConversationArtifactManifest(request agentcontract.AgentTurnRequest, taskRunService taskstate.TaskRunStore, taskArtifactService taskstate.TaskArtifactStore) []agentcontract.ArtifactManifestEntry {
+type endedRunArtifactCandidates struct {
+	mutex       sync.Mutex
+	byTaskRunID map[string]endedRunCandidates
+}
+
+type endedRunCandidates struct {
+	updatedAt  time.Time
+	candidates []artifactManifestCandidate
+}
+
+func buildConversationArtifactManifest(request agentcontract.AgentTurnRequest, taskRunService taskstate.TaskRunStore, taskArtifactService taskstate.TaskArtifactStore, endedRuns *endedRunArtifactCandidates) []agentcontract.ArtifactManifestEntry {
 	if taskRunService == nil || strings.TrimSpace(request.ConversationID) == "" {
 		return nil
 	}
 	candidates := []artifactManifestCandidate{}
 	for _, taskRun := range conversationArtifactTaskRuns(request, taskRunService.ListTaskRun()) {
-		taskEvents := taskRunService.ListTaskEvent(taskRun.TaskRunID)
-		producingSkill := selectedSkillNameFromTaskEvents(taskEvents)
-		candidates = append(candidates, artifactManifestCandidatesFromTaskEvents(taskRun.TaskRunID, taskEvents, producingSkill)...)
-		if taskArtifactService != nil {
-			taskArtifacts := taskArtifactService.ListTaskArtifact(taskRun.TaskRunID)
-			candidates = append(candidates, artifactManifestCandidatesFromTaskArtifacts(taskRun.TaskRunID, taskArtifacts, producingSkill)...)
-		}
+		candidates = append(candidates, endedRuns.candidatesOf(taskRun, func() []artifactManifestCandidate {
+			return taskRunArtifactCandidates(taskRun.TaskRunID, taskRunService, taskArtifactService)
+		})...)
 	}
 	return boundedArtifactManifestEntries(request, candidates)
+}
+
+func taskRunArtifactCandidates(taskRunID string, taskRunService taskstate.TaskRunStore, taskArtifactService taskstate.TaskArtifactStore) []artifactManifestCandidate {
+	taskEvents := taskRunService.ListTaskEvent(taskRunID)
+	producingSkill := selectedSkillNameFromTaskEvents(taskEvents)
+	candidates := artifactManifestCandidatesFromTaskEvents(taskRunID, taskEvents, producingSkill)
+	if taskArtifactService == nil {
+		return candidates
+	}
+	return append(candidates, artifactManifestCandidatesFromTaskArtifacts(taskRunID, taskArtifactService.ListTaskArtifact(taskRunID), producingSkill)...)
+}
+
+func (endedRuns *endedRunArtifactCandidates) candidatesOf(taskRun agentcontract.TaskRun, read func() []artifactManifestCandidate) []artifactManifestCandidate {
+	if endedRuns == nil || !hasTaskRunEnded(taskRun.Status) {
+		return read()
+	}
+	if kept, isKept := endedRuns.kept(taskRun); isKept {
+		return kept
+	}
+	candidates := read()
+	endedRuns.keep(taskRun, candidates)
+	return candidates
+}
+
+func (endedRuns *endedRunArtifactCandidates) kept(taskRun agentcontract.TaskRun) ([]artifactManifestCandidate, bool) {
+	endedRuns.mutex.Lock()
+	defer endedRuns.mutex.Unlock()
+	kept, isKept := endedRuns.byTaskRunID[taskRun.TaskRunID]
+	if !isKept || !kept.updatedAt.Equal(taskRun.UpdatedAt) {
+		return nil, false
+	}
+	return kept.candidates, true
+}
+
+func (endedRuns *endedRunArtifactCandidates) keep(taskRun agentcontract.TaskRun, candidates []artifactManifestCandidate) {
+	endedRuns.mutex.Lock()
+	defer endedRuns.mutex.Unlock()
+	if endedRuns.byTaskRunID == nil {
+		endedRuns.byTaskRunID = map[string]endedRunCandidates{}
+	}
+	endedRuns.byTaskRunID[taskRun.TaskRunID] = endedRunCandidates{updatedAt: taskRun.UpdatedAt, candidates: candidates}
 }
 
 func conversationArtifactTaskRuns(request agentcontract.AgentTurnRequest, taskRuns []agentcontract.TaskRun) []agentcontract.TaskRun {

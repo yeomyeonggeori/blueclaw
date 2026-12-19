@@ -16,6 +16,8 @@ import (
 const (
 	recordCatalogProviderID   = "mcp:internkim"
 	recordCatalogDiscoveryAge = 5 * time.Minute
+	catalogRefreshAfter       = 4 * time.Minute
+	catalogKeptWarmFor        = time.Hour
 	recordCatalogTimeout      = 10 * time.Second
 )
 
@@ -27,7 +29,11 @@ type CatalogClient interface {
 type discoveredCatalog struct {
 	descriptors  []capability.ToolDescriptor
 	discoveredAt time.Time
+	askedAt      time.Time
+	isKeptWarm   bool
 }
+
+type catalogDiscovery func(context.Context) ([]capability.ToolDescriptor, error)
 
 type RecordCatalogDivergence struct {
 	RequesterEmail  string
@@ -47,29 +53,58 @@ func (toolCatalogBuilder *ToolCatalogBuilder) discoveredRecordTools(request Tool
 		return nil
 	}
 
-	if cached, isFresh := toolCatalogBuilder.freshDiscovery(requesterEmail); isFresh {
+	return toolCatalogBuilder.keptDiscovery(requesterEmail, func(ctx context.Context) ([]capability.ToolDescriptor, error) {
+		discovered, errorValue := request.RecordCatalog.DiscoverTools(ctx, requesterEmail)
+		if errorValue != nil {
+			toolCatalogBuilder.reportRecordCatalogDivergence(RecordCatalogDivergence{
+				RequesterEmail:  requesterEmail,
+				DiscoveryFailed: errorValue.Error(),
+			})
+			return nil, errorValue
+		}
+		toolCatalogBuilder.reportRecordCatalogDivergence(divergenceBetween(
+			requesterEmail,
+			discovered,
+			toolCatalogBuilder.capabilityToolDefinitions(),
+		))
+		return descriptorsAnsweredBy(discovered, capability.AnsweredByRecord), nil
+	})
+}
+
+func (toolCatalogBuilder *ToolCatalogBuilder) keptDiscovery(discoveryKey string, discover catalogDiscovery) []capability.ToolDescriptor {
+	if cached, isFresh := toolCatalogBuilder.freshDiscovery(discoveryKey); isFresh {
 		return cached
 	}
-
-	discoveryContext, cancelDiscovery := context.WithTimeout(context.Background(), recordCatalogTimeout)
-	defer cancelDiscovery()
-	discovered, errorValue := request.RecordCatalog.DiscoverTools(discoveryContext, requesterEmail)
+	descriptors, errorValue := runCatalogDiscovery(discover)
 	if errorValue != nil {
-		toolCatalogBuilder.reportRecordCatalogDivergence(RecordCatalogDivergence{
-			RequesterEmail:  requesterEmail,
-			DiscoveryFailed: errorValue.Error(),
-		})
 		return nil
 	}
+	if toolCatalogBuilder.keepDiscovery(discoveryKey, descriptors, time.Now()) {
+		toolCatalogBuilder.keepWarm(discoveryKey, discover)
+	}
+	return descriptors
+}
 
-	recordAnswered := descriptorsAnsweredBy(discovered, capability.AnsweredByRecord)
-	toolCatalogBuilder.keepDiscovery(requesterEmail, recordAnswered)
-	toolCatalogBuilder.reportRecordCatalogDivergence(divergenceBetween(
-		requesterEmail,
-		discovered,
-		toolCatalogBuilder.capabilityToolDefinitions(),
-	))
-	return recordAnswered
+func runCatalogDiscovery(discover catalogDiscovery) ([]capability.ToolDescriptor, error) {
+	discoveryContext, cancelDiscovery := context.WithTimeout(context.Background(), recordCatalogTimeout)
+	defer cancelDiscovery()
+	return discover(discoveryContext)
+}
+
+func (toolCatalogBuilder *ToolCatalogBuilder) keepWarm(discoveryKey string, discover catalogDiscovery) {
+	time.AfterFunc(toolCatalogBuilder.caches.catalogRefreshAfter, func() {
+		askedAt, isStillAsked := toolCatalogBuilder.askedWithinKeptWarmTime(discoveryKey)
+		if !isStillAsked {
+			return
+		}
+		descriptors, errorValue := runCatalogDiscovery(discover)
+		if errorValue != nil {
+			toolCatalogBuilder.stopKeepingWarm(discoveryKey)
+			return
+		}
+		toolCatalogBuilder.keepDiscovery(discoveryKey, descriptors, askedAt)
+		toolCatalogBuilder.keepWarm(discoveryKey, discover)
+	})
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) freshDiscovery(discoveryKey string) ([]capability.ToolDescriptor, bool) {
@@ -79,19 +114,45 @@ func (toolCatalogBuilder *ToolCatalogBuilder) freshDiscovery(discoveryKey string
 	if !isKnown || time.Since(cached.discoveredAt) > recordCatalogDiscoveryAge {
 		return nil, false
 	}
+	cached.askedAt = time.Now()
+	toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey] = cached
 	return cached.descriptors, true
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) keepDiscovery(discoveryKey string, descriptors []capability.ToolDescriptor) {
+func (toolCatalogBuilder *ToolCatalogBuilder) keepDiscovery(discoveryKey string, descriptors []capability.ToolDescriptor, askedAt time.Time) bool {
 	toolCatalogBuilder.caches.recordCatalogMutex.Lock()
 	defer toolCatalogBuilder.caches.recordCatalogMutex.Unlock()
 	if toolCatalogBuilder.caches.recordCatalogByRequester == nil {
 		toolCatalogBuilder.caches.recordCatalogByRequester = map[string]discoveredCatalog{}
 	}
+	previous := toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey]
 	toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey] = discoveredCatalog{
 		descriptors:  descriptors,
 		discoveredAt: time.Now(),
+		askedAt:      askedAt,
+		isKeptWarm:   true,
 	}
+	return !previous.isKeptWarm
+}
+
+func (toolCatalogBuilder *ToolCatalogBuilder) askedWithinKeptWarmTime(discoveryKey string) (time.Time, bool) {
+	toolCatalogBuilder.caches.recordCatalogMutex.Lock()
+	defer toolCatalogBuilder.caches.recordCatalogMutex.Unlock()
+	cached := toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey]
+	if time.Since(cached.askedAt) <= toolCatalogBuilder.caches.catalogKeptWarmFor {
+		return cached.askedAt, true
+	}
+	cached.isKeptWarm = false
+	toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey] = cached
+	return time.Time{}, false
+}
+
+func (toolCatalogBuilder *ToolCatalogBuilder) stopKeepingWarm(discoveryKey string) {
+	toolCatalogBuilder.caches.recordCatalogMutex.Lock()
+	defer toolCatalogBuilder.caches.recordCatalogMutex.Unlock()
+	cached := toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey]
+	cached.isKeptWarm = false
+	toolCatalogBuilder.caches.recordCatalogByRequester[discoveryKey] = cached
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) reportRecordCatalogDivergence(divergence RecordCatalogDivergence) {

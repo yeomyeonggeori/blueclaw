@@ -57,24 +57,18 @@ func (toolCatalogBuilder *ToolCatalogBuilder) discoveredExternalTools(request To
 	if catalog.Client == nil || requesterEmail == "" {
 		return nil
 	}
-	discoveryKey := requesterEmail + "\x00" + catalog.Name
-	if cached, isFresh := toolCatalogBuilder.freshDiscovery(discoveryKey); isFresh {
-		return cached
-	}
-	discoveryContext, cancelDiscovery := context.WithTimeout(context.Background(), recordCatalogTimeout)
-	defer cancelDiscovery()
-	discovered, errorValue := catalog.Client.DiscoverTools(discoveryContext, requesterEmail)
-	if errorValue != nil {
-		toolCatalogBuilder.reportRecordCatalogDivergence(RecordCatalogDivergence{
-			RequesterEmail:  requesterEmail,
-			Catalog:         catalog.Name,
-			DiscoveryFailed: errorValue.Error(),
-		})
-		return nil
-	}
-	answered := descriptorsAnsweredBy(discovered, capability.AnsweredByExternal)
-	toolCatalogBuilder.keepDiscovery(discoveryKey, answered)
-	return answered
+	return toolCatalogBuilder.keptDiscovery(requesterEmail+"\x00"+catalog.Name, func(ctx context.Context) ([]capability.ToolDescriptor, error) {
+		discovered, errorValue := catalog.Client.DiscoverTools(ctx, requesterEmail)
+		if errorValue != nil {
+			toolCatalogBuilder.reportRecordCatalogDivergence(RecordCatalogDivergence{
+				RequesterEmail:  requesterEmail,
+				Catalog:         catalog.Name,
+				DiscoveryFailed: errorValue.Error(),
+			})
+			return nil, errorValue
+		}
+		return descriptorsAnsweredBy(discovered, capability.AnsweredByExternal), nil
+	})
 }
 
 type externalCatalogToolProvider struct {

@@ -202,3 +202,37 @@ func assertTimedLaunchRecords(t *testing.T, taskEvents []task.TaskEvent, eventNa
 		}
 	}
 }
+
+type slowRequesterWorkspaceProvisioner struct {
+	takes time.Duration
+}
+
+func (provisioner slowRequesterWorkspaceProvisioner) ProvisionRequesterWorkspace(context.Context, policy.PersonAccess, string) error {
+	time.Sleep(provisioner.takes)
+	return nil
+}
+
+func TestTheLaunchRecallsMemoryWhileItProvisionsTheWorkspace(t *testing.T) {
+	taskEventService := task.NewTaskEventService()
+	taskRunService := task.NewTaskRunService(taskEventService)
+	taskLauncher := NewTaskLauncher(harnesstest.New(taskRunService), taskRunService, NewToolCatalogBuilder())
+	taskLauncher.UseRequesterWorkspaceProvisioner(slowRequesterWorkspaceProvisioner{takes: 500 * time.Millisecond})
+
+	launchResult, errorValue := taskLauncher.Launch(context.Background(), TaskLaunchRequest{
+		Source:            TaskLaunchSourceConnector,
+		RequesterPersonID: "person-1",
+		ConversationID:    "conversation-1",
+		Prompt:            "오늘 무슨 요일이야?",
+		PersonAccess:      policy.PersonAccess{PersonID: "person-1"},
+	})
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	taskEvents := taskEventService.ListTaskEvent(launchResult.TurnResult.TaskRun.TaskRunID)
+	provisioning := launchStepRecordNamed(t, taskEvents, "provision_requester_workspace")
+	recalling := launchStepRecordNamed(t, taskEvents, "load_memory")
+	if recalling.StartedAtUnixMs >= provisioning.StartedAtUnixMs+provisioning.DurationMs {
+		t.Fatalf("memory was recalled only after the workspace was provisioned: provisioning %+v, recalling %+v", provisioning, recalling)
+	}
+}
