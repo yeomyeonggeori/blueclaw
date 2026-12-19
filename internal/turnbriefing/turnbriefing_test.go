@@ -133,10 +133,19 @@ func TestWhatTheTurnAsksIsTheLabelledLastWordOfTheBriefing(t *testing.T) {
 	request.VisibleContext = agentcontract.VisibleContext{Messages: []agentcontract.VisibleContextMessage{{Speaker: "Ada", Text: "구글 워크스페이스 플러그인 깔아줘"}}}
 	request.Prompt = "메시지 앱 정리해줘"
 
-	for _, briefing := range []Briefing{{}, {IsBriefedByAgent: true}} {
-		prompt := Prompt(request, briefing)
-		if !strings.HasSuffix(prompt, agentcontract.WhatYouAreAskedNow("메시지 앱 정리해줘")) {
-			t.Fatalf("an earlier request in the history must not read as the one being asked; the current one has to close the briefing under its label:\n%s", prompt)
-		}
+	prompt := Prompt(request, Briefing{})
+	if !strings.HasSuffix(prompt, agentcontract.WhatYouAreAskedNow("메시지 앱 정리해줘")) {
+		t.Fatalf("an earlier request in the history must not read as the one being asked; the current one has to close the briefing under its label:\n%s", prompt)
+	}
+}
+
+func TestAnAgentThatBriefsItselfIsHandedOnlyWhatThePersonWrote(t *testing.T) {
+	request := briefedRequest()
+	request.HostInstruction = "Call them 샘플 님."
+	request.MemoryFacts = []agentcontract.MemoryFact{{Content: "prefers short replies"}}
+	request.Prompt = "테스트 중이야"
+
+	if prompt := Prompt(request, Briefing{InstructionPrompt: "Introduce yourself only when asked.", IsBriefedByAgent: true}); prompt != "테스트 중이야" {
+		t.Fatalf("an agent that holds its instructions, host instruction and memory in its own context reads them as the person's words when they are written into the prompt, got:\n%s", prompt)
 	}
 }

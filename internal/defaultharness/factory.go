@@ -69,10 +69,8 @@ func handedOverRequest(request agentcontract.AgentTurnRequest) agentcontract.Age
 	request.ToolSet = nil
 	request.AvailableSkills = nil
 	request.PinnedToolNames = nil
-	request.HostInstruction = ""
 	request.InstructionPrompt = ""
 	request.InstructionSources = nil
-	request.MemoryFacts = nil
 	request.CarriedOutCalls = nil
 	request.InputParts = partsWithoutImages(request.InputParts)
 	return request

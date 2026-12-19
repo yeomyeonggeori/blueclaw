@@ -61,7 +61,7 @@ func TestAnImageIsNotSentToAnAgentThatDoesNotDeclareImages(t *testing.T) {
 	}
 }
 
-func TestEveryAgentIsHandedTheHostInstructionAndOnlyOneThatBriefsItselfSkipsTheTurnContext(t *testing.T) {
+func TestOnlyAnExternalAgentIsBriefedInItsPromptOnTheHostInstructionAndTheTurnContext(t *testing.T) {
 	for _, briefsItself := range []bool{true, false} {
 		agent := &externalAgent{}
 		executed := []daemonExecutedTool{}
@@ -83,8 +83,11 @@ func TestEveryAgentIsHandedTheHostInstructionAndOnlyOneThatBriefsItselfSkipsTheT
 
 		hostInstructionIndex := strings.Index(agent.observedPrompt, "The requester prefers terse answers.")
 		promptIndex := strings.Index(agent.observedPrompt, "그거 고쳐줘")
-		if hostInstructionIndex < 0 || hostInstructionIndex > promptIndex {
-			t.Fatalf("the host instruction and the requester persona it carries come before the request in every harness, got:\n%s", agent.observedPrompt)
+		if !briefsItself && (hostInstructionIndex < 0 || hostInstructionIndex > promptIndex) {
+			t.Fatalf("an external agent learns the host instruction and the requester persona only from its prompt, before the request, got:\n%s", agent.observedPrompt)
+		}
+		if briefsItself && hostInstructionIndex >= 0 {
+			t.Fatalf("an agent that briefs itself puts the host instruction in its own system context, and a copy in the prompt reads as the person's words, got:\n%s", agent.observedPrompt)
 		}
 		carriesPriorTask := strings.Contains(agent.observedPrompt, "회의록 정리해줘")
 		if !briefsItself && !carriesPriorTask {

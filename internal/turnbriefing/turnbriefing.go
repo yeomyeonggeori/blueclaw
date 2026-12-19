@@ -19,19 +19,16 @@ type Briefing struct {
 }
 
 func Prompt(request agentcontract.AgentTurnRequest, briefing Briefing) string {
-	sections := []string{Preamble(request, briefing.instructionPromptToHandOver()), strings.TrimSpace(request.HostInstruction)}
-	if !briefing.IsBriefedByAgent {
-		sections = append(sections, TurnContext(request))
-	}
-	sections = append(sections, agentcontract.WhatYouAreAskedNow(request.Prompt), declinedCallNote(request, briefing.TaskEvents))
-	return joinPresent(sections)
-}
-
-func (briefing Briefing) instructionPromptToHandOver() string {
 	if briefing.IsBriefedByAgent {
-		return ""
+		return joinPresent([]string{request.Prompt, declinedCallNote(request, briefing.TaskEvents)})
 	}
-	return briefing.InstructionPrompt
+	return joinPresent([]string{
+		Preamble(request, briefing.InstructionPrompt),
+		strings.TrimSpace(request.HostInstruction),
+		TurnContext(request),
+		agentcontract.WhatYouAreAskedNow(request.Prompt),
+		declinedCallNote(request, briefing.TaskEvents),
+	})
 }
 
 func Preamble(request agentcontract.AgentTurnRequest, instructionPrompt string) string {
