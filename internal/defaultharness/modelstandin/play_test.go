@@ -38,6 +38,7 @@ func (running standIn) act(request string, callsMade int) (model.ChatCompletionT
 			model.ChatCompletionMessage{Role: "tool", ToolCallID: callID, Content: "written"},
 		)
 	}
+	messages = append(messages, model.ChatCompletionMessage{Role: "user", Content: fmt.Sprintf("<runtime kind=\"state\">\nTool calls: %d used.\n</runtime>", callsMade)})
 	response, errorValue := running.languageModel().GenerateChatCompletion(context.Background(), model.ChatCompletionRequest{
 		Messages: messages,
 		Tools:    []model.ChatCompletionTool{fileTool(), replyTool()},

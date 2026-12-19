@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yeomyeonggeori/bluecollar/llmcalls"
+	"github.com/yeomyeonggeori/bluecollar/loop"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
@@ -40,9 +41,9 @@ func (server *Server) serveCompletion(writer http.ResponseWriter, request *http.
 		Model:            document.Model,
 		Authorization:    request.Header.Get("Authorization"),
 		OfferedToolNames: offeredToolNames(document.Tools),
-		About:            truncated(latestUserText(document.Messages)),
+		About:            truncated(personsLatestText(document.Messages)),
 	}
-	if play, isPlayed := server.playCarriedBy(latestUserText(document.Messages)); isPlayed {
+	if play, isPlayed := server.playCarriedBy(personsLatestText(document.Messages)); isPlayed {
 		server.answerFromPlay(writer, request, ask, play, document)
 		return
 	}
@@ -95,10 +96,11 @@ func (server *Server) answerAction(writer http.ResponseWriter, request *http.Req
 
 const aboutLength = 240
 
-func latestUserText(messages []completionMessageDocument) string {
+func personsLatestText(messages []completionMessageDocument) string {
 	for index := len(messages) - 1; index >= 0; index-- {
-		if messages[index].Role == "user" {
-			return messageText(messages[index].Content)
+		message := model.ChatCompletionMessage{Role: messages[index].Role, Content: messageText(messages[index].Content)}
+		if message.Role == "user" && !loop.IsRuntimeTurn(message) {
+			return message.Content
 		}
 	}
 	return ""
