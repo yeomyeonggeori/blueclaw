@@ -29,6 +29,7 @@ type stubWorkspaceActorFactory struct {
 	entries             []security.WorkspaceActorDirectoryEntry
 	fileContent         []byte
 	permissionDenied    bool
+	isReadDenied        bool
 	writtenPath         string
 	writtenContent      []byte
 	recordedRequests    []recordedWorkspaceActorRequest
@@ -75,6 +76,9 @@ func (actor stubWorkspaceActor) Stat(_ context.Context, path string) (security.W
 }
 
 func (actor stubWorkspaceActor) StreamFile(_ context.Context, _ string, fileRange security.WorkspaceFileRange, destination io.Writer) error {
+	if actor.factory.isReadDenied {
+		return security.WorkspaceActorError{Operation: "stream_file", Code: security.ActorErrorCodePermissionDenied, Detail: "permission denied"}
+	}
 	_, errorValue := destination.Write(actor.factory.fileContent[fileRange.Offset : fileRange.Offset+fileRange.Length])
 	return errorValue
 }
@@ -342,6 +346,23 @@ func TestWorkspaceFilesHandlerRefusesADownloadTheOwnerMayNotRead(t *testing.T) {
 	handler.HandleDownload(recorder, httptest.NewRequest(http.MethodGet, "/admin/api/workspace/download?personID=person-2&path=/workspace/private/people/person-1/notes.md", nil))
 	if recorder.Code != http.StatusForbidden || strings.Contains(recorder.Body.String(), "private") {
 		t.Fatalf("status = %d body = %q", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestADownloadThePersonCanSeeButNotReadIsRefusedBeforeAnyStatusIsSent(t *testing.T) {
+	factory := &stubWorkspaceActorFactory{fileContent: []byte("root:secret-hash"), isReadDenied: true}
+	handler := newWorkspaceFilesTestHandler(factory, t.TempDir())
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/admin/api/workspace/download?personID=person-1&path=/workspace/private/people/person-1/to-shadow", nil)
+	request.Header.Set("Range", "bytes=0-0")
+
+	handler.HandleDownload(recorder, request)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("a link to a file the person may stat but not read answered %d; a success status sent before the read fails tells the caller the file is theirs, and its size", recorder.Code)
+	}
+	if contentRange := recorder.Header().Get("Content-Range"); contentRange != "" {
+		t.Fatalf("the refusal still says how large the unreadable file is: %q", contentRange)
 	}
 }
 
