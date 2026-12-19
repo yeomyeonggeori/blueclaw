@@ -48,6 +48,13 @@ describe("history cursor codec", () => {
 });
 
 describe("buildVisibleContext", () => {
+	test("says which messages the agent's own account wrote", async () => {
+		const asked = contextMessage("a", "hello", 100);
+		const answered = { ...contextMessage("b", "안녕하십니까.", 200), author: { userId: "agent", userName: "internkim", fullName: "김인턴", isBot: true, isMe: true } };
+		const context = await buildVisibleContext(fakeAdapter([asked, answered, contextMessage("c", "trigger", 300)]), "fake:channel-1", { beforeMessageId: "c" });
+		expect(context.messages.map((message) => message.isFromTheAgent)).toEqual([false, true]);
+	});
+
 	test("returns messages before the triggering message with sender and channel info", async () => {
 		const adapter = fakeAdapter([
 			contextMessage("a", "first", 100),

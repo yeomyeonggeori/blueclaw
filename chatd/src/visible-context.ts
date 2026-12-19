@@ -38,6 +38,7 @@ export type VisibleContextMessageDocument = {
 	text: string;
 	sentAt?: string;
 	isBot?: boolean;
+	isFromTheAgent?: boolean;
 	isError?: boolean;
 	reactions?: ReactionSummary[];
 	inputAttachments?: MessageInputAttachmentDocument[];
@@ -57,6 +58,7 @@ export type VisibleContextDocument = {
 	// Whether the messages are how other conversations in the same place opened,
 	// rather than the conversation being continued.
 	messagesOpenOtherExchanges: boolean;
+	messagesContinueThisExchange?: boolean;
 	hasMoreBefore: boolean;
 	historyCursor: string;
 	sender?: VisibleContextSenderDocument;
@@ -69,7 +71,7 @@ export type VisibleContextDocument = {
 type ContextMessage = {
 	id: string;
 	text: string;
-	author: { userId: string; userName: string; fullName: string; isBot?: boolean | "unknown" };
+	author: { userId: string; userName: string; fullName: string; isBot?: boolean | "unknown"; isMe?: boolean };
 	metadata: { dateSent: Date };
 	attachments?: Array<{ type?: string; url?: string; name?: string; mimeType?: string; size?: number }>;
 	raw?: unknown;
@@ -238,6 +240,7 @@ function toVisibleContextMessage(
 		text: convertEmojiPlaceholders(message.text, "gchat"),
 		sentAt: message.metadata.dateSent.toISOString(),
 		isBot: message.author.isBot === true,
+		isFromTheAgent: message.author.isMe === true,
 		isError: isErrorMessage(message.raw),
 		reactions: reactions && reactions.length > 0 ? reactions : undefined,
 		inputAttachments: inputAttachmentsOfMessage(platform, message),

@@ -132,6 +132,7 @@ async function forwardNormalizedEvent(
     prompt: message.text,
     context: {
       ...context,
+      messagesContinueThisExchange: !startsItsOwnExchange,
       inputAttachments: inputAttachmentsOfMessage(platform, message) ?? [],
       requesterTimeZone: adapter.timeZoneOf?.(message.raw),
       addressing: {
