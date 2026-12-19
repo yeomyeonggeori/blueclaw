@@ -59,7 +59,7 @@ type Harness struct {
 	ledgerExchange               *ledgerExchange
 	turnResultMetaKey            string
 	steerExtension               *steerExtension
-	briefsTurnContextItself      bool
+	briefsItself                 bool
 }
 
 func New(agentProcess AgentProcess, toolCatalogPublisher ToolCatalogPublisher, taskRunStore taskstate.TaskRunStore) *Harness {
@@ -78,8 +78,8 @@ func (harness *Harness) UseCheckpointMarker(metaKey string) {
 	harness.checkpointMarkerKey = metaKey
 }
 
-func (harness *Harness) UseAgentBriefingItsOwnTurnContext() {
-	harness.briefsTurnContextItself = true
+func (harness *Harness) UseAgentBriefingItself() {
+	harness.briefsItself = true
 }
 
 func (harness *Harness) UseOutcomeClassifier(outcomeClassifier turnoutcome.Classifier) {
@@ -563,9 +563,9 @@ func (harness *Harness) promptMetaForTurn(request agentcontract.AgentTurnRequest
 
 func (harness *Harness) promptForTurn(request agentcontract.AgentTurnRequest) string {
 	return turnbriefing.Prompt(request, turnbriefing.Briefing{
-		InstructionPrompt:         harness.instructionPrompt(),
-		TurnContextBriefedByAgent: harness.briefsTurnContextItself,
-		TaskEvents:                harness.taskRunStore,
+		InstructionPrompt: harness.instructionPrompt(),
+		IsBriefedByAgent:  harness.briefsItself,
+		TaskEvents:        harness.taskRunStore,
 	})
 }
 
