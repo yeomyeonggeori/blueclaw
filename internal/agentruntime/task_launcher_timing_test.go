@@ -236,3 +236,27 @@ func TestTheLaunchRecallsMemoryWhileItProvisionsTheWorkspace(t *testing.T) {
 		t.Fatalf("memory was recalled only after the workspace was provisioned: provisioning %+v, recalling %+v", provisioning, recalling)
 	}
 }
+
+func TestTheStepsBeforeTheLaunchAreRecordedBesideItsOwn(t *testing.T) {
+	taskEventService := task.NewTaskEventService()
+	taskRunService := task.NewTaskRunService(taskEventService)
+	taskLauncher := NewTaskLauncher(harnesstest.New(taskRunService), taskRunService, NewToolCatalogBuilder())
+	engagementStartedAt := time.Now().Add(-time.Second)
+
+	launchResult, errorValue := taskLauncher.Launch(context.Background(), TaskLaunchRequest{
+		Source:            TaskLaunchSourceConnector,
+		RequesterPersonID: "person-1",
+		ConversationID:    "conversation-1",
+		Prompt:            "오늘 무슨 요일이야?",
+		PersonAccess:      policy.PersonAccess{PersonID: "person-1"},
+		StepsBeforeLaunch: []StepBeforeLaunch{{Name: "resolve_engagement", StartedAt: engagementStartedAt, Duration: 700 * time.Millisecond}},
+	})
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	engagement := launchStepRecordNamed(t, taskEventService.ListTaskEvent(launchResult.TurnResult.TaskRun.TaskRunID), "resolve_engagement")
+	if engagement.DurationMs != 700 || engagement.StartedAtUnixMs != engagementStartedAt.UnixMilli() {
+		t.Fatalf("the time a message spent before its run existed is part of the turn, and a turn that does not record it cannot say where its time went, got %+v", engagement)
+	}
+}

@@ -240,9 +240,11 @@ func (agent *Agent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 	if !isOpen {
 		return acp.PromptResponse{}, errSessionIsNotOpen
 	}
+	steps := newStepsBeforeLaunch()
 	if errorValue := agent.awaitTrustedClock(ctx); errorValue != nil {
 		return acp.PromptResponse{}, errorValue
 	}
+	steps.reached("await_trusted_clock")
 	prompt := promptText(request.Prompt)
 	if prompt == "" {
 		return acp.PromptResponse{}, errPromptCarriesNothingToAnswer
@@ -257,17 +259,21 @@ func (agent *Agent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 	if taskRun, isLaunched := agent.runAlreadyLaunchedForMessage(launchRequest.RequesterPersonID, launchRequest.SourceReference, messageContext); isLaunched {
 		return agent.answerFromRunOfTheSameMessage(ctx, request.SessionId, taskRun)
 	}
+	steps.reached("claim_message")
 	delivery := Delivery{DeliveryID: newRandomIdentifier(), ReplyTargetID: launchRequest.ReplyTargetID}
 	defer agent.tellDeliveryEnded(ctx, delivery)
 	sessionTurn := agent.sessionTurns.OpenSessionTurn(ctx, inboundEventOf(messageContext, launchRequest), launchRequest.RequesterPersonID, agent.replySenderForDelivery(request.SessionId, delivery.DeliveryID))
 	defer sessionTurn.EndProgress()
+	steps.reached("open_session_turn")
 	if sessionTurn.ApplyTaskControl(ctx) {
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
 	if answer := sessionTurn.AnswerParkedQuestion(ctx); answer.IsAnswer {
 		return agent.promptAnsweredAParkedQuestion(ctx, request.SessionId, session.context, answer, delivery), nil
 	}
+	steps.reached("settle_controls_and_parked_questions")
 	sessionTurn.ShowProgressBeforeAddressing(ctx)
+	steps.reached("show_progress")
 	if engagement := sessionTurn.ResolveEngagement(ctx); !engagement.ShouldLaunch {
 		agent.logger.Info("acpsession.prompt.ignored",
 			"sessionID", string(request.SessionId),
@@ -276,12 +282,15 @@ func (agent *Agent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 		)
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
+	steps.reached("resolve_engagement")
 	launchRequest, isAnswered, errorValue := sessionTurn.PrepareLaunch(ctx, launchRequest)
 	if errorValue != nil || isAnswered {
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, errorValue
 	}
+	steps.reached("prepare_launch")
 	launchRequest.ToolCallObserver = agent.toolCallObserverFor(ctx, request.SessionId, delivery)
 	launchRequest.CheckpointSender = agent.checkpointSenderFor(request.SessionId, delivery)
+	launchRequest.StepsBeforeLaunch = steps.timings
 	return agent.launchTurn(ctx, request.SessionId, sessionTurn, launchRequest)
 }
 

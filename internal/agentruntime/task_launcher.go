@@ -110,6 +110,7 @@ type TaskLaunchRequest struct {
 	ArtifactManifest           []agentcontract.ArtifactManifestEntry
 	TurnStartedAt              time.Time
 	ExecutionStartedAt         time.Time
+	StepsBeforeLaunch          []StepBeforeLaunch
 	requesterPersona           persona.User
 	voice                      string
 }
@@ -138,6 +139,12 @@ const (
 	launchStepStatusResult         = "result"
 	contextualMemorySearchToolName = "memory_search"
 )
+
+type StepBeforeLaunch struct {
+	Name      string
+	StartedAt time.Time
+	Duration  time.Duration
+}
 
 type launchStepRecord struct {
 	StepName        string `json:"stepName"`
@@ -314,7 +321,7 @@ func (taskLauncher *TaskLauncher) closeAbandonedLaunchTaskRun(openedTaskRun laun
 }
 
 func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLaunchRequest) (TaskLaunchResult, error) {
-	launchRecords := []launchStepRecord{}
+	launchRecords := recordsOfStepsBeforeLaunch(request.StepsBeforeLaunch)
 	normalizedProfileName := normalizeProfileName(request.ProfileName)
 	request = taskLauncher.withPersona(request)
 	completeFailedLaunch := func(record launchStepRecord, toolNames []string) TaskLaunchResult {
@@ -629,6 +636,19 @@ func (step runTurnLaunchStep) Run(ctx context.Context, execution *taskLaunchExec
 	}
 	execution.Launcher.recordTurnInput(turnResult.TaskRun.TaskRunID, turnRequest)
 	return execution.Launcher.withOverheardRunQuietWhenNothingChanged(execution.Request, step.ToolSet, turnResult), errorValue
+}
+
+func recordsOfStepsBeforeLaunch(steps []StepBeforeLaunch) []launchStepRecord {
+	records := make([]launchStepRecord, 0, len(steps))
+	for _, step := range steps {
+		records = append(records, launchStepRecord{
+			StepName:        step.Name,
+			Status:          launchStepStatusResult,
+			StartedAtUnixMs: step.StartedAt.UnixMilli(),
+			DurationMs:      step.Duration.Milliseconds(),
+		})
+	}
+	return records
 }
 
 func runLaunchStep[T any](ctx context.Context, execution *taskLaunchExecution, step taskLaunchStep[T]) (T, launchStepRecord) {
