@@ -165,21 +165,22 @@ type QueuedConnectorReply struct {
 }
 
 type VisibleContext struct {
-	Messages                   []VisibleContextMessage `json:"messages"`
-	HasMoreBefore              bool                    `json:"hasMoreBefore"`
-	HistoryCursor              string                  `json:"historyCursor"`
-	ResponseLanguage           string                  `json:"responseLanguage,omitempty"`
-	RequesterTimeZone          string                  `json:"requesterTimeZone,omitempty"`
-	Sender                     VisibleContextSender    `json:"sender,omitempty"`
-	ConversationType           string                  `json:"conversationType,omitempty"`
-	ChannelID                  string                  `json:"channelID,omitempty"`
-	ChannelName                string                  `json:"channelName,omitempty"`
-	RoomMemberEmails           []string                `json:"roomMemberEmails,omitempty"`
-	Addressing                 AddressingMetadata      `json:"addressing,omitempty"`
-	AttachmentsOnly            bool                    `json:"attachmentsOnly,omitempty"`
-	MessagesOpenOtherExchanges bool                    `json:"messagesOpenOtherExchanges,omitempty"`
-	InputAttachments           []InputAttachment       `json:"inputAttachments,omitempty"`
-	Materials                  []InputAttachment       `json:"materials,omitempty"`
+	Messages                     []VisibleContextMessage `json:"messages"`
+	HasMoreBefore                bool                    `json:"hasMoreBefore"`
+	HistoryCursor                string                  `json:"historyCursor"`
+	ResponseLanguage             string                  `json:"responseLanguage,omitempty"`
+	RequesterTimeZone            string                  `json:"requesterTimeZone,omitempty"`
+	Sender                       VisibleContextSender    `json:"sender,omitempty"`
+	ConversationType             string                  `json:"conversationType,omitempty"`
+	ChannelID                    string                  `json:"channelID,omitempty"`
+	ChannelName                  string                  `json:"channelName,omitempty"`
+	RoomMemberEmails             []string                `json:"roomMemberEmails,omitempty"`
+	Addressing                   AddressingMetadata      `json:"addressing,omitempty"`
+	AttachmentsOnly              bool                    `json:"attachmentsOnly,omitempty"`
+	MessagesOpenOtherExchanges   bool                    `json:"messagesOpenOtherExchanges,omitempty"`
+	MessagesContinueThisExchange bool                    `json:"messagesContinueThisExchange,omitempty"`
+	InputAttachments             []InputAttachment       `json:"inputAttachments,omitempty"`
+	Materials                    []InputAttachment       `json:"materials,omitempty"`
 }
 
 type InputAttachment struct {
@@ -219,6 +220,7 @@ type VisibleContextMessage struct {
 	Text               string            `json:"text"`
 	SentAt             time.Time         `json:"sentAt,omitempty"`
 	InputAttachments   []InputAttachment `json:"inputAttachments,omitempty"`
+	IsFromTheAgent     bool              `json:"isFromTheAgent,omitempty"`
 }
 
 type HTTPParseResult struct {
@@ -255,19 +257,21 @@ func (visibleContext VisibleContext) ToAgentVisibleContext() agentcontract.Visib
 			Text:               message.Text,
 			SentAt:             message.SentAt,
 			Materials:          agentVisibleContextMaterials(message.InputAttachments),
+			IsFromTheAgent:     message.IsFromTheAgent,
 		})
 	}
 
 	currentMaterials := agentVisibleContextMaterials(visibleContext.InputAttachments)
 	return agentcontract.VisibleContext{
-		Messages:                   messages,
-		MessagesOpenOtherExchanges: visibleContext.MessagesOpenOtherExchanges,
-		CurrentMaterials:           currentMaterials,
-		Materials:                  agentPreviousVisibleContextMaterials(visibleContext.Materials, currentMaterials),
-		HasMoreBefore:              visibleContext.HasMoreBefore,
-		HistoryCursor:              visibleContext.HistoryCursor,
-		ResponseLanguage:           visibleContext.ResponseLanguage,
-		RequesterTimeZone:          visibleContext.RequesterTimeZone,
+		Messages:                     messages,
+		MessagesOpenOtherExchanges:   visibleContext.MessagesOpenOtherExchanges,
+		MessagesContinueThisExchange: visibleContext.MessagesContinueThisExchange,
+		CurrentMaterials:             currentMaterials,
+		Materials:                    agentPreviousVisibleContextMaterials(visibleContext.Materials, currentMaterials),
+		HasMoreBefore:                visibleContext.HasMoreBefore,
+		HistoryCursor:                visibleContext.HistoryCursor,
+		ResponseLanguage:             visibleContext.ResponseLanguage,
+		RequesterTimeZone:            visibleContext.RequesterTimeZone,
 	}
 }
 

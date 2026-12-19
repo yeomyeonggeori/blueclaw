@@ -1,5 +1,5 @@
 {
-  "aggregateHash": "f6fb46a2a3d31f3e980e195908cb6bb85c1f5aca96a4bbf484e7d5e2ec387225",
+  "aggregateHash": "47094cbb2d5a2a4594ebe7de00adc29de7c3e60a40ed042b560adca7fb3c4057",
   "protocolVersion": "0.4.0",
   "schemas": [
     {
@@ -49,7 +49,7 @@
     },
     {
       "fileName": "platform-inbound-event.schema.json",
-      "hash": "35051015d457a3225997da5df10a7f95be2f43bd89bf31c3e1e7e79252a5ec1d",
+      "hash": "38d08d4ef2d8234f4ca22e021bba77481bb0f1a3824c1c3f7122d1d1dff5afa8",
       "name": "platform-inbound-event"
     },
     {

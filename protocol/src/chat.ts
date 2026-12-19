@@ -42,6 +42,7 @@ export const visibleContextMessageSchema = z.looseObject({
   text: z.string(),
   sentAt: z.iso.datetime({ offset: true }).optional(),
   inputAttachments: z.array(inputAttachmentSchema).optional(),
+  isFromTheAgent: z.boolean().optional(),
 });
 
 export const visibleContextSchema = z.looseObject({
@@ -49,6 +50,7 @@ export const visibleContextSchema = z.looseObject({
   hasMoreBefore: z.boolean(),
   historyCursor: z.string(),
   messagesOpenOtherExchanges: z.boolean().optional(),
+  messagesContinueThisExchange: z.boolean().optional(),
   responseLanguage: z.string().optional(),
   requesterTimeZone: z.string().optional(),
   sender: visibleContextSenderSchema.optional(),

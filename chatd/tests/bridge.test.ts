@@ -235,6 +235,13 @@ describe("normalized message forwarding", () => {
 		expect((await forwardedDocument(rootOneID, "d".repeat(64))).isThread).toBe(true);
 	});
 
+	test("says the history continues the exchange only for a message written under a root", async () => {
+		const reply = (await forwardedDocument(rootOneID, "d".repeat(64))).context as Record<string, unknown>;
+		const opening = (await forwardedDocument(undefined, rootTwoID)).context as Record<string, unknown>;
+		expect(reply.messagesContinueThisExchange).toBe(true);
+		expect(opening.messagesContinueThisExchange).toBe(false);
+	});
+
 	test("says who is in the room the message was written in", async () => {
 		const context = (await forwardedDocument(undefined, rootTwoID)).context as Record<string, unknown>;
 		expect(context.roomMemberEmails).toEqual(["sender@example.com"]);
