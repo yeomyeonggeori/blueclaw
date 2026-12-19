@@ -328,9 +328,15 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 		return completeFailedLaunch(record, nil), nil
 	}
 	request.PersonAccess = requesterPersonAccessForTaskLaunch(request)
-	artifactManifest, record := runLaunchStep(ctx, &taskLaunchExecution{Launcher: taskLauncher, Request: request, NormalizedProfileName: normalizedProfileName}, conversationArtifactManifestLaunchStep{})
+	beforeTheRunOpens := taskLaunchExecution{Launcher: taskLauncher, Request: request, NormalizedProfileName: normalizedProfileName}
+	memoryContext, stopLoadingMemory := context.WithCancel(ctx)
+	defer stopLoadingMemory()
+	memoryLoading := startLaunchStep(memoryContext, beforeTheRunOpens, loadMemoryLaunchStep{})
+	workspaceProvisioning := startLaunchStep(ctx, beforeTheRunOpens, provisionRequesterWorkspaceLaunchStep{})
+	artifactManifest, record := runLaunchStep(ctx, &beforeTheRunOpens, conversationArtifactManifestLaunchStep{})
 	launchRecords = append(launchRecords, record)
 	if record.Error != "" {
+		workspaceProvisioning.wait()
 		return completeFailedLaunch(record, nil), nil
 	}
 	request.ArtifactManifest = artifactManifest
@@ -350,7 +356,7 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 		NormalizedProfileName: normalizedProfileName,
 		TaskEvents:            taskEvents,
 	}
-	_, record = runLaunchStep(ctx, execution, provisionRequesterWorkspaceLaunchStep{})
+	_, record = workspaceProvisioning.wait()
 	launchRecords = append(launchRecords, record)
 	if record.Error != "" {
 		return completeFailedLaunch(record, nil), nil
@@ -373,7 +379,7 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 		ConversationChannelID:   request.ConversationChannelID,
 		ConversationChannelName: request.ConversationChannelName,
 	})
-	memoryResult, record := runLaunchStep(ctx, execution, loadMemoryLaunchStep{})
+	memoryResult, record := memoryLoading.wait()
 	launchRecords = append(launchRecords, record)
 	carriedOutCalls, record := runLaunchStep(ctx, execution, carryOutApprovedCallLaunchStep{ToolSet: toolSet})
 	launchRecords = append(launchRecords, record)
@@ -643,6 +649,26 @@ func runLaunchStep[T any](ctx context.Context, execution *taskLaunchExecution, s
 	return result, record
 }
 
+type launchStepUnderway[T any] struct {
+	done   chan struct{}
+	result T
+	record launchStepRecord
+}
+
+func startLaunchStep[T any](ctx context.Context, execution taskLaunchExecution, step taskLaunchStep[T]) *launchStepUnderway[T] {
+	underway := &launchStepUnderway[T]{done: make(chan struct{})}
+	go func() {
+		defer close(underway.done)
+		underway.result, underway.record = runLaunchStep(ctx, &execution, step)
+	}()
+	return underway
+}
+
+func (underway *launchStepUnderway[T]) wait() (T, launchStepRecord) {
+	<-underway.done
+	return underway.result, underway.record
+}
+
 func runLaunchStepRecoveringFromPanic[T any](ctx context.Context, execution *taskLaunchExecution, step taskLaunchStep[T]) (result T, errorValue error) {
 	defer func() {
 		panicValue := recover()
@@ -760,7 +786,7 @@ func (taskLauncher *TaskLauncher) conversationArtifactManifest(request TaskLaunc
 		ExistingTaskRunID:    request.ExistingTaskRunID,
 		WorkspaceRootPath:    taskLauncher.toolCatalogBuilder.WorkspaceRootPath(),
 		WorkspaceDefaultPath: conversationScope.DefaultDirectoryPath,
-	}, taskLauncher.toolCatalogBuilder.taskRunService, conversationArtifactStore(taskLauncher.toolCatalogBuilder.taskArtifactService))
+	}, taskLauncher.toolCatalogBuilder.taskRunService, conversationArtifactStore(taskLauncher.toolCatalogBuilder.taskArtifactService), &taskLauncher.toolCatalogBuilder.caches.endedRunArtifacts)
 }
 
 func (taskLauncher *TaskLauncher) visibleContextWithArtifactManifest(visibleContext agentcontract.VisibleContext, manifest []agentcontract.ArtifactManifestEntry) agentcontract.VisibleContext {

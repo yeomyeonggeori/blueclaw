@@ -3,6 +3,7 @@ package agentruntime
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,7 +39,7 @@ func TestArtifactManifestBoundsNewestFirstAndFiltersConversation(t *testing.T) {
 		RequesterIdentity: agentcontract.RequesterIdentity{
 			RequesterPersonID: "person-1",
 		},
-	}, taskRunService, taskArtifactService)
+	}, taskRunService, taskArtifactService, &endedRunArtifactCandidates{})
 
 	if len(manifest) != 10 {
 		t.Fatalf("expected ten manifest entries, got %+v", manifest)
@@ -70,7 +71,7 @@ func TestArtifactManifestIncludesTaskArtifactLedgerPath(t *testing.T) {
 		ConversationID:       "conversation-1",
 		WorkspaceRootPath:    workspaceRootPath,
 		WorkspaceDefaultPath: workspaceDefaultPath,
-	}, taskRunService, taskArtifactService)
+	}, taskRunService, taskArtifactService, &endedRunArtifactCandidates{})
 
 	if len(manifest) != 1 {
 		t.Fatalf("expected one ledger manifest entry, got %+v", manifest)
@@ -101,4 +102,50 @@ func twoDigitString(index int) string {
 		return "0" + strconv.Itoa(index)
 	}
 	return strconv.Itoa(index)
+}
+
+type taskRunStoreCountingEventReads struct {
+	taskstate.TaskRunStore
+	eventReadsByTaskRunID map[string]int
+}
+
+func (store *taskRunStoreCountingEventReads) ListTaskEvent(taskRunID string) []agentcontract.TaskEvent {
+	store.eventReadsByTaskRunID[taskRunID]++
+	return store.TaskRunStore.ListTaskEvent(taskRunID)
+}
+
+func TestArtifactManifestReadsAnEndedRunOnceAndARunningRunEveryTime(t *testing.T) {
+	workspaceRootPath := t.TempDir()
+	workspaceDefaultPath := filepath.Join(workspaceRootPath, "private", "people", "person-1")
+	taskRunService := taskstate.NewTaskRunService(taskstate.NewTaskEventService())
+	createManifestTestArtifact(t, workspaceDefaultPath, "ended", time.Date(2026, time.June, 12, 1, 0, 0, 0, time.UTC))
+	createManifestTestArtifact(t, workspaceDefaultPath, "running", time.Date(2026, time.June, 12, 2, 0, 0, 0, time.UTC))
+	endedRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "make the ended deck")
+	taskRunService.AppendTaskEvent(endedRun.TaskRunID, "tool.file_promote.result", `{"path":"artifacts/ended/ended.pptx"}`)
+	if _, errorValue := taskRunService.CompleteTaskRun(endedRun.TaskRunID, "made"); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	runningRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "make the running deck")
+	taskRunService.AppendTaskEvent(runningRun.TaskRunID, "tool.file_promote.result", `{"path":"artifacts/running/running.pptx"}`)
+	store := &taskRunStoreCountingEventReads{TaskRunStore: taskRunService, eventReadsByTaskRunID: map[string]int{}}
+	endedRuns := &endedRunArtifactCandidates{}
+	request := agentcontract.AgentTurnRequest{
+		ConversationID:       "conversation-1",
+		WorkspaceRootPath:    workspaceRootPath,
+		WorkspaceDefaultPath: workspaceDefaultPath,
+		RequesterIdentity:    agentcontract.RequesterIdentity{RequesterPersonID: "person-1"},
+	}
+
+	first := buildConversationArtifactManifest(request, store, nil, endedRuns)
+	second := buildConversationArtifactManifest(request, store, nil, endedRuns)
+
+	if len(first) != 2 || !reflect.DeepEqual(first, second) {
+		t.Fatalf("remembering an ended run changed the manifest: first %+v, second %+v", first, second)
+	}
+	if reads := store.eventReadsByTaskRunID[endedRun.TaskRunID]; reads != 1 {
+		t.Fatalf("an ended run's events were read %d times, want once", reads)
+	}
+	if reads := store.eventReadsByTaskRunID[runningRun.TaskRunID]; reads != 2 {
+		t.Fatalf("a running run's events were read %d times, want every time", reads)
+	}
 }

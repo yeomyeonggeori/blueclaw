@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
 	"github.com/yeomyeonggeori/blueclaw/internal/learning"
@@ -114,12 +115,15 @@ type toolCatalogCaches struct {
 	recordCatalogByRequester map[string]discoveredCatalog
 	recordIndexRefreshes     recordIndexRefreshes
 	taskContextMutex         sync.Mutex
+	endedRunArtifacts        endedRunArtifactCandidates
+	catalogRefreshAfter      time.Duration
+	catalogKeptWarmFor       time.Duration
 }
 
 func NewToolCatalogBuilder() *ToolCatalogBuilder {
 	return &ToolCatalogBuilder{
 		workspaceRootPath: "/workspace",
-		caches:            &toolCatalogCaches{},
+		caches:            &toolCatalogCaches{catalogRefreshAfter: catalogRefreshAfter, catalogKeptWarmFor: catalogKeptWarmFor},
 	}
 }
 
