@@ -14,7 +14,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement/gatewaytest"
 	"github.com/yeomyeonggeori/bluecollar/intake/intaketest"
-	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
@@ -124,11 +123,8 @@ func noOutcome(string) intaketest.Outcome {
 func (server *Server) outcomeFor(document decisionRequestDocument) (intaketest.Outcome, error) {
 	server.mutex.Lock()
 	defer server.mutex.Unlock()
-	if selectsToolsOnly(document.Questions) {
-		if server.decidedTurn == nil {
-			return intaketest.Outcome{}, errors.New("tools were selected for a turn no script decided")
-		}
-		return *server.decidedTurn, nil
+	if intaketest.AsksOnlyAboutTools(document.Questions) {
+		return server.outcomeForToolsAbout(decidedMessageText(document.State))
 	}
 	if len(server.turns) == 0 {
 		return intaketest.Outcome{}, fmt.Errorf("a turn no script decided asked about %q: %s", decidedMessageText(document.State), strings.Join(sortedQuestionNames(document.Questions), ", "))
@@ -138,8 +134,23 @@ func (server *Server) outcomeFor(document decisionRequestDocument) (intaketest.O
 		return intaketest.Outcome{}, errorValue
 	}
 	outcome := nextTurn.Outcome
-	server.decidedTurn = &outcome
+	server.decidedTurn = &decidedTurn{message: nextTurn.Message, outcome: outcome}
 	return outcome, nil
+}
+
+type decidedTurn struct {
+	message string
+	outcome intaketest.Outcome
+}
+
+func (server *Server) outcomeForToolsAbout(askedAbout string) (intaketest.Outcome, error) {
+	if server.decidedTurn != nil && server.decidedTurn.message == askedAbout {
+		return server.decidedTurn.outcome, nil
+	}
+	if len(server.turns) > 0 && server.turns[0].Message == askedAbout {
+		return server.turns[0].Outcome, nil
+	}
+	return intaketest.Outcome{}, fmt.Errorf("tools were selected for %q, which no script decides", askedAbout)
 }
 
 func (server *Server) popTurnDeciding(askedAbout string) (turnScript, error) {
@@ -192,20 +203,6 @@ func approvalOptions(question model.DecisionQuestion) []approvalreply.Option {
 	}
 	sort.Slice(options, func(first int, second int) bool { return options[first].ID < options[second].ID })
 	return options
-}
-
-func selectsToolsOnly(questions map[string]model.DecisionQuestion) bool {
-	for questionName := range questions {
-		if !isToolSelectionQuestion(questionName) {
-			return false
-		}
-	}
-	return true
-}
-
-func isToolSelectionQuestion(questionName string) bool {
-	_, shortName, _ := strings.Cut(questionName, ".")
-	return strings.HasPrefix(shortName, agentcontract.IntakeQuestionPrefixTool) || shortName == agentcontract.IntakeQuestionSingleToolChoice
 }
 
 func sortedQuestionNames(questions map[string]model.DecisionQuestion) []string {

@@ -323,6 +323,27 @@ func TestADecisionQuestionIntaketestCannotAnswerIsRefusedWithoutSpendingATurn(t 
 	}
 }
 
+func TestToolsAndSkillsAskedBeforeTheIntakeAreAnsweredFromTheTurnTheyAreAbout(t *testing.T) {
+	running := startStandIn(t)
+	running.mustScript(t, "/script/turn", map[string]any{"message": "업무로 남겨줘", "turnDecision": map[string]any{"route": "start_task", "initialToolNames": []string{"task_add"}, "initialSkillNames": []string{"internkim-task"}}})
+	state := map[string]any{"messages": []map[string]string{{"text": "업무로 남겨줘"}}}
+
+	response, errorValue := running.decisionModel().Decide(context.Background(), model.DecisionRequest{State: state, Questions: map[string]model.DecisionQuestion{
+		"m1." + agentcontract.IntakeQuestionPrefixTool + "task_add":        model.NoulQuestion{Instructions: "task_add"}.Question(),
+		"m1." + agentcontract.IntakeQuestionPrefixSkill + "internkim-task": model.NoulQuestion{Instructions: "internkim-task"}.Question(),
+	}})
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	if !response.Answers["m1."+agentcontract.IntakeQuestionPrefixSkill+"internkim-task"].IsYes() || !response.Answers["m1."+agentcontract.IntakeQuestionPrefixTool+"task_add"].IsYes() {
+		t.Fatalf("expected the scripted turn's tools and skills, got %v", response.Answers)
+	}
+	if unconsumed := running.server.Leftovers().Unconsumed[unconsumedTurnsName]; unconsumed != 1 {
+		t.Fatalf("the turn is spent by its intake, not by the tools asked beside it, got %d waiting", unconsumed)
+	}
+}
+
 func TestScriptsNobodyAskedForAreLeftOver(t *testing.T) {
 	running := startStandIn(t)
 	running.mustScript(t, "/script/turn", map[string]any{"message": "업무로 남겨줘", "turnDecision": map[string]any{"route": "start_task"}})
