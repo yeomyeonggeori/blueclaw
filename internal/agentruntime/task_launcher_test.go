@@ -462,7 +462,7 @@ func TestCapabilityDescriptorAppearsInToolSetAndInvokesBridge(t *testing.T) {
 	if !strings.Contains(descriptions, "Test capability browser_open") || strings.Contains(descriptions, `"url"`) {
 		t.Fatalf("expected concise descriptor description without duplicated schema, got %s", descriptions)
 	}
-	if !strings.Contains(actionSchema, `"browser_open"`) || !strings.Contains(actionSchema, `"url"`) {
+	if !strings.Contains(actionSchema, "- browser_open: ") || !strings.Contains(actionSchema, `"url"`) {
 		t.Fatalf("expected descriptor schema in the action schema, got %s", actionSchema)
 	}
 

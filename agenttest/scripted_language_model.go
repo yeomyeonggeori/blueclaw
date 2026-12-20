@@ -109,20 +109,11 @@ func (languageModel *ScriptedLanguageModel) actionChatResponse(request model.Cha
 	if toolName == "" || len(arguments) == 0 {
 		return model.ChatCompletionResponse{}, errors.New("scripted agent action is incomplete")
 	}
-	if !chatRequestHasTool(request, toolName) {
-		return model.ChatCompletionResponse{}, fmt.Errorf("scripted agent action tool %q is not exposed; available tools: %s", toolName, strings.Join(chatRequestToolNames(request), ", "))
+	call, isReachable := model.ModelCallReaching(request, toolName, removeActionDiscriminator(arguments))
+	if !isReachable {
+		return model.ChatCompletionResponse{}, fmt.Errorf("scripted agent action tool %q is not exposed; available tools: %s", toolName, strings.Join(append(chatRequestToolNames(request), model.ToolNamesListedForCall(request.Messages)...), ", "))
 	}
-	arguments = removeActionDiscriminator(arguments)
-	return languageModel.toolCallResponse(toolName, arguments), nil
-}
-
-func chatRequestHasTool(request model.ChatCompletionRequest, toolName string) bool {
-	for _, availableToolName := range chatRequestToolNames(request) {
-		if availableToolName == toolName {
-			return true
-		}
-	}
-	return false
+	return languageModel.toolCallResponse(call), nil
 }
 
 func chatRequestToolNames(request model.ChatCompletionRequest) []string {
@@ -133,7 +124,7 @@ func chatRequestToolNames(request model.ChatCompletionRequest) []string {
 	return toolNames
 }
 
-func (languageModel *ScriptedLanguageModel) toolCallResponse(toolName string, arguments json.RawMessage) model.ChatCompletionResponse {
+func (languageModel *ScriptedLanguageModel) toolCallResponse(call model.ChatCompletionToolCallFunction) model.ChatCompletionResponse {
 	return model.ChatCompletionResponse{
 		FinishReason:    "tool_calls",
 		ProviderName:    languageModel.providerName,
@@ -142,12 +133,9 @@ func (languageModel *ScriptedLanguageModel) toolCallResponse(toolName string, ar
 		Message: model.ChatCompletionMessage{
 			Role: "assistant",
 			ToolCalls: []model.ChatCompletionToolCall{{
-				ID:   "scripted-call",
-				Type: "function",
-				Function: model.ChatCompletionToolCallFunction{
-					Name:      toolName,
-					Arguments: string(arguments),
-				},
+				ID:       "scripted-call",
+				Type:     "function",
+				Function: call,
 			}},
 		},
 	}

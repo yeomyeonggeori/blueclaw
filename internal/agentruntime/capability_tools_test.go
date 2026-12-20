@@ -940,5 +940,5 @@ func actionToolsDocument(t *testing.T, toolSet *toolcontract.ToolSet) string {
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	return string(document)
+	return string(document) + "\n" + loop.ToolsCalledThroughCallForToolSet(toolSet)
 }
