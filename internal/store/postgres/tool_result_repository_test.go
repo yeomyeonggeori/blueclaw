@@ -29,17 +29,16 @@ func newToolResultFixture(t *testing.T) toolResultFixture {
 }
 
 func (fixture toolResultFixture) person(name string) string {
-	personID := fixture.prefix + "-" + name
-	if _, errorValue := fixture.database.SQL.ExecContext(context.Background(), `
-INSERT INTO person (person_id, display_name, created_at, updated_at) VALUES ($1, $1, now(), now())`, personID); errorValue != nil {
-		fixture.t.Fatal(errorValue)
-	}
-	return personID
+	return fixture.prefix + "-" + name
 }
 
 func (fixture toolResultFixture) runOf(personID string, name string, toolName string) string {
 	taskRunID := fixture.prefix + "-" + name
 	if _, errorValue := fixture.database.SQL.ExecContext(context.Background(), `
+WITH requester AS (
+	INSERT INTO person (person_id, display_name, created_at, updated_at) VALUES ($2, $2, now(), now())
+	ON CONFLICT (person_id) DO NOTHING
+)
 INSERT INTO task_run (task_run_id, requester_person_id, current_agent_profile_name, status, prompt, created_at, updated_at)
 VALUES ($1, $2, 'assistant', 'completed', 'summarize my unread mail', now(), now())`, taskRunID, personID); errorValue != nil {
 		fixture.t.Fatal(errorValue)
