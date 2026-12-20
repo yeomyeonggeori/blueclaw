@@ -24,16 +24,21 @@ const scenarioIgnoringAddressingResponse = `{"target":"anyone","shouldRespond":f
 const scenarioDecisionModelName = "scenario-decision-model"
 
 type scenarioTurnScript struct {
+	mutex         sync.Mutex
 	turnIndex     int
 	turnDocuments []string
 }
 
 func (turnScript *scenarioTurnScript) beginTurn(turnIndex int, turnDocuments []string) {
+	turnScript.mutex.Lock()
+	defer turnScript.mutex.Unlock()
 	turnScript.turnIndex = turnIndex
 	turnScript.turnDocuments = append([]string{}, turnDocuments...)
 }
 
 func (turnScript *scenarioTurnScript) next() (string, error) {
+	turnScript.mutex.Lock()
+	defer turnScript.mutex.Unlock()
 	if len(turnScript.turnDocuments) == 0 {
 		return "", fmt.Errorf("turn %d asked for a decision its script does not hold", turnScript.turnIndex)
 	}
@@ -42,7 +47,27 @@ func (turnScript *scenarioTurnScript) next() (string, error) {
 	return turnDocument, nil
 }
 
+func (turnScript *scenarioTurnScript) upcoming() (string, bool) {
+	turnScript.mutex.Lock()
+	defer turnScript.mutex.Unlock()
+	if len(turnScript.turnDocuments) == 0 {
+		return "", false
+	}
+	return turnScript.turnDocuments[0], true
+}
+
+func (turnScript *scenarioTurnScript) currentTurnIndex() int {
+	if turnScript == nil {
+		return 0
+	}
+	turnScript.mutex.Lock()
+	defer turnScript.mutex.Unlock()
+	return turnScript.turnIndex
+}
+
 func (turnScript *scenarioTurnScript) pendingCount() int {
+	turnScript.mutex.Lock()
+	defer turnScript.mutex.Unlock()
 	return len(turnScript.turnDocuments)
 }
 
@@ -52,9 +77,10 @@ type scenarioDecisionModel struct {
 	addressing         inboundengagement.AddressingDecision
 	isAddressingScript bool
 
-	mutex          sync.Mutex
-	decidedOutcome intaketest.Outcome
-	hasDecidedTurn bool
+	mutex             sync.Mutex
+	decidedOutcome    intaketest.Outcome
+	hasDecidedTurn    bool
+	decidedTurnNumber int
 }
 
 func newScenarioDecisionModel(turnScript *scenarioTurnScript, languageModel model.LanguageModelProvider, addressingResponse string) *scenarioDecisionModel {
@@ -77,8 +103,10 @@ func (decisionModel *scenarioDecisionModel) Decide(ctx context.Context, request 
 	if inboundengagement.AsksOnlyGatewayQuestions(request.Questions) {
 		return model.DecisionResponse{Answers: gatewaytest.Answers(request.Questions, decisionModel.gatewayOutcome(request)), ModelName: scenarioDecisionModelName}, nil
 	}
-	if outcome, isDecided := decisionModel.decidedTurn(); isDecided && asksOnlyAboutTools(request.Questions) {
-		return decisionModel.answersFrom(request, outcome), nil
+	if intaketest.AsksOnlyAboutTools(request.Questions) {
+		if outcome, isScripted := decisionModel.outcomeForTools(); isScripted {
+			return decisionModel.answersFrom(request, outcome), nil
+		}
 	}
 	turnDocument, errorValue := decisionModel.turnScript.next()
 	if errorValue != nil {
@@ -91,6 +119,26 @@ func (decisionModel *scenarioDecisionModel) Decide(ctx context.Context, request 
 	outcome := intaketest.Outcome{TurnDecision: turnDecision}
 	decisionModel.rememberDecidedTurn(outcome)
 	return decisionModel.answersFrom(request, outcome), nil
+}
+
+func (decisionModel *scenarioDecisionModel) outcomeForTools() (intaketest.Outcome, bool) {
+	if outcome, isDecidedThisTurn := decisionModel.decidedThisTurn(); isDecidedThisTurn {
+		return outcome, true
+	}
+	if turnDocument, isUpcoming := decisionModel.turnScript.upcoming(); isUpcoming {
+		var turnDecision turnclassification.TurnDecision
+		if json.Unmarshal([]byte(strings.TrimSpace(turnDocument)), &turnDecision) == nil {
+			return intaketest.Outcome{TurnDecision: turnDecision}, true
+		}
+	}
+	return decisionModel.decidedTurn()
+}
+
+func (decisionModel *scenarioDecisionModel) decidedThisTurn() (intaketest.Outcome, bool) {
+	decisionModel.mutex.Lock()
+	defer decisionModel.mutex.Unlock()
+	isThisTurn := decisionModel.hasDecidedTurn && decisionModel.decidedTurnNumber == decisionModel.turnScript.currentTurnIndex()
+	return decisionModel.decidedOutcome, isThisTurn
 }
 
 func (decisionModel *scenarioDecisionModel) answersFrom(request model.DecisionRequest, outcome intaketest.Outcome) model.DecisionResponse {
@@ -130,15 +178,7 @@ func (decisionModel *scenarioDecisionModel) rememberDecidedTurn(outcome intakete
 	defer decisionModel.mutex.Unlock()
 	decisionModel.decidedOutcome = outcome
 	decisionModel.hasDecidedTurn = true
-}
-
-func asksOnlyAboutTools(questions map[string]model.DecisionQuestion) bool {
-	for questionName := range questions {
-		if !strings.Contains(questionName, "."+agentcontract.IntakeQuestionPrefixTool) {
-			return false
-		}
-	}
-	return len(questions) > 0
+	decisionModel.decidedTurnNumber = decisionModel.turnScript.currentTurnIndex()
 }
 
 func (decisionModel *scenarioDecisionModel) gatewayOutcome(request model.DecisionRequest) gatewaytest.Outcome {
