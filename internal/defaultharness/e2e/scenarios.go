@@ -566,7 +566,7 @@ func XLowImageVisionFallbackScenario(artifactDirectoryPath string) VirtualSessio
 func ScheduleCreateAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                   "schedule_create_acceptance",
-		SkillSearchQueries:     []string{"schedule a recurring interval reminder"},
+		RouterSkillNames:       []string{"scheduled-task"},
 		ArtifactDirectoryPath:  artifactDirectoryPath,
 		Skills:                 []agentcontract.SkillInstruction{scheduledTaskSkill()},
 		AllowedTools:           append(agentruntime.KernelToolNames(), "schedule_create", "schedule_cancel"),
@@ -598,7 +598,7 @@ func ScheduleCreateAcceptanceScenario(artifactDirectoryPath string) VirtualSessi
 func ScheduleLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                  "schedule_lifecycle_acceptance",
-		SkillSearchQueries:    []string{"schedule a recurring interval reminder"},
+		RouterSkillNames:      []string{"scheduled-task"},
 		ArtifactDirectoryPath: artifactDirectoryPath,
 		Skills:                []agentcontract.SkillInstruction{scheduledTaskSkill()},
 		AllowedTools:          append(agentruntime.KernelToolNames(), "schedule_create", "schedule_update", "schedule_cancel"),
@@ -1307,7 +1307,7 @@ func FailureExplanationAcceptanceScenario(artifactDirectoryPath string) VirtualS
 func OneTimeScheduleAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                  "one_time_schedule_acceptance",
-		SkillSearchQueries:    []string{"schedule a one-time reminder"},
+		RouterSkillNames:      []string{"scheduled-task"},
 		ArtifactDirectoryPath: artifactDirectoryPath,
 		Skills:                []agentcontract.SkillInstruction{scheduledTaskSkill()},
 		AllowedTools:          []string{"conversation_history", "memory_search", "schedule_create", "schedule_cancel"},
