@@ -11,7 +11,6 @@ import (
 	"sync"
 
 	"github.com/yeomyeonggeori/blueclaw/agenttest"
-	"github.com/yeomyeonggeori/bluecollar/intake/intaketest"
 	"github.com/yeomyeonggeori/blueprotocol/model/decisions"
 )
 
@@ -47,7 +46,7 @@ type Server struct {
 	turns         []turnScript
 	plays         []playScript
 	askedPlayKeys map[string]bool
-	decidedTurn   *intaketest.Outcome
+	decidedTurn   *decidedTurn
 	asked         []Ask
 	refusals      []string
 }
