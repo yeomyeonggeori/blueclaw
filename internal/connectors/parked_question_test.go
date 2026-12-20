@@ -160,7 +160,7 @@ func rootReplyEvent(messageID string, prompt string) PlatformInboundEvent {
 func deleteApprovalScript(approvalReplies ...string) threadAskScript {
 	return threadAskScript{
 		approvalReplies: approvalReplies,
-		turnRouters:     []string{startTaskRoute("calendar delete needs approval first"), startTaskRoute("calendar delete needs approval first")},
+		turnRouters:     []string{startTaskRoute("calendar delete needs approval first")},
 		actions: []string{
 			`{"action":"continue","toolName":"event_delete","toolInput":{"eventHint":"event-1"}}`,
 			connectorFinishMessage("내일 휴가 일정을 캘린더에서 삭제했습니다."),
@@ -280,7 +280,7 @@ func TestADeclineReachesTheResumedRunAsTheHeldCallsResult(t *testing.T) {
 
 func TestAnUnrelatedRequestClosesTheHoldRunsNoCallAndStartsANewRun(t *testing.T) {
 	script := deleteApprovalScript(`{"answer":"none"}`)
-	script.turnRouters = append(script.turnRouters, startTaskRoute("an unrelated request"), startTaskRoute("an unrelated request"))
+	script.turnRouters = append(script.turnRouters, startTaskRoute("an unrelated request"))
 	script.actions = []string{script.actions[0], connectorFinishMessage("오늘 서울은 맑습니다.")}
 	fixture := newThreadAskFixture(t, script)
 	reader := &countingReplyReader{reading: approvalreply.Reading{}}
@@ -311,7 +311,7 @@ func TestAnUnrelatedRequestClosesTheHoldRunsNoCallAndStartsANewRun(t *testing.T)
 
 func TestAReplyThatPicksNoOptionContinuesTheParkedRunToldItsCallWasNotRun(t *testing.T) {
 	script := deleteApprovalScript(`{"answer":"none"}`)
-	script.turnRouters = append(script.turnRouters, continueTaskRoute("the reply changes what the parked run should do"), continueTaskRoute("the reply changes what the parked run should do"))
+	script.turnRouters = append(script.turnRouters, continueTaskRoute("the reply changes what the parked run should do"))
 	script.actions = []string{script.actions[0], connectorFinishMessage("모레 일정으로 다시 확인하겠습니다.")}
 	fixture := newThreadAskFixture(t, script)
 	parkedRunID := fixture.parkOnTheDeleteQuestion(t)

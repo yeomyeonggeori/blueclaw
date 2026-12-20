@@ -16,6 +16,7 @@ import (
 	"github.com/yeomyeonggeori/bluecollar/loop"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract/harnesstest"
+	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
 func TestScheduleRunnerLaunchesDueSchedule(t *testing.T) {
@@ -105,7 +106,7 @@ func TestScheduleRunnerAddsCronContextToLaunch(t *testing.T) {
 		t.Fatal("expected due schedule to run")
 	}
 
-	requestText := structuredRequestMessagesText(languageModel.requests)
+	requestText := chatRequestMessagesText(languageModel.chatRequests)
 	// How the prompt words a scheduled run belongs to the agent loop, which tests
 	// its own wording. What this service owes is the context it hands over, so
 	// that is what this reads.
@@ -212,7 +213,7 @@ func TestScheduleRunnerPreservesScheduledArtifactRouting(t *testing.T) {
 		t.Fatalf("expected router artifact decision to retain formats and promote to xhigh, got %s", intakeEvent.Body)
 	}
 	goalEvent := findTaskEventByPrefix(taskEvents, "agent.goal.")
-	if !strings.Contains(goalEvent.Body, `"requiredAttachmentSuffixes":[".pptx"]`) || !strings.Contains(goalEvent.Body, `"id":"presentation"`) {
+	if !strings.Contains(goalEvent.Body, `"requiredAttachmentSuffixes":[".pptx"]`) || !strings.Contains(goalEvent.Body, `"id":"attached-file"`) {
 		t.Fatalf("expected scheduled artifact outcome contract to survive routing, got %s", goalEvent.Body)
 	}
 }
@@ -221,6 +222,22 @@ type capturingScheduleRuntimeLanguageModel struct {
 	content       string
 	routerContent string
 	requests      []llm.StructuredResponseRequest
+	chatRequests  []model.ChatCompletionRequest
+}
+
+func (languageModel *capturingScheduleRuntimeLanguageModel) GenerateChatCompletion(_ context.Context, request model.ChatCompletionRequest) (model.ChatCompletionResponse, error) {
+	languageModel.chatRequests = append(languageModel.chatRequests, request)
+	return model.ChatCompletionResponse{FinishReason: "stop", Message: model.ChatCompletionMessage{Role: "assistant", Content: "scheduled done"}}, nil
+}
+
+func chatRequestMessagesText(requests []model.ChatCompletionRequest) string {
+	lines := []string{}
+	for _, request := range requests {
+		for _, message := range request.Messages {
+			lines = append(lines, message.Content)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (languageModel *capturingScheduleRuntimeLanguageModel) GenerateResponse(context.Context, string) (string, error) {
@@ -268,17 +285,4 @@ func findTaskEventByPrefix(taskEvents []task.TaskEvent, namePrefix string) task.
 		}
 	}
 	return task.TaskEvent{}
-}
-
-func structuredRequestMessagesText(requests []llm.StructuredResponseRequest) string {
-	lines := []string{}
-	for _, request := range requests {
-		for _, message := range request.Messages {
-			lines = append(lines, message.Content)
-			for _, part := range message.Parts {
-				lines = append(lines, part.Text)
-			}
-		}
-	}
-	return strings.Join(lines, "\n")
 }

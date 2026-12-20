@@ -49,6 +49,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/bluecollar/approval"
+	"github.com/yeomyeonggeori/bluecollar/turnclassification"
 	"github.com/yeomyeonggeori/bluecollar/turnoptions"
 	"github.com/yeomyeonggeori/bluememo"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
@@ -2935,7 +2936,21 @@ func scenarioTurnRouterCalls(scenario VirtualSessionScenario, virtualTurn Virtua
 	if strings.TrimSpace(virtualTurn.RouterApproval) != "" || virtualTurn.AnswersApprovalHold || virtualTurn.ReadsNoIntakeDecision {
 		return nil
 	}
-	return scenarioRouterResponsesForTurn(scenario, virtualTurn)
+	calls := []string{}
+	for _, response := range scenarioRouterResponsesForTurn(scenario, virtualTurn) {
+		if routerWritesWordsAfter(response) {
+			calls = append(calls, response)
+		}
+	}
+	return calls
+}
+
+func routerWritesWordsAfter(routerResponse string) bool {
+	var decision turnclassification.TurnDecision
+	if errorValue := json.Unmarshal([]byte(routerResponse), &decision); errorValue != nil {
+		return false
+	}
+	return decision.EndsInTheRoutersWords()
 }
 
 func scenarioTurnScriptEntries(scenario VirtualSessionScenario, virtualTurn VirtualTurn) []string {
