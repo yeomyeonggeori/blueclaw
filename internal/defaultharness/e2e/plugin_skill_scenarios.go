@@ -15,7 +15,7 @@ func PluginSkillSelectedScenario(artifactDirectoryPath string) VirtualSessionSce
 	return VirtualSessionScenario{
 		Name:                  "plugin_skill_selected",
 		ArtifactDirectoryPath: artifactDirectoryPath,
-		SkillSearchQueries:    []string{"share a video meeting join link"},
+		RouterSkillNames:      []string{"scheduling-kit:meeting-link"},
 		AllowedTools:          []string{"conversation_history", "memory_search"},
 		PluginSkillDocuments: map[string]string{
 			"scheduling-kit/skills/meeting-link/SKILL.md":   pluginSkillDocument("meeting-link", "Share a video meeting join link with the people invited to a meeting.", meetingLinkSkillBody),
@@ -24,7 +24,7 @@ func PluginSkillSelectedScenario(artifactDirectoryPath string) VirtualSessionSce
 		},
 		Turns: []VirtualTurn{{
 			Prompt:          "내일 오후 3시 주간 회의 화상 회의 링크 공유해줘",
-			RouterTaskShape: agentcontract.TaskShapeImmediateReply,
+			RouterTaskShape: agentcontract.TaskShapeResearchTask,
 			ActionResponses: []string{
 				actionFinishMessage("주간 회의 화상 회의 링크를 공유할게요."),
 			},

@@ -77,6 +77,7 @@ type scenarioDecisionModel struct {
 	addressing         inboundengagement.AddressingDecision
 	isAddressingScript bool
 
+	scriptMutex       sync.Mutex
 	mutex             sync.Mutex
 	decidedOutcome    intaketest.Outcome
 	hasDecidedTurn    bool
@@ -103,6 +104,8 @@ func (decisionModel *scenarioDecisionModel) Decide(ctx context.Context, request 
 	if inboundengagement.AsksOnlyGatewayQuestions(request.Questions) {
 		return model.DecisionResponse{Answers: gatewaytest.Answers(request.Questions, decisionModel.gatewayOutcome(request)), ModelName: scenarioDecisionModelName}, nil
 	}
+	decisionModel.scriptMutex.Lock()
+	defer decisionModel.scriptMutex.Unlock()
 	if intaketest.AsksOnlyAboutTools(request.Questions) {
 		if outcome, isScripted := decisionModel.outcomeForTools(); isScripted {
 			return decisionModel.answersFrom(request, outcome), nil

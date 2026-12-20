@@ -87,7 +87,7 @@ type VirtualSessionScenario struct {
 	RouterTaskLevel           string
 	XLowTierVisionFallback    bool
 	AddressingResponse        string
-	SkillSearchQueries        []string
+	RouterSkillNames          []string
 	ScriptedExecutionPlan     *agentcontract.ExecutionPlan
 	TurnOptions               turnoptions.TurnOptions
 	ProgressWriter            io.Writer
@@ -2891,25 +2891,7 @@ func scenarioDefaultResponses(scenario VirtualSessionScenario) map[string]string
 			defaultResponses["bluecollar_execution_plan"] = string(document)
 		}
 	}
-	if response := scenarioSkillSearchQueriesResponse(scenario.SkillSearchQueries); response != "" {
-		defaultResponses["bluecollar_skill_search_queries"] = response
-	}
 	return defaultResponses
-}
-
-func scenarioSkillSearchQueriesResponse(queryDescriptions []string) string {
-	if len(queryDescriptions) == 0 {
-		return ""
-	}
-	queries := make([]map[string]string, 0, len(queryDescriptions))
-	for _, queryDescription := range queryDescriptions {
-		queries = append(queries, map[string]string{"description": queryDescription})
-	}
-	document, errorValue := json.Marshal(map[string]any{"queries": queries})
-	if errorValue != nil {
-		return ""
-	}
-	return string(document)
 }
 
 func scenarioTurnScriptFor(scriptedModel *agenttest.ScriptedLanguageModel) *scenarioTurnScript {
@@ -3081,6 +3063,7 @@ func scenarioTurnRouterResponse(scenario VirtualSessionScenario, virtualTurn Vir
 		"reason":                 "scripted scenario default",
 		"userFacingReply":        "",
 		"initialToolNames":       appendUniqueScenarioToolNames(scenario.InitialToolNames, requiredEvidence),
+		"initialSkillNames":      scenario.RouterSkillNames,
 		"priorTaskReference":     "none",
 		"busyRoute":              string(inboundengagement.BusyRouteNewTask),
 	}
