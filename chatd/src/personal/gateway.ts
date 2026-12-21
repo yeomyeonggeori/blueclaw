@@ -84,6 +84,7 @@ export type PersonalMentions = {
 export type PersonalSend = {
 	sendID: string;
 	sentAt: Date;
+	isTemporary?: boolean;
 };
 
 export type PersonalMessage = {
@@ -101,6 +102,7 @@ export type PersonalMessage = {
 	isFailure?: boolean;
 	isRawFailure?: boolean;
 	failureCause?: string;
+	isTemporary?: boolean;
 };
 
 export type PersonalMessageMatch = Pick<

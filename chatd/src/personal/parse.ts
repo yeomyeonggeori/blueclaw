@@ -135,9 +135,10 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 function parseSend(record: Record<string, unknown>): PersonalSend | undefined {
 	const sendID = optionalText(record, "sendID");
 	const sentAt = optionalTime(optionalText(record, "sentAt"), "sentAt");
-	if (!sendID && !sentAt) return undefined;
+	const isTemporary = optionalFlag(record, "isTemporary");
+	if (!sendID && !sentAt && isTemporary === undefined) return undefined;
 	if (!sendID || !sentAt) throw new MalformedRequest("a send names both its sendID and its sentAt");
-	return { sendID, sentAt };
+	return isTemporary ? { sendID, sentAt, isTemporary } : { sendID, sentAt };
 }
 
 function parseAnswer(record: Record<string, unknown>): AnsweredChoice | undefined {

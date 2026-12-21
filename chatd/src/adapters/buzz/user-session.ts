@@ -187,6 +187,12 @@ export function sendTags(sendID: string | undefined): string[][] {
 	return sendID ? [[SEND_TAG, sendID]] : [];
 }
 
+export const TEMPORARY_TAG = "temporary";
+
+export function temporaryTags(isTemporary: boolean | undefined): string[][] {
+	return isTemporary ? [[TEMPORARY_TAG]] : [];
+}
+
 // A person replies only to a thread's root from here, and NIP-10 marks a direct
 // reply with the root it answers; the reply marker names the parent of a reply
 // to a reply, which this has no way to express.
@@ -464,6 +470,7 @@ export type UserMessage = {
 	isFailure?: boolean;
 	isRawFailure?: boolean;
 	failureCause?: string;
+	isTemporary?: boolean;
 };
 
 export type UserMessageAttachment = {
@@ -616,6 +623,7 @@ export function unreactedMessageOf(event: BuzzEvent, channelID: string): Omit<Us
 		...(carriesReplyKind(event.tags, "error") && { isFailure: true }),
 		...rawFailureOf(event.tags),
 		...askOfEvent(event),
+		...(carriesTag(event, TEMPORARY_TAG) && { isTemporary: true }),
 	};
 }
 
