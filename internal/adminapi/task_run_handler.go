@@ -46,7 +46,8 @@ type taskRunCancelRequest struct {
 	RequesterPersonID     string   `json:"requesterPersonID"`
 	RequesterEmail        string   `json:"requesterEmail"`
 	OriginConversationIDs []string `json:"originConversationIDs"`
-	Mode                  string   `json:"mode"`
+	ThreadConversationID  string   `json:"threadConversationID"`
+	ThreadReplyTargetID   string   `json:"threadReplyTargetID"`
 	StaleBefore           string   `json:"staleBefore"`
 	Reason                string   `json:"reason"`
 }
@@ -158,22 +159,20 @@ func (taskRunHandler TaskRunHandler) HandleCancelTaskRun(responseWriter http.Res
 		http.Error(responseWriter, errorValue.Error(), http.StatusBadRequest)
 		return
 	}
-	if strings.TrimSpace(cancelRequest.Mode) == "stop" || strings.TrimSpace(cancelRequest.Mode) == "stop_all" {
-		if strings.TrimSpace(requesterPersonID) == "" {
-			http.Error(responseWriter, "requesterPersonID or requesterEmail is required for stop", http.StatusBadRequest)
-			return
-		}
-		taskRunHandler.handleStopTaskRun(responseWriter, cancelRequest, requesterPersonID, staleBefore)
+	if !hasTaskRunCancelSelector(cancelRequest) {
+		http.Error(responseWriter, "taskRunIDs, requesterPersonID, originConversationIDs, or a thread is required", http.StatusBadRequest)
 		return
 	}
-	if !hasTaskRunCancelSelector(cancelRequest) {
-		http.Error(responseWriter, "taskRunIDs, requesterPersonID, or originConversationIDs is required", http.StatusBadRequest)
+	if !namesAThreadWhole(cancelRequest) {
+		http.Error(responseWriter, "threadConversationID and threadReplyTargetID name a thread together", http.StatusBadRequest)
 		return
 	}
 	taskRunCancelRequest := task.TaskRunCancelRequest{
 		TaskRunIDs:            cancelRequest.TaskRunIDs,
 		RequesterPersonID:     requesterPersonID,
 		OriginConversationIDs: cancelRequest.OriginConversationIDs,
+		ThreadConversationID:  cancelRequest.ThreadConversationID,
+		ThreadReplyTargetID:   cancelRequest.ThreadReplyTargetID,
 		StaleBefore:           staleBefore,
 		Reason:                firstNonEmptyAdminString(cancelRequest.Reason, "admin task cancel"),
 	}
@@ -186,50 +185,11 @@ func (taskRunHandler TaskRunHandler) HandleCancelTaskRun(responseWriter http.Res
 }
 
 func hasTaskRunCancelSelector(request taskRunCancelRequest) bool {
-	return len(request.TaskRunIDs) > 0 || strings.TrimSpace(request.RequesterPersonID) != "" || strings.TrimSpace(request.RequesterEmail) != "" || len(request.OriginConversationIDs) > 0
+	return len(request.TaskRunIDs) > 0 || strings.TrimSpace(request.RequesterPersonID) != "" || strings.TrimSpace(request.RequesterEmail) != "" || len(request.OriginConversationIDs) > 0 || strings.TrimSpace(request.ThreadReplyTargetID) != ""
 }
 
-func (taskRunHandler TaskRunHandler) handleStopTaskRun(responseWriter http.ResponseWriter, cancelRequest taskRunCancelRequest, requesterPersonID string, staleBefore *time.Time) {
-	reason := firstNonEmptyAdminString(cancelRequest.Reason, "user requested task stop")
-	mode := strings.TrimSpace(cancelRequest.Mode)
-	cancelledTaskRuns := []task.TaskRun{}
-	hasMultipleTargets := false
-	if mode == "stop_all" {
-		cancelledTaskRuns = taskRunHandler.TaskRunService.CancelActiveTaskRuns(task.TaskRunCancelRequest{
-			RequesterPersonID: requesterPersonID,
-			StaleBefore:       staleBefore,
-			Reason:            reason,
-		})
-	} else {
-		if len(cancelRequest.OriginConversationIDs) > 0 {
-			cancelledTaskRuns = taskRunHandler.TaskRunService.CancelActiveTaskRuns(task.TaskRunCancelRequest{
-				RequesterPersonID:     requesterPersonID,
-				OriginConversationIDs: cancelRequest.OriginConversationIDs,
-				StaleBefore:           staleBefore,
-				Reason:                reason,
-			})
-		}
-		if len(cancelledTaskRuns) == 0 {
-			activeTaskRuns := taskRunHandler.activeTaskRunsForPerson(requesterPersonID)
-			if len(activeTaskRuns) == 1 {
-				cancelledTaskRuns = taskRunHandler.TaskRunService.CancelActiveTaskRuns(task.TaskRunCancelRequest{
-					TaskRunIDs:        []string{activeTaskRuns[0].TaskRunID},
-					RequesterPersonID: requesterPersonID,
-					StaleBefore:       staleBefore,
-					Reason:            reason,
-				})
-			} else if len(activeTaskRuns) > 1 {
-				hasMultipleTargets = true
-			}
-		}
-	}
-	writeJSON(responseWriter, http.StatusOK, map[string]any{
-		"cancelledTaskRunCount": len(cancelledTaskRuns),
-		"taskRuns":              cancelledTaskRuns,
-		"multipleTargets":       hasMultipleTargets,
-		"reason":                reason,
-		"scheduleTouched":       false,
-	})
+func namesAThreadWhole(request taskRunCancelRequest) bool {
+	return (strings.TrimSpace(request.ThreadConversationID) == "") == (strings.TrimSpace(request.ThreadReplyTargetID) == "")
 }
 
 func (taskRunHandler TaskRunHandler) resolveCancelRequesterPersonID(cancelRequest taskRunCancelRequest) (string, error) {
@@ -249,16 +209,6 @@ func (taskRunHandler TaskRunHandler) resolveCancelRequesterPersonID(cancelReques
 		return "", errors.New("requester email is not approved")
 	}
 	return personID, nil
-}
-
-func (taskRunHandler TaskRunHandler) activeTaskRunsForPerson(personID string) []task.TaskRun {
-	taskRuns := []task.TaskRun{}
-	for _, taskRun := range taskRunHandler.TaskRunService.ListTaskRunByPersonID(personID) {
-		if isActiveTaskRunStatus(taskRun.Status) {
-			taskRuns = append(taskRuns, taskRun)
-		}
-	}
-	return taskRuns
 }
 
 func isActiveTaskRunStatus(status task.TaskStatus) bool {

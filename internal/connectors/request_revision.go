@@ -46,13 +46,6 @@ func (connectorRuntime *ConnectorRuntime) processPendingInboundEvent(ctx context
 	if event.TaskRetry != nil {
 		return connectorRuntime.processInboundEventWithReplySender(ctx, adapter, event, sendReply)
 	}
-	if exactTaskControlIntent(event.Prompt) != agentcontract.TaskControlIntentNone {
-		result, errorValue := connectorRuntime.processInboundEventWithReplySender(ctx, adapter, event, sendReply)
-		if errorValue == nil && result.ReplyDispatchID != "" {
-			connectorRuntime.closeControlledPendingRequests(event)
-		}
-		return result, errorValue
-	}
 	connectorRuntime.closeSettledPendingRequests(event)
 	requestContext, request, startReason := connectorRuntime.pendingRequests.begin(ctx, event)
 	if startReason == pendingRequestAlreadyRunning {
@@ -114,18 +107,6 @@ func (connectorRuntime *ConnectorRuntime) interruptedPendingRequestResult(event 
 		return ConnectorRuntimeResult{Handled: true, Platform: event.Platform, Reason: SupersededRequestReason}, nil
 	}
 	return ConnectorRuntimeResult{}, ctx.Err()
-}
-
-func (connectorRuntime *ConnectorRuntime) closeControlledPendingRequests(event PlatformInboundEvent) {
-	store := connectorRuntime.pendingRequests
-	store.mutex.Lock()
-	defer store.mutex.Unlock()
-	for _, request := range store.requests {
-		isSameSender := request.event.Platform == event.Platform && request.event.SenderID == event.SenderID
-		if isSameSender && (exactTaskControlIntent(event.Prompt) == agentcontract.TaskControlIntentStopAll || pendingRequestsShareScope(request.event, event)) {
-			request.isClosed = true
-		}
-	}
 }
 
 func (connectorRuntime *ConnectorRuntime) suppressSupersededQueuedReply(reply QueuedConnectorReply) bool {

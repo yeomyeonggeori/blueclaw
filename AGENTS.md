@@ -173,7 +173,6 @@ the one a deploy check should refuse.
 
 - User-facing answers, failure explanations, approval wording, and recovery direction must go through the LLM.
 - Deterministic runtime code may validate, normalize, enforce schemas, orchestrate retries, and record diagnostics, but must not compose fallback sentences for users.
-- Exact control acknowledgements for slash commands, such as stop/stop-all, may use deterministic system responses; do not expand that exception to task judgment, failure explanation, recovery direction, or confirmation wording.
 - When a failure requires a judgment, request structured output first, then use that structured decision as input to an LLM-generated user reply.
 - Deterministic helpers may prepare safe facts for the model, such as failure stage, error code, known context, and attempted actions.
 - For real task failures, do not fully suppress the user reply. Try local LLM failure wording first, then send a compact raw error summary if no LLM path can produce a usable notice.

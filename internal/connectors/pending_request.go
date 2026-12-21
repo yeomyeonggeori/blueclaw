@@ -58,9 +58,6 @@ func pendingRequestsShareScope(previous PlatformInboundEvent, current PlatformIn
 }
 
 func (store *pendingRequestStore) prepare(event PlatformInboundEvent) (PlatformInboundEvent, *pendingRequest) {
-	if exactTaskControlIntent(event.Prompt) != agentcontract.TaskControlIntentNone {
-		return event, nil
-	}
 	if request := store.requests[event.DedupeKey()]; request != nil {
 		return request.event, nil
 	}
@@ -90,9 +87,6 @@ func pendingMessageFromEvent(event PlatformInboundEvent) PendingRequestMessage {
 }
 
 func (store *pendingRequestStore) register(event PlatformInboundEvent, previous *pendingRequest) {
-	if exactTaskControlIntent(event.Prompt) != agentcontract.TaskControlIntentNone {
-		return
-	}
 	if store.requests[event.DedupeKey()] != nil {
 		return
 	}

@@ -163,22 +163,3 @@ func TestASessionMessageForOtherWorkWaitsForTheTurnInFlight(t *testing.T) {
 		t.Fatalf("the running task is left alone, got %q", stillRunning.Status)
 	}
 }
-
-func TestAStopCommandInASessionStopsTheTaskInsteadOfBecomingOne(t *testing.T) {
-	connectorRuntime, _, _ := newStubbedTestConnectorRuntime(t)
-	running := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1"}, "메시지 앱 정리")
-	event := testInboundEvent("message-stop-command")
-	isRootMessage := false
-	event.IsThread = &isRootMessage
-	event.Prompt = "/stop"
-	sessionTurn := connectorRuntime.OpenSessionTurn(context.Background(), event, "person-1", func(context.Context, ReplyTarget, OutboundReply) (string, error) {
-		return "dispatch-1", nil
-	})
-
-	if !sessionTurn.ApplyTaskControl(context.Background()) {
-		t.Fatal("/stop in a session was not taken as the control command")
-	}
-	if stopped, _ := connectorRuntime.taskRunService.FindTaskRun(running.TaskRunID); stopped.Status != task.TaskStatusCancelled {
-		t.Fatalf("/stop has to stop the running task, got %q", stopped.Status)
-	}
-}

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
-	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
 const connectorDecisionBurstSize = 4
@@ -32,9 +31,6 @@ func (connectorRuntime *ConnectorRuntime) eventsNeedingTheGateway(queuedEvents [
 }
 
 func (connectorRuntime *ConnectorRuntime) isDecidedBeforeTheGateway(event PlatformInboundEvent) bool {
-	if exactTaskControlIntent(event.Prompt) != agentcontract.TaskControlIntentNone {
-		return true
-	}
 	return connectorRuntime.isReplyToParkedQuestion(event)
 }
 

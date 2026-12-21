@@ -223,7 +223,7 @@ func TestTaskRunHandlerStopsRequesterTasksOnly(t *testing.T) {
 		}
 	}
 	handler := TaskRunHandler{TaskRunService: taskRunService}
-	request := httptest.NewRequest(http.MethodPost, "/admin/api/run/cancel", strings.NewReader(`{"mode":"stop_all","requesterPersonID":"person-1","reason":"slash stop-all"}`))
+	request := httptest.NewRequest(http.MethodPost, "/admin/api/run/cancel", strings.NewReader(`{"requesterPersonID":"person-1","reason":"requester stop"}`))
 	responseRecorder := httptest.NewRecorder()
 
 	handler.HandleCancelTaskRun(responseRecorder, request)
@@ -241,6 +241,55 @@ func TestTaskRunHandlerStopsRequesterTasksOnly(t *testing.T) {
 	}
 	if !strings.Contains(responseRecorder.Body.String(), `"scheduleTouched":false`) {
 		t.Fatalf("expected scheduleTouched false in response, got %s", responseRecorder.Body.String())
+	}
+}
+
+func runningTaskRunFrom(t *testing.T, taskRunService *task.TaskRunService, personID string, origin task.TaskRunOrigin) task.TaskRun {
+	t.Helper()
+	taskRun := taskRunService.CreateTaskRunWithOrigin(personID, origin, "long task")
+	runningTaskRun, errorValue := taskRunService.AdvanceTaskRun(taskRun.TaskRunID, "assistant")
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	return runningTaskRun
+}
+
+func TestTaskRunHandlerCancelsTheRequestersRunsInOneThread(t *testing.T) {
+	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
+	threadRoot := runningTaskRunFrom(t, taskRunService, "person-1", task.TaskRunOrigin{ConversationID: "buzz:direct-1", ReplyTargetID: "buzz:direct-1:root-1"})
+	threadReply := runningTaskRunFrom(t, taskRunService, "person-1", task.TaskRunOrigin{ConversationID: "buzz:direct-1", ReplyTargetID: "buzz:direct-1:root-1", IsThread: true})
+	otherThread := runningTaskRunFrom(t, taskRunService, "person-1", task.TaskRunOrigin{ConversationID: "buzz:direct-1", ReplyTargetID: "buzz:direct-1:root-2", IsThread: true})
+	otherPersons := runningTaskRunFrom(t, taskRunService, "person-2", task.TaskRunOrigin{ConversationID: "buzz:direct-1", ReplyTargetID: "buzz:direct-1:root-1", IsThread: true})
+	handler := TaskRunHandler{TaskRunService: taskRunService}
+	request := httptest.NewRequest(http.MethodPost, "/admin/api/run/cancel", strings.NewReader(`{"requesterPersonID":"person-1","threadConversationID":"buzz:direct-1","threadReplyTargetID":"buzz:direct-1:root-1","reason":"user requested session stop"}`))
+	responseRecorder := httptest.NewRecorder()
+
+	handler.HandleCancelTaskRun(responseRecorder, request)
+
+	if !strings.Contains(responseRecorder.Body.String(), `"cancelledTaskRunCount":2`) {
+		t.Fatalf("expected the thread's two runs cancelled, got %d: %s", responseRecorder.Code, responseRecorder.Body.String())
+	}
+	for _, taskRun := range []task.TaskRun{threadRoot, threadReply} {
+		if found, _ := taskRunService.FindTaskRun(taskRun.TaskRunID); found.Status != task.TaskStatusCancelled {
+			t.Fatalf("run in the thread is %s, want cancelled", found.Status)
+		}
+	}
+	for _, taskRun := range []task.TaskRun{otherThread, otherPersons} {
+		if found, _ := taskRunService.FindTaskRun(taskRun.TaskRunID); found.Status != task.TaskStatusRunning {
+			t.Fatalf("run outside the requester's thread is %s, want running", found.Status)
+		}
+	}
+}
+
+func TestTaskRunHandlerRefusesHalfAThread(t *testing.T) {
+	handler := TaskRunHandler{TaskRunService: task.NewTaskRunService(task.NewTaskEventService())}
+	request := httptest.NewRequest(http.MethodPost, "/admin/api/run/cancel", strings.NewReader(`{"threadReplyTargetID":"buzz:direct-1:root-1"}`))
+	responseRecorder := httptest.NewRecorder()
+
+	handler.HandleCancelTaskRun(responseRecorder, request)
+
+	if responseRecorder.Code != http.StatusBadRequest {
+		t.Fatalf("a thread without its conversation answered %d, want 400", responseRecorder.Code)
 	}
 }
 

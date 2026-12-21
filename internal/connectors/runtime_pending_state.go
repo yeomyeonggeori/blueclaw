@@ -19,7 +19,7 @@ func (connectorRuntime *ConnectorRuntime) findPendingAskInteraction(personID str
 		if taskRun.Status != task.TaskStatusWaitingUserInput {
 			continue
 		}
-		if !taskRunSharesMessageThread(taskRun, event) {
+		if !taskRun.SharesThreadWith(placementOf(event)) {
 			continue
 		}
 		interaction, isFound := latestAskInteraction(taskRun.TaskRunID, connectorRuntime.taskRunService.ListTaskEvent(taskRun.TaskRunID))
@@ -41,7 +41,7 @@ func (connectorRuntime *ConnectorRuntime) findActiveGoal(personID string, event 
 	var selectedTaskRun task.TaskRun
 	isSelected := false
 	for _, taskRun := range taskRuns {
-		if !taskRunSharesMessageThread(taskRun, event) {
+		if !taskRun.SharesThreadWith(placementOf(event)) {
 			continue
 		}
 		if !taskRunCanContinueGoal(taskRun, func() []task.TaskEvent { return connectorRuntime.taskRunService.ListTaskEvent(taskRun.TaskRunID) }) {
@@ -71,7 +71,7 @@ func (connectorRuntime *ConnectorRuntime) findPriorTaskContext(personID string, 
 		if !taskRunCanProvidePriorContext(taskRun) {
 			continue
 		}
-		if !taskRunSharesMessageThread(taskRun, event) {
+		if !taskRun.SharesThreadWith(placementOf(event)) {
 			continue
 		}
 		if time.Since(taskRun.UpdatedAt) > 72*time.Hour {

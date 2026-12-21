@@ -183,7 +183,7 @@ Deciding whether an inbound message becomes a task at all is host policy. One ca
 
 1. Ingress: A connector persists the raw event, resolves the sender to a person in the policy, and refuses accounts the policy does not know.
 2. Decision: Addressing is one of four outcomes: ignore, react only, reply, or react and reply. A message that is only an image is described by a vision model first.
-3. Busy routing: If a task of the person's is running where `/stop` would reach it (in the message's thread, or for a message at the root of a conversation, the latest task a root message there started), the decision's `busyRoute` is one of `status`, `steer`, `replace`, `cancel`, `new_task` or `unrelated`, whether or not the task has replied yet. `replace` and `cancel` end the running task. A message judged independent of it, or routed `new_task`, waits behind the run and is handled as its own request when the run ends; the decision about that run is made once and kept in memory for as long as the message waits, so a restart costs one more decision. A failed decision is retried on the inbox's backoff (2, 4, 8 and 16 seconds); after five failures the message waits behind the run undecided and is decided afresh once the run ends. Each failure is logged as `connector.<platform>.busy_message.held_undecided` with the run it waits behind, the attempt, and whether it has stopped deciding. `/stop` needs no decision.
+3. Busy routing: If a task of the person's is running in the message's scope (in the message's thread, or for a message at the root of a conversation, the latest task a root message there started), the decision's `busyRoute` is one of `status`, `steer`, `replace`, `cancel`, `new_task` or `unrelated`, whether or not the task has replied yet. `replace` and `cancel` end the running task. A message judged independent of it, or routed `new_task`, waits behind the run and is handled as its own request when the run ends; the decision about that run is made once and kept in memory for as long as the message waits, so a restart costs one more decision. A failed decision is retried on the inbox's backoff (2, 4, 8 and 16 seconds); after five failures the message waits behind the run undecided and is decided afresh once the run ends. Each failure is logged as `connector.<platform>.busy_message.held_undecided` with the run it waits behind, the attempt, and whether it has stopped deciding.
 4. Launch: `TaskLauncher.Launch` (`internal/agentruntime/task_launcher.go`) runs eight steps, each recorded as an event so a failure names its step: resolve the requester's email, build the conversation's artifact manifest, provision the requester's workspace, build the tool set, audit the tool registry, load memory, carry out an approved call, run the turn.
 5. Delivery: The result is enqueued in the connector outbox and delivered.
 
@@ -241,10 +241,6 @@ Loopback is open to every process on the machine, including commands run as a re
 ### Durability
 
 Inbound events persist in `raw_event` with a `pending`, `running`, `succeeded` or `failed` status, and replies enqueue into `connector_outbox`. Background workers claim stale rows with retry and backoff, and a duplicate inbound event returns the stored result instead of running again.
-
-### Control commands
-
-An exact `/stop` or `/stop-all` (trimmed, lowercase) cancels the sender's task or tasks and gets a fixed acknowledgement (`internal/connectors/task_control.go`). It is the only reply blueclaw composes without a model.
 
 ## Task run
 
@@ -521,7 +517,7 @@ Model-written wording is the rule that every sentence a person reads from the ag
 
 Replies, approval questions, failure explanations and recovery direction go through the model. Deterministic code validates, normalizes, enforces schemas, orchestrates retries and records diagnostics, and it may hand the model safe facts (failure stage, error code, attempted actions), but it does not compose sentences for people. When a failure needs a judgment, the runtime asks for structured output first and feeds that decision into the reply.
 
-A real task failure always produces a reply. The failure notice is tried in order: written by the task's model, possibly rewritten by a review step, written by the local or device model, and last a raw error with secrets redacted, compacted to 600 characters (bluecollar's `agentcontract/failure_notice.go`). Replies are suppressed only for duplicates, cancelled output and messages from the bot itself. The exception is the exact `/stop` and `/stop-all` acknowledgement.
+A real task failure always produces a reply. The failure notice is tried in order: written by the task's model, possibly rewritten by a review step, written by the local or device model, and last a raw error with secrets redacted, compacted to 600 characters (bluecollar's `agentcontract/failure_notice.go`). Replies are suppressed only for duplicates, cancelled output and messages from the bot itself.
 
 # Operations
 
