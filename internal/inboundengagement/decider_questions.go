@@ -79,6 +79,10 @@ func asksTarget(facts Facts) bool {
 	return isChannel(facts)
 }
 
+func asksShouldRespond(facts Facts) bool {
+	return isChannel(facts)
+}
+
 func asksDuty(facts Facts, message Message) bool {
 	return isChannel(facts) && !message.BotMentioned && len(facts.Duties) > 0
 }
@@ -115,6 +119,9 @@ func questionsForMessage(facts Facts, message Message, key string) map[string]mo
 	agentName := facts.AgentIdentity.DisplayName()
 	about := "About message " + key + " in the state. "
 	questions := addressingQuestions(about, agentName)
+	if asksShouldRespond(facts) {
+		questions[QuestionShouldRespond] = shouldRespondQuestion(about, agentName)
+	}
 	if asksTarget(facts) {
 		questions[QuestionTarget] = targetQuestion(about, agentName)
 	}
@@ -125,7 +132,7 @@ func questionsForMessage(facts Facts, message Message, key string) map[string]mo
 		questions[QuestionRelatesToActiveTask] = relatesToActiveTaskQuestion(about)
 	}
 	if asksBusyRoute(facts) {
-		questions[QuestionBusyRoute] = busyRouteQuestion(about)
+		questions[QuestionBusyRoute] = busyRouteQuestion(about, isChannel(facts))
 	}
 	if asksRemember(facts) {
 		questions[QuestionRemember] = rememberQuestion(about, agentName, message.SenderName, facts.MemoryLayers)
@@ -147,15 +154,18 @@ func targetQuestion(about string, agentName string) model.DecisionQuestion {
 	}.Question()
 }
 
+func shouldRespondQuestion(about string, agentName string) model.DecisionQuestion {
+	return model.NoulQuestion{
+		Instructions:    about + "Should " + agentName + " write a text reply to it?",
+		TrueDescription: "it is a direct request, question, or instruction to " + agentName + "; it answers a question " + agentName + " asked; it makes " + agentName + " the intended responder; or it is social or playful and aimed at " + agentName + ", where a short in-kind reply keeps the conversation going",
+		FalseDescription: "anything else. Ignore is the normal outcome for channel traffic: work chatter between other people, their status updates and coordination, thanks between two other people, " +
+			"and a share, an FYI, or a closing thanks aimed at " + agentName + " that wants no words back",
+	}.Question()
+}
+
 func addressingQuestions(about string, agentName string) map[string]model.DecisionQuestion {
 	return map[string]model.DecisionQuestion{
 		QuestionWork: agentcontract.WorkQuestion(about, agentName),
-		QuestionShouldRespond: model.NoulQuestion{
-			Instructions:    about + "Should " + agentName + " write a text reply to it?",
-			TrueDescription: "it is a direct request, question, or instruction to " + agentName + "; it answers a question " + agentName + " asked; it makes " + agentName + " the intended responder; or it is social or playful and aimed at " + agentName + ", where a short in-kind reply keeps the conversation going",
-			FalseDescription: "anything else. Ignore is the normal outcome for channel traffic: work chatter between other people, their status updates and coordination, thanks between two other people, " +
-				"and a share, an FYI, or a closing thanks aimed at " + agentName + " that wants no words back",
-		}.Question(),
 		QuestionReaction: model.ChoiceQuestion{
 			Instructions: about + "Would a courteous coworker leave an emoji reaction on it?",
 			OptionDescriptions: map[string]string{
@@ -198,16 +208,19 @@ func relatesToActiveTaskQuestion(about string) model.DecisionQuestion {
 	}.Question()
 }
 
-func busyRouteQuestion(about string) model.DecisionQuestion {
-	return model.ChoiceQuestion{
+func busyRouteQuestion(about string, canBeLeftUnanswered bool) model.DecisionQuestion {
+	question := model.ChoiceQuestion{
 		Instructions: about + "A task is open (activeTask in the state). Its status says whether it is running or waiting: waiting_approval for a yes or no, waiting_user_input for an answer, and postedQuestion is what it asked. What should happen to it? Natural-language stop requests are ordinary messages, so read them by intent.",
 		OptionDescriptions: map[string]string{
-			string(BusyRouteStatus):    "it asks whether work is happening, asks for progress, or asks about the task or what it is waiting for",
-			string(BusyRouteSteer):     "it corrects or redirects the task without cancelling it, including a change to what a waiting task asked about",
-			string(BusyRouteReplace):   "it clearly cancels or replaces the task with a new instruction",
-			string(BusyRouteCancel):    "it asks to stop, cancel, abort, or not continue the task",
-			string(BusyRouteNewTask):   "it is independent and should not affect the task",
-			string(BusyRouteUnrelated): "it should neither start nor alter work",
+			string(BusyRouteStatus):  "it asks whether work is happening, asks for progress, or asks about the task or what it is waiting for",
+			string(BusyRouteSteer):   "it corrects or redirects the task without cancelling it, including a change to what a waiting task asked about",
+			string(BusyRouteReplace): "it clearly cancels or replaces the task with a new instruction",
+			string(BusyRouteCancel):  "it asks to stop, cancel, abort, or not continue the task",
+			string(BusyRouteNewTask): "it is independent and should not affect the task",
 		},
-	}.Question()
+	}
+	if canBeLeftUnanswered {
+		question.OptionDescriptions[string(BusyRouteUnrelated)] = "it should neither start nor alter work"
+	}
+	return question.Question()
 }

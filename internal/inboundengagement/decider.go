@@ -150,15 +150,15 @@ func (decider DecisionModelDecider) readAddressing(reader answerReader, facts Fa
 	if errorValue != nil {
 		return AddressingDecision{}, 0, errorValue
 	}
-	shouldRespondAnswer, isAnswered := reader.answers[reader.questionKey(QuestionShouldRespond)]
-	if !isAnswered {
-		return AddressingDecision{}, 0, errorMissingAnswer(reader.questionKey(QuestionShouldRespond))
+	shouldRespond, errorValue := readShouldRespond(reader, facts)
+	if errorValue != nil {
+		return AddressingDecision{}, 0, errorValue
 	}
 	workAnswer, errorValue := reader.choiceAnswer(QuestionWork)
 	if errorValue != nil {
 		return AddressingDecision{}, 0, errorValue
 	}
-	addressing := AddressingDecision{Target: target, ShouldRespond: shouldRespondAnswer.IsYes(), Work: agentcontract.ReadWork(workAnswer)}
+	addressing := AddressingDecision{Target: target, ShouldRespond: shouldRespond, Work: agentcontract.ReadWork(workAnswer)}
 	reactionAnswer, errorValue := reader.choiceAnswer(QuestionReaction)
 	if errorValue != nil {
 		return AddressingDecision{}, 0, errorValue
@@ -201,6 +201,17 @@ func readTarget(reader answerReader, facts Facts) (AddressingTarget, error) {
 	}
 	target, errorValue := reader.choice(QuestionTarget)
 	return AddressingTarget(target), errorValue
+}
+
+func readShouldRespond(reader answerReader, facts Facts) (bool, error) {
+	if !asksShouldRespond(facts) {
+		return true, nil
+	}
+	answer, isAnswered := reader.answers[reader.questionKey(QuestionShouldRespond)]
+	if !isAnswered {
+		return false, errorMissingAnswer(reader.questionKey(QuestionShouldRespond))
+	}
+	return answer.IsYes(), nil
 }
 
 const reactionCandidateShareOfTheLikeliest = 0.5

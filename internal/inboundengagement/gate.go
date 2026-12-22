@@ -64,14 +64,14 @@ func Resolve(ctx context.Context, logger *slog.Logger, platform string, request 
 }
 
 func shouldLaunch(request Request, judgment Judgment, ambientDuty AmbientDutyContext) bool {
-	if judgment.Addressing.ShouldRespond || ambientDuty.IsMatch {
+	if !IsMultiPersonConversation(request.ConversationType) || judgment.Addressing.ShouldRespond || ambientDuty.IsMatch {
 		return true
 	}
 	return isAskedOfTheAgent(request, judgment.Addressing) && (asksForWork(judgment.Addressing) || continuesOpenWork(judgment))
 }
 
 func isAskedOfTheAgent(request Request, addressing AddressingDecision) bool {
-	return !IsMultiPersonConversation(request.ConversationType) || request.BotMentioned || addressing.Target == AddressingTargetBot
+	return request.BotMentioned || addressing.Target == AddressingTargetBot
 }
 
 func decidedWork(judgment Judgment, ambientDuty AmbientDutyContext) agentcontract.Work {
