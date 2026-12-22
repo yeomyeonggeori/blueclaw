@@ -39,11 +39,11 @@ func (gate *Gate) AwaitApproval(ctx context.Context, approvalRequest mcpserver.A
 		if resolution.namesNothingThatExists() {
 			return mcpserver.ApprovalOutcome{Decision: mcpserver.ApprovalDecisionUnresolvedTarget, Failure: resolution.Failure}, nil
 		}
-		if sendReachesOnlyTheRequester(approvalRequest, resolution.Target) {
-			return mcpserver.ApprovalOutcome{Decision: mcpserver.ApprovalDecisionApproved}, nil
-		}
 		if gate.isAnsweredByItsSchedule(approvalRequest) {
 			return gate.approvedByItsSchedule(taskRunID, approvalRequest, resolution), nil
+		}
+		if sendReachesOnlyTheRequester(approvalRequest, resolution.Target) {
+			return mcpserver.ApprovalOutcome{Decision: mcpserver.ApprovalDecisionApproved}, nil
 		}
 		confirmation = gate.confirmationWording(ctx, approvalRequest, resolution)
 	}

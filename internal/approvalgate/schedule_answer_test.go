@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 
@@ -27,13 +26,8 @@ func (schedules knownSchedules) ScheduleByID(scheduleID string) (task.Schedule, 
 	return schedule, isFound, nil
 }
 
-func scheduleOf(creatorPersonID string, isApproved bool) task.Schedule {
-	schedule := task.Schedule{ScheduleID: "schedule-weekly", CreatorPersonID: creatorPersonID}
-	if isApproved {
-		approvedAt := time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)
-		schedule.ApprovedAt = &approvedAt
-	}
-	return schedule
+func scheduleOf(creatorPersonID string) task.Schedule {
+	return task.Schedule{ScheduleID: "schedule-weekly", CreatorPersonID: creatorPersonID}
 }
 
 func scheduledRunGate(t *testing.T, schedule task.Schedule) (*Gate, *task.TaskRunService, *recordingPoster, mcpserver.ApprovalRequest) {
@@ -53,8 +47,8 @@ func ledgerOf(taskRunService *task.TaskRunService, taskRunID string) string {
 	return strings.Join(ledger, "\n")
 }
 
-func TestAnApprovedScheduleAnswersTheQuestionsItsRunsRaise(t *testing.T) {
-	gate, taskRunService, personAsker, approvalRequest := scheduledRunGate(t, scheduleOf("person-1", true))
+func TestAScheduleAnswersTheQuestionsItsRunsRaise(t *testing.T) {
+	gate, taskRunService, personAsker, approvalRequest := scheduledRunGate(t, scheduleOf("person-1"))
 
 	outcome, errorValue := gate.AwaitApproval(context.Background(), approvalRequest)
 
@@ -62,7 +56,7 @@ func TestAnApprovedScheduleAnswersTheQuestionsItsRunsRaise(t *testing.T) {
 		t.Fatal(errorValue)
 	}
 	if outcome.Decision != mcpserver.ApprovalDecisionApproved || outcome.HoldID == "" {
-		t.Fatalf("a run of an approved schedule came back %+v, expected an approved hold", outcome)
+		t.Fatalf("a run of a schedule came back %+v, expected an approved hold", outcome)
 	}
 	if len(personAsker.questions) != 0 {
 		t.Fatalf("the schedule's run asked a person %+v", personAsker.questions)
@@ -73,10 +67,9 @@ func TestAnApprovedScheduleAnswersTheQuestionsItsRunsRaise(t *testing.T) {
 	}
 }
 
-func TestARunOfAScheduleItsRequesterNeverApprovedStillAsksThem(t *testing.T) {
+func TestARunNotOfItsRequestersScheduleStillAsksThem(t *testing.T) {
 	for name, schedule := range map[string]task.Schedule{
-		"never approved":              scheduleOf("person-1", false),
-		"approved by someone else":    scheduleOf("person-2", true),
+		"set up by someone else":      scheduleOf("person-2"),
 		"no longer kept by the agent": {},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -92,8 +85,8 @@ func TestARunOfAScheduleItsRequesterNeverApprovedStillAsksThem(t *testing.T) {
 	}
 }
 
-func TestAnApprovedScheduleAllowsTheHarnessOnceForItsRun(t *testing.T) {
-	gate, _, _, approvalRequest := scheduledRunGate(t, scheduleOf("person-1", true))
+func TestAScheduleAllowsTheHarnessOnceForItsRun(t *testing.T) {
+	gate, _, _, approvalRequest := scheduledRunGate(t, scheduleOf("person-1"))
 	options := []acp.PermissionOption{
 		{OptionId: "allow-always", Kind: acp.PermissionOptionKindAllowAlways},
 		{OptionId: "allow-once", Kind: acp.PermissionOptionKindAllowOnce},
@@ -108,7 +101,7 @@ func TestAnApprovedScheduleAllowsTheHarnessOnceForItsRun(t *testing.T) {
 }
 
 func TestAScheduledRunPostingWhereItWasCreatedCarriesItsSchedulesApproval(t *testing.T) {
-	gate, taskRunService, personAsker, approvalRequest := scheduledRunGate(t, scheduleOf("person-1", true))
+	gate, taskRunService, personAsker, approvalRequest := scheduledRunGate(t, scheduleOf("person-1"))
 	turnGate := gate.TurnGate(TurnContext{RequesterPersonID: "person-1", ConversationID: approvalRequest.ConversationID, ConversationType: "direct"})
 	messageSend := toolcontract.ToolDefinition{Name: "message_send", RequiresApproval: true, SideEffectClass: toolcontract.ToolSideEffectExternalSend}
 

@@ -51,7 +51,6 @@ func BuildApprovedCallSchedule(request ApprovedCallScheduleRequest) (Schedule, e
 		AgentProfileName: request.AgentProfileName,
 		Delivery:         request.Delivery,
 		CompanyTimeZone:  request.TimeZone,
-		IsApproved:       true,
 		ReferenceTime:    request.ReferenceTime,
 	})
 	if errorValue != nil {

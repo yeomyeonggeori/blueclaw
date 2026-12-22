@@ -47,8 +47,8 @@ INSERT INTO schedule (
   last_run_at, last_task_run_id, expires_at, created_at, updated_at,
   platform, delivery_conversation_id, reply_target_id, time_zone,
   lease_owner, leased_until, failure_count, last_error, next_attempt_at,
-  max_run_count, completed_run_count, approved_call, approved_at
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+  max_run_count, completed_run_count, approved_call
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
 ON CONFLICT (schedule_id) DO UPDATE SET
   name = EXCLUDED.name,
   prompt = EXCLUDED.prompt,
@@ -106,7 +106,6 @@ WHERE NOT EXISTS (
 		zeroAsNil(schedule.MaxRunCount),
 		schedule.CompletedRunCount,
 		approvedCallDocument(schedule.ApprovedCall),
-		schedule.ApprovedAt,
 	)
 	return errorValue
 }
@@ -811,7 +810,6 @@ func scanSchedule(scanner scheduleScanner) (task.Schedule, error) {
 	var nextAttemptAt sql.NullTime
 	var expiresAt sql.NullTime
 	var approvedCall []byte
-	var approvedAt sql.NullTime
 	errorValue := scanner.Scan(
 		&schedule.ScheduleID,
 		&schedule.CreatorPersonID,
@@ -841,10 +839,8 @@ func scanSchedule(scanner scheduleScanner) (task.Schedule, error) {
 		&maxRunCount,
 		&schedule.CompletedRunCount,
 		&approvedCall,
-		&approvedAt,
 	)
 	schedule.ApprovedCall = scannedApprovedCall(approvedCall)
-	schedule.ApprovedAt = nullableScheduleTime(approvedAt)
 	schedule.ExecutionMode = task.ScheduleExecutionMode(normalizedScheduleExecutionMode(task.ScheduleExecutionMode(executionMode)))
 	schedule.Kind = task.ScheduleKind(kind)
 	if intervalSecond.Valid {
@@ -894,7 +890,7 @@ func scheduleReturningColumns() string {
   last_run_at, COALESCE(last_task_run_id, ''), expires_at, created_at, updated_at,
   platform, delivery_conversation_id, reply_target_id, time_zone,
   lease_owner, leased_until, failure_count, last_error, next_attempt_at,
-  max_run_count, completed_run_count, approved_call, approved_at`
+  max_run_count, completed_run_count, approved_call`
 }
 
 func approvedCallDocument(approvedCall *task.ScheduleApprovedCall) any {

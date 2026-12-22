@@ -16,10 +16,6 @@ func ScheduleIDOfSession(conversationID string) (string, bool) {
 	return scheduleID, isScheduleSession && scheduleID != ""
 }
 
-func (schedule Schedule) IsApproved() bool {
-	return schedule.ApprovedAt != nil
-}
-
 type ScheduleKind string
 
 const (
@@ -62,7 +58,6 @@ type Schedule struct {
 	LastError         string                `json:"lastError"`
 	NextAttemptAt     *time.Time            `json:"nextAttemptAt"`
 	ApprovedCall      *ScheduleApprovedCall `json:"approvedCall,omitempty"`
-	ApprovedAt        *time.Time            `json:"approvedAt,omitempty"`
 	CreatedAt         time.Time             `json:"createdAt"`
 	UpdatedAt         time.Time             `json:"updatedAt"`
 }
