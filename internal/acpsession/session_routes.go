@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 
@@ -22,34 +23,48 @@ type sessionRoute struct {
 
 type SessionRoutes struct {
 	mutex  sync.RWMutex
-	routes map[string]sessionRoute
+	routes map[string][]sessionRoute
 	logger *slog.Logger
 }
 
 func NewSessionRoutes(logger *slog.Logger) *SessionRoutes {
-	return &SessionRoutes{routes: map[string]sessionRoute{}, logger: logger}
+	return &SessionRoutes{routes: map[string][]sessionRoute{}, logger: logger}
 }
 
 func (routes *SessionRoutes) hold(sessionContext SessionContext, sessionID acp.SessionId, agent *Agent) {
 	routes.mutex.Lock()
 	defer routes.mutex.Unlock()
-	routes.routes[conversationKey(sessionContext.Addressing.Platform, sessionContext.Addressing.ConversationID)] = sessionRoute{
-		sessionID: sessionID,
-		agent:     agent,
-	}
+	key := conversationKeyOf(sessionContext)
+	routes.routes[key] = append(routes.routesBeside(key, sessionID), sessionRoute{sessionID: sessionID, agent: agent})
 }
 
-func (routes *SessionRoutes) release(sessionContext SessionContext) {
+func (routes *SessionRoutes) release(sessionContext SessionContext, sessionID acp.SessionId) {
 	routes.mutex.Lock()
 	defer routes.mutex.Unlock()
-	delete(routes.routes, conversationKey(sessionContext.Addressing.Platform, sessionContext.Addressing.ConversationID))
+	key := conversationKeyOf(sessionContext)
+	if remaining := routes.routesBeside(key, sessionID); len(remaining) > 0 {
+		routes.routes[key] = remaining
+		return
+	}
+	delete(routes.routes, key)
+}
+
+func (routes *SessionRoutes) routesBeside(key string, sessionID acp.SessionId) []sessionRoute {
+	return slices.DeleteFunc(slices.Clone(routes.routes[key]), func(route sessionRoute) bool { return route.sessionID == sessionID })
+}
+
+func conversationKeyOf(sessionContext SessionContext) string {
+	return conversationKey(sessionContext.Addressing.Platform, sessionContext.Addressing.ConversationID)
 }
 
 func (routes *SessionRoutes) routeFor(platform string, conversationID string) (sessionRoute, bool) {
 	routes.mutex.RLock()
 	defer routes.mutex.RUnlock()
-	route, isFound := routes.routes[conversationKey(platform, conversationID)]
-	return route, isFound
+	held := routes.routes[conversationKey(platform, conversationID)]
+	if len(held) == 0 {
+		return sessionRoute{}, false
+	}
+	return held[len(held)-1], true
 }
 
 func (routes *SessionRoutes) SessionCatalogsFor(platform string, conversationID string) agentruntime.SessionCatalogs {
