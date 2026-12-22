@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
 type answeredConversationCase struct {
 	Name                           string          `json:"name"`
+	IsScheduledRun                 bool            `json:"isScheduledRun"`
 	ConversationType               string          `json:"conversationType"`
 	ChannelID                      string          `json:"channelID"`
 	Input                          json.RawMessage `json:"input"`
@@ -25,7 +27,7 @@ func TestAMessageIntoTheConversationBeingAnsweredRunsWithoutAsking(t *testing.T)
 		t.Run(answeredCase.Name, func(t *testing.T) {
 			turnGate := unanswerableGate.TurnGate(TurnContext{
 				RequesterPersonID: "person-1",
-				ConversationID:    "conversation-1",
+				ConversationID:    answeredCase.conversationID(),
 				ConversationType:  answeredCase.ConversationType,
 				ChannelID:         answeredCase.ChannelID,
 			})
@@ -38,6 +40,13 @@ func TestAMessageIntoTheConversationBeingAnsweredRunsWithoutAsking(t *testing.T)
 			}
 		})
 	}
+}
+
+func (answeredCase answeredConversationCase) conversationID() string {
+	if answeredCase.IsScheduledRun {
+		return task.ScheduleSessionID("schedule-1")
+	}
+	return "conversation-1"
 }
 
 func answeredConversationCases(t *testing.T) []answeredConversationCase {

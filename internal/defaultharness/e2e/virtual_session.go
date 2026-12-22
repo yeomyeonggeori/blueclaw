@@ -2671,6 +2671,7 @@ func virtualCapabilityRequestNeedsApproval(requestBody []byte) bool {
 		Input   json.RawMessage `json:"input"`
 		Context struct {
 			HoldID           string `json:"holdID"`
+			IsScheduledRun   bool   `json:"isScheduledRun"`
 			ConversationType string `json:"conversationType"`
 			ChannelID        string `json:"channelID"`
 		} `json:"context"`
@@ -2681,7 +2682,7 @@ func virtualCapabilityRequestNeedsApproval(requestBody []byte) bool {
 	if strings.TrimSpace(requestDocument.Context.HoldID) != "" {
 		return false
 	}
-	return !approvalgate.SendLandsInTheConversationBeingAnswered(requestDocument.Context.ConversationType, requestDocument.Context.ChannelID, requestDocument.Input)
+	return requestDocument.Context.IsScheduledRun || !approvalgate.SendLandsInTheConversationBeingAnswered(requestDocument.Context.ConversationType, requestDocument.Context.ChannelID, requestDocument.Input)
 }
 
 func streamProgressObserver(writer io.Writer) func(task.RawTurnEvent) {
