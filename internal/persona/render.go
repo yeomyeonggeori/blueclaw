@@ -73,7 +73,7 @@ func roleLine(identity Identity) string {
 }
 
 func callMeLine(user User) string {
-	return "- Call them " + user.CallMe + "."
+	return "- Their name, where a sentence needs it, is written " + user.CallMe + "."
 }
 
 func RenderSoulInstruction(soul Soul) string {
@@ -127,7 +127,7 @@ func RenderUserInstruction(user User) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return "The person asking has told you how they want to work with you:\n" + strings.Join(lines, "\n")
+	return "How to work with the person asking:\n" + strings.Join(lines, "\n")
 }
 
 func renderTone(label string, tone *Tone) string {
