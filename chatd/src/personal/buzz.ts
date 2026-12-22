@@ -32,6 +32,7 @@ import {
 	sendChannelMessageAsUser,
 	sendTags,
 	setProfilePictureAsUser,
+	temporaryTags,
 	timeZoneTags,
 } from "../adapters/buzz/user-session.ts";
 import {
@@ -100,6 +101,14 @@ function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number
 	const sentAtSeconds = Math.floor(send.sentAt.getTime() / 1000);
 	const secondsAgo = nowSeconds - sentAtSeconds;
 	return secondsAgo >= 0 && secondsAgo <= publisherClockAllowanceSeconds ? sentAtSeconds : undefined;
+}
+
+function ownKeyFirst(
+	actor: ActorCredential,
+	keyring: (author: string, id: string) => Promise<string>,
+): (author: string, id: string) => Promise<string> {
+	const ownPubkey = pubkeyFromSecret(actor.secret);
+	return (author, id) => (author === ownPubkey ? Promise.resolve(actor.secret) : keyring(author, id));
 }
 
 function unreadCountOf(activity: ActivityRow): PersonalReadCount {
@@ -497,6 +506,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 				...timeZoneTags(timeZone),
 				...answerTags(answer),
 				...sendTags(send?.sendID),
+				...temporaryTags(send?.isTemporary),
 			],
 			createdAtSeconds: createdAtOf(send, Math.floor(Date.now() / 1000)),
 			authTagJSON: this.settings.authTagJSON,
@@ -517,6 +527,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 				sizeBytes: attachment.sizeBytes,
 				digest: attachment.digest,
 			})),
+			...(send?.isTemporary && { isTemporary: true }),
 		};
 	}
 
@@ -572,7 +583,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			this.adapter.encodeThreadId({ channelId: conversationID }),
 			messageID,
 		);
-		const keyring = signingKeyring(this.settings.admindBaseURL);
+		const keyring = ownKeyFirst(actor, signingKeyring(this.settings.admindBaseURL));
 		await deleteThread({
 			relay: this.adapter,
 			channelID,

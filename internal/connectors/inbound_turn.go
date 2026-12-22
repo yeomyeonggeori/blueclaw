@@ -87,9 +87,6 @@ func (connectorRuntime *ConnectorRuntime) admitInboundTurn(ctx context.Context, 
 	for _, message := range turn.event.PreviousMessages {
 		connectorRuntime.cancelPendingSourceTask(turn.personID, message.SourceReference)
 	}
-	if result, isHandled := connectorRuntime.handleTaskControlIfRequested(ctx, turn.platform, turn.adapter, turn.event, turn.replyTarget, turn.personID, turn.sendReply); isHandled {
-		return result, true, nil
-	}
 	return ConnectorRuntimeResult{}, false, nil
 }
 

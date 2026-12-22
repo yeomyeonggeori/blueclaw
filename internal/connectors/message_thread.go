@@ -1,12 +1,12 @@
 package connectors
 
-import "strings"
+import (
+	"strings"
 
-type MessagePlacement struct {
-	ConversationID string
-	ReplyTargetID  string
-	IsThread       bool
-}
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
+)
+
+type MessagePlacement = agentcontract.MessagePlacement
 
 type PostedQuestion struct {
 	ConversationID string
@@ -22,18 +22,14 @@ func placementOf(event PlatformInboundEvent) MessagePlacement {
 	}
 }
 
-func isReplyInThread(conversationID string, threadReplyTargetID string, reply MessagePlacement) bool {
-	return reply.IsThread && reply.ConversationID == conversationID && reply.ReplyTargetID == threadReplyTargetID
-}
-
 func (question PostedQuestion) IsAnsweredBy(reply MessagePlacement) bool {
 	if question.isInThread() {
-		return isReplyInThread(question.ConversationID, question.ReplyTargetID, reply)
+		return agentcontract.IsReplyInThread(question.ConversationID, question.ReplyTargetID, reply)
 	}
 	if !reply.IsThread {
 		return reply.ConversationID == question.ConversationID
 	}
-	return isReplyInThread(question.ConversationID, question.threadRootedAtQuestion(), reply)
+	return agentcontract.IsReplyInThread(question.ConversationID, question.threadRootedAtQuestion(), reply)
 }
 
 func (question PostedQuestion) isInThread() bool {

@@ -20,6 +20,7 @@ export function personalMessageOf(message: UserMessage, agentExternalID?: string
 		...(message.isFailure && { isFailure: true }),
 		...(message.isRawFailure && { isRawFailure: true }),
 		...(message.failureCause && { failureCause: message.failureCause }),
+		...(message.isTemporary && { isTemporary: true }),
 	};
 }
 

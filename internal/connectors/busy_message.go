@@ -270,7 +270,7 @@ func (connectorRuntime *ConnectorRuntime) latestRecentlyFinishedConversationTask
 	isFound := false
 	cutoff := time.Now().Add(-recentlyFinishedTaskFollowUpWindow)
 	for _, taskRun := range connectorRuntime.taskRunService.ListTaskRunByPersonID(personID) {
-		if !taskRunSharesMessageThread(taskRun, event) {
+		if !taskRun.SharesThreadWith(placementOf(event)) {
 			continue
 		}
 		if isTaskControlActiveStatus(taskRun.Status) {
@@ -291,7 +291,7 @@ func (connectorRuntime *ConnectorRuntime) latestRunningConversationTask(personID
 	var latestTaskRun task.TaskRun
 	isFound := false
 	for _, taskRun := range connectorRuntime.activeTaskRunsForPerson(personID) {
-		if !taskRunMatchesStopScope(taskRun, event) || taskRun.Status == task.TaskStatusWaitingApproval || taskRun.Status == task.TaskStatusWaitingUserInput {
+		if !taskRunSharesConversationScope(taskRun, event) || taskRun.Status == task.TaskStatusWaitingApproval || taskRun.Status == task.TaskStatusWaitingUserInput {
 			continue
 		}
 		if !isFound || taskRun.UpdatedAt.After(latestTaskRun.UpdatedAt) {
@@ -308,7 +308,7 @@ func (connectorRuntime *ConnectorRuntime) hasRunningConversationTask(event Platf
 		return false
 	}
 	return slices.ContainsFunc(connectorRuntime.taskRunService.ListTaskRunByPersonID(personID), func(taskRun task.TaskRun) bool {
-		return taskRunMatchesStopScope(taskRun, event) && connectorRuntime.taskRunService.IsTaskRunActuallyRunning(taskRun)
+		return taskRunSharesConversationScope(taskRun, event) && connectorRuntime.taskRunService.IsTaskRunActuallyRunning(taskRun)
 	})
 }
 

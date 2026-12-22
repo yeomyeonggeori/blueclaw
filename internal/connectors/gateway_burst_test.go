@@ -399,26 +399,6 @@ func TestAThreadAnswerIsLeftOutOfTheBurst(t *testing.T) {
 	}
 }
 
-func TestAStopCommandIsLeftOutOfTheBurst(t *testing.T) {
-	connectorRuntime, _, _ := recordingGatewayDecisionRuntime(t)
-	recorder := &scriptedGatewayDecider{addressing: addressedToBot()}
-	connectorRuntime.UseGatewayDecider(recorder)
-	receivedAt := time.Unix(1756800000, 0)
-	stop := burstQueuedEvent("message-stop", "direct-1", "sender-user", receivedAt)
-	stop.Event.Prompt = "/stop"
-	queuedEvents := []QueuedConnectorEvent{
-		stop,
-		burstQueuedEvent("message-1", "direct-1", "sender-user", receivedAt.Add(time.Second)),
-		burstQueuedEvent("message-2", "direct-1", "sender-user", receivedAt.Add(2*time.Second)),
-	}
-
-	connectorRuntime.decideClaimedBurst(context.Background(), queuedEvents)
-
-	if decidedMessageIDs := decisionMessageIDs(recorder.lastFacts().Messages); recorder.calls() != 1 || !slices.Equal(decidedMessageIDs, []string{"message-1", "message-2"}) {
-		t.Fatalf("expected /stop to reach no gateway call, got %d calls over %v", recorder.calls(), decidedMessageIDs)
-	}
-}
-
 func TestAnAttachmentsOnlyGroupMessageDuringARunningTaskMakesNoGatewayCall(t *testing.T) {
 	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
 	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot(), busyRoute: inboundengagement.BusyRouteSteer}

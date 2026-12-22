@@ -233,6 +233,22 @@ describe("a person deleting the first message of a thread", () => {
 		]);
 	});
 
+	test("signs the person's own replies with their own key, asking nobody for it", async () => {
+		messages.push(replyEvent(REPLY_BY_STRANGER, PERSON, STRANGER_MESSAGE));
+		globalThis.fetch = (async () => new Response("no", { status: 404 })) as unknown as typeof fetch;
+
+		try {
+			await gatewayOverTheRelay().deleteMessage(actor, CHANNEL, STRANGER_MESSAGE);
+		} finally {
+			globalThis.fetch = realFetch;
+		}
+
+		expect(publishedAsThePerson.map((event) => event.tags[1])).toEqual([
+			["e", STRANGER_MESSAGE],
+			["e", REPLY_BY_STRANGER],
+		]);
+	});
+
 	test("a message nobody answered is still one deletion", async () => {
 		await gatewayOverTheRelay().deleteMessage(actor, CHANNEL, STRANGER_MESSAGE);
 

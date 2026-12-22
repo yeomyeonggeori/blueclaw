@@ -203,7 +203,7 @@ func TestConnectorRuntimeAllowsWaitingTaskContinuationWhenQuiesced(t *testing.T)
 	}
 }
 
-func TestExactStopCommandsAndActiveTaskFollowUpsBypassConversationLock(t *testing.T) {
+func TestSlashMessagesWithoutAnActiveTaskKeepConversationLockOrdering(t *testing.T) {
 	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
 	ctx := context.Background()
 
@@ -216,8 +216,8 @@ func TestExactStopCommandsAndActiveTaskFollowUpsBypassConversationLock(t *testin
 	debugEvent := testInboundEvent("message-debug")
 	debugEvent.Prompt = "/debug"
 
-	if !connectorRuntime.shouldProcessBeforeConversationLock(ctx, adapter, stopEvent) {
-		t.Fatal("expected exact stop command to bypass conversation lock")
+	if connectorRuntime.shouldProcessBeforeConversationLock(ctx, adapter, stopEvent) {
+		t.Fatal("/stop is an ordinary message and keeps conversation lock ordering")
 	}
 	if connectorRuntime.shouldProcessBeforeConversationLock(ctx, adapter, koreanStopEvent) {
 		t.Fatal("korean stop alias without an active task should not bypass conversation lock")
@@ -396,114 +396,6 @@ func TestConnectorRuntimePendingInputStartTaskLeavesTheWaitingTaskWaiting(t *tes
 		t.Fatalf("expected latest-message reply only, got %+v", adapter.sentReplies)
 	}
 }
-func TestConnectorRuntimeStopCommandCancelsCurrentConversationTask(t *testing.T) {
-	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
-	taskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1"}, "long task")
-	event := testInboundEvent("message-stop")
-	event.Prompt = "/stop"
-	event.ReplyTargetID = event.MessageID
-
-	result, errorValue := connectorRuntime.HandleInboundEvent(context.Background(), adapter, event)
-
-	if errorValue != nil {
-		t.Fatalf("expected stop event to process: %v", errorValue)
-	}
-	if result.Reason != "task_control" {
-		t.Fatalf("reason = %q, want task_control", result.Reason)
-	}
-	cancelledTaskRun, isFound := connectorRuntime.taskRunService.FindTaskRun(taskRun.TaskRunID)
-	if !isFound || cancelledTaskRun.Status != task.TaskStatusCancelled {
-		t.Fatalf("expected cancelled task run, got found=%v run=%+v", isFound, cancelledTaskRun)
-	}
-	if len(adapter.sentReplies) != 1 || !strings.Contains(adapter.sentReplies[0].message, "1") {
-		t.Fatalf("expected stop reply, got %+v", adapter.sentReplies)
-	}
-}
-
-func TestConnectorRuntimeStopCommandCancelsLatestThreadScopedTask(t *testing.T) {
-	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
-	topLevelTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{
-		ConversationID: "channel-1",
-		ReplyTargetID:  "root-1",
-		IsThread:       false,
-	}, "top level task")
-	time.Sleep(time.Millisecond)
-	threadTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{
-		ConversationID: "channel-1",
-		ReplyTargetID:  "root-1",
-		IsThread:       true,
-	}, "thread task")
-	time.Sleep(time.Millisecond)
-	otherThreadTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{
-		ConversationID: "channel-1",
-		ReplyTargetID:  "root-2",
-		IsThread:       true,
-	}, "other thread task")
-	event := testChannelInboundEvent("message-stop")
-	event.Prompt = "/stop"
-	event.ReplyTargetID = "root-1"
-
-	result, errorValue := connectorRuntime.HandleInboundEvent(context.Background(), adapter, event)
-
-	if errorValue != nil {
-		t.Fatalf("expected stop event to process: %v", errorValue)
-	}
-	if result.Reason != "task_control" {
-		t.Fatalf("reason = %q, want task_control", result.Reason)
-	}
-	cancelledTaskRun, _ := connectorRuntime.taskRunService.FindTaskRun(threadTaskRun.TaskRunID)
-	topLevelTaskRun, _ = connectorRuntime.taskRunService.FindTaskRun(topLevelTaskRun.TaskRunID)
-	otherThreadTaskRun, _ = connectorRuntime.taskRunService.FindTaskRun(otherThreadTaskRun.TaskRunID)
-	if cancelledTaskRun.Status != task.TaskStatusCancelled {
-		t.Fatalf("expected thread task cancelled, got %+v", cancelledTaskRun)
-	}
-	if topLevelTaskRun.Status == task.TaskStatusCancelled || otherThreadTaskRun.Status == task.TaskStatusCancelled {
-		t.Fatalf("expected only matching thread task cancelled, top=%s other=%s", topLevelTaskRun.Status, otherThreadTaskRun.Status)
-	}
-}
-
-func TestConnectorRuntimeStopCommandAtChannelRootCancelsLatestRootScopedTask(t *testing.T) {
-	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
-	oldRootTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{
-		ConversationID: "channel-1",
-		ReplyTargetID:  "root-old",
-		IsThread:       false,
-	}, "old root task")
-	time.Sleep(time.Millisecond)
-	latestRootTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{
-		ConversationID: "channel-1",
-		ReplyTargetID:  "root-latest",
-		IsThread:       false,
-	}, "latest root task")
-	time.Sleep(time.Millisecond)
-	threadTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{
-		ConversationID: "channel-1",
-		ReplyTargetID:  "thread-root",
-		IsThread:       true,
-	}, "thread task")
-	event := testChannelInboundEvent("message-stop")
-	event.Prompt = "/stop"
-	event.ReplyTargetID = event.MessageID
-
-	result, errorValue := connectorRuntime.HandleInboundEvent(context.Background(), adapter, event)
-
-	if errorValue != nil {
-		t.Fatalf("expected stop event to process: %v", errorValue)
-	}
-	if result.Reason != "task_control" {
-		t.Fatalf("reason = %q, want task_control", result.Reason)
-	}
-	oldRootTaskRun, _ = connectorRuntime.taskRunService.FindTaskRun(oldRootTaskRun.TaskRunID)
-	latestRootTaskRun, _ = connectorRuntime.taskRunService.FindTaskRun(latestRootTaskRun.TaskRunID)
-	threadTaskRun, _ = connectorRuntime.taskRunService.FindTaskRun(threadTaskRun.TaskRunID)
-	if latestRootTaskRun.Status != task.TaskStatusCancelled {
-		t.Fatalf("expected latest root task cancelled, got %+v", latestRootTaskRun)
-	}
-	if oldRootTaskRun.Status == task.TaskStatusCancelled || threadTaskRun.Status == task.TaskStatusCancelled {
-		t.Fatalf("expected only latest root task cancelled, old=%s thread=%s", oldRootTaskRun.Status, threadTaskRun.Status)
-	}
-}
-
 func TestConnectorRuntimeBusyStatusDoesNotCreateNewTask(t *testing.T) {
 	connectorRuntime, adapter, harness := newStubbedTestConnectorRuntime(t)
 	harness.BusyRoute = inboundengagement.BusyRouteStatus

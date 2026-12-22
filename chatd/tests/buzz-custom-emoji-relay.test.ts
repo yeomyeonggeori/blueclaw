@@ -191,6 +191,33 @@ describe("a send retried across a take-over", () => {
 	});
 });
 
+describe("a message that starts a temporary session", () => {
+	test("carries the mark on the event and reads back marked, where an ordinary one does not", async () => {
+		const { actor, gateway } = personWithEmoji();
+		const send = { sendID: "send-1", sentAt: new Date().toISOString() };
+
+		await personCapabilities["person.message.send"]?.(gateway, { actor, conversationID: "channel-1", body: "잠깐 물어볼게요", ...send, isTemporary: true });
+		await personCapabilities["person.message.send"]?.(gateway, { actor, conversationID: "channel-1", body: "남겨 둘 말", sendID: "send-2", sentAt: send.sentAt });
+
+		const temporary = kept.find((event) => event.kind === 9 && event.content === "잠깐 물어볼게요");
+		expect(temporary?.tags).toContainEqual(["temporary"]);
+		const page = await personCapabilities["person.messages.list"]?.(gateway, { actor, conversationID: "channel-1" });
+		const readBack = (page as { messages: { body: string; isTemporary?: boolean }[] }).messages;
+		expect(readBack.map((message) => [message.body, message.isTemporary === true])).toEqual([
+			["잠깐 물어볼게요", true],
+			["남겨 둘 말", false],
+		]);
+	});
+
+	test("is asked for with a send, never on its own", async () => {
+		const { actor, gateway } = personWithEmoji();
+
+		await expect(
+			personCapabilities["person.message.send"]?.(gateway, { actor, conversationID: "channel-1", body: "잠깐", isTemporary: true }),
+		).rejects.toThrow("sendID");
+	});
+});
+
 describe("a choice on Buzz, as a person reads and answers it", () => {
 	test("an answer the person pressed names the question and the option it chose", async () => {
 		const { actor, gateway } = personWithEmoji();
