@@ -288,7 +288,7 @@ async function postIntoThread(
 
 function replyKindTagsFor(adapter: PlatformChatAdapter, requestDocument: ReplySendRequest): string[][] {
 	if (!(adapter instanceof BuzzAdapter)) return [];
-	if (requestDocument.replyKind === "progress") return [replyKindTag("progress")];
+	if (requestDocument.replyKind === "progress" || requestDocument.replyKind === "checkpoint") return [replyKindTag(requestDocument.replyKind)];
 	if (requestDocument.isRawFailure) return [replyKindTag("error"), rawFailureTag(requestDocument.failureCause)];
 	if (requestDocument.isError) return [replyKindTag("error")];
 	return [];

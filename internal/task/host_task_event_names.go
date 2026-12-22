@@ -20,6 +20,8 @@ const (
 	TaskEventConnectorStopOutboxSuppressed = "blueclaw.connector.stop_outbox_suppressed"
 )
 
+const CancelReasonStoppedInItsThread = "stopped_in_its_thread"
+
 func IsAskRequestedEvent(eventName string) bool {
 	return eventName == agentcontract.TaskEventAskRequested || eventName == agentcontract.TaskEventAgentInputRequested
 }

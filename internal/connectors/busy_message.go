@@ -98,7 +98,14 @@ func (connectorRuntime *ConnectorRuntime) handleBusyStatusMessage(
 	connectorRuntime.taskRunService.AppendTaskEvent(activeTaskRun.TaskRunID, agentcontract.TaskEventTaskStatusRequested, agentruntime.MarshalBody(map[string]string{
 		"messageID": event.MessageID,
 	}))
-	return connectorRuntime.sendBusyReply(ctx, busyReply{platform: platform, event: event, replyTarget: replyTarget, taskRun: activeTaskRun, route: "status", kind: connectorReplyKindCheckpoint, reason: "busy_status"}, sendReply)
+	return connectorRuntime.sendBusyReply(ctx, busyReply{platform: platform, event: event, replyTarget: replyTarget, taskRun: activeTaskRun, route: "status", kind: connectorRuntime.statusReplyKind(activeTaskRun), reason: "busy_status"}, sendReply)
+}
+
+func (connectorRuntime *ConnectorRuntime) statusReplyKind(taskRun task.TaskRun) string {
+	if connectorRuntime.taskRunService.IsTaskRunActuallyRunning(taskRun) {
+		return connectorReplyKindCheckpoint
+	}
+	return connectorReplyKindUserNotice
 }
 
 func (connectorRuntime *ConnectorRuntime) handleBusySteerMessage(

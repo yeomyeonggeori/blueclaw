@@ -38,6 +38,11 @@ func (connectorRuntime *ConnectorRuntime) taskRunWasCancelled(taskRunID string) 
 	return isFound && taskRun.Status == task.TaskStatusCancelled
 }
 
+func (connectorRuntime *ConnectorRuntime) taskRunWasStoppedInItsThread(taskRunID string) bool {
+	taskRun, isFound := connectorRuntime.taskRunService.FindTaskRun(taskRunID)
+	return isFound && taskRun.Status == task.TaskStatusCancelled && taskRun.FailureReason == task.CancelReasonStoppedInItsThread
+}
+
 func (connectorRuntime *ConnectorRuntime) shouldProcessBeforeConversationLock(ctx context.Context, adapter PlatformAdapter, event PlatformInboundEvent) bool {
 	if _, isFound := connectorRuntime.identityService.ResolvePersonIDByPlatformAccount(adapter.Name(), event.SenderID); !isFound {
 		return false

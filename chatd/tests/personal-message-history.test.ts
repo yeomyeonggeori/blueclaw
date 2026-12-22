@@ -156,6 +156,14 @@ test("a failure notice reads back as one", async () => {
 	expect(page.messages.map((message) => message.isFailure)).toEqual([true, undefined]);
 });
 
+test("a report made before the answer reads back as a checkpoint", async () => {
+	const checkpoint: BuzzEvent = { ...messageAt(0), tags: [["h", CHANNEL], ["reply-kind", "checkpoint"]] };
+
+	const page = await channelMessagePageOf(relayHolding([checkpoint, messageAt(1)]), CHANNEL, 2);
+
+	expect(page.messages.map((message) => message.isCheckpoint)).toEqual([true, undefined]);
+});
+
 test("a failure no model could word reads back as the raw reason it is", async () => {
 	const worded: BuzzEvent = { ...messageAt(0), tags: [["h", CHANNEL], ["reply-kind", "error"]] };
 	const raw: BuzzEvent = { ...messageAt(1), tags: [["h", CHANNEL], ["reply-kind", "error"], ["failure-text", "raw"]] };

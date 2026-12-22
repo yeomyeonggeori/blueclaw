@@ -19,6 +19,13 @@ func directoryUnreachableReplyFor(locale string) string {
 	return "This Intern Kim could not reach the directory just now, so it cannot tell whose account this is. As far as it knows there is nothing wrong with your account. Try again in a moment, and tell the administrator if it keeps happening."
 }
 
+func stoppedReplyFor(locale string) string {
+	if normalizeCompanyReplyLocale(locale) == "ko" {
+		return "작업을 중지했습니다."
+	}
+	return "I stopped the work."
+}
+
 func noEmailAddressReplySuffixFor(locale string) string {
 	if locale == "ko" {
 		return " 회원님의 계정에는 이메일 주소가 없고, 이 김인턴은 이메일 주소로 계정을 대조합니다."

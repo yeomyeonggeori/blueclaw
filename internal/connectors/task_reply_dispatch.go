@@ -18,6 +18,7 @@ const (
 	taskReplyDecisionSuppressDelivered  taskReplyDecisionKind = "suppress_already_delivered"
 	taskReplyDecisionSuppressParked     taskReplyDecisionKind = "suppress_parked_on_a_question"
 	taskReplyDecisionSendUserNotice     taskReplyDecisionKind = "send_user_notice"
+	taskReplyDecisionSendStopped        taskReplyDecisionKind = "send_stopped"
 	taskReplyDecisionSendFinal          taskReplyDecisionKind = "send_final"
 )
 
@@ -62,6 +63,9 @@ func (connectorRuntime *ConnectorRuntime) dispatchTaskReply(
 ) (ConnectorRuntimeResult, error) {
 	taskRunID := turnResult.TaskRun.TaskRunID
 	decision := decideTaskReply(turnResult, connectorRuntime.taskRunWasCancelled(taskRunID), connectorRuntime.agentAlreadyReplied(taskRunID, event), connectorRuntime.hasPendingHold(taskRunID))
+	if decision.Kind == taskReplyDecisionSuppressCancelled && connectorRuntime.taskRunWasStoppedInItsThread(taskRunID) {
+		decision = taskReplyDecision{Kind: taskReplyDecisionSendStopped, Reason: task.CancelReasonStoppedInItsThread}
+	}
 	result := connectorRuntime.carryOutTaskReply(ctx, platform, event, replyTarget, turnResult, decision, sendReply)
 	if decision.leavesTheRequesterAnswered(turnResult, result) {
 		connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
@@ -73,7 +77,7 @@ func (decision taskReplyDecision) leavesTheRequesterAnswered(turnResult agentcon
 	switch decision.Kind {
 	case taskReplyDecisionSuppressDelivered, taskReplyDecisionSuppressSuperseded, taskReplyDecisionSuppressRequested:
 		return turnResult.TaskRun.Status == task.TaskStatusCompleted
-	case taskReplyDecisionSendUserNotice, taskReplyDecisionSendFinal:
+	case taskReplyDecisionSendUserNotice, taskReplyDecisionSendStopped, taskReplyDecisionSendFinal:
 		return result.ReplyDispatchID != ""
 	}
 	return false
@@ -117,9 +121,27 @@ func (connectorRuntime *ConnectorRuntime) carryOutTaskReply(
 			return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason}
 		}
 		return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: decision.Reason, ReplyDispatchID: dispatchID}
+	case taskReplyDecisionSendStopped:
+		return connectorRuntime.sendStoppedReply(ctx, platform, event, taskRunID, replyTarget, sendReply)
 	default:
 		return connectorRuntime.sendCompletedTaskReply(ctx, platform, event, taskRunID, replyTarget, turnResult, sendReply)
 	}
+}
+
+func (connectorRuntime *ConnectorRuntime) sendStoppedReply(
+	ctx context.Context,
+	platform string,
+	event PlatformInboundEvent,
+	taskRunID string,
+	replyTarget ReplyTarget,
+	sendReply func(context.Context, ReplyTarget, OutboundReply) (string, error),
+) ConnectorRuntimeResult {
+	reply := OutboundReply{Message: stoppedReplyFor(responseLanguageForEvent(event)), TaskRunID: taskRunID, ReplyKind: connectorReplyKindUserNotice}
+	dispatchID, errorValue := sendReply(ctx, replyTarget, reply)
+	if errorValue != nil {
+		connectorRuntime.logger.Error("connector."+platform+".outbound.failed", "messageID", event.MessageID, "taskRunID", taskRunID, "error", errorValue.Error())
+	}
+	return ConnectorRuntimeResult{Handled: true, Platform: platform, TaskRunID: taskRunID, Reason: task.CancelReasonStoppedInItsThread, ReplyDispatchID: dispatchID}
 }
 
 func (connectorRuntime *ConnectorRuntime) sendCompletedTaskReply(
