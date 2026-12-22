@@ -3,6 +3,7 @@ package inboundengagement
 import (
 	"context"
 	"errors"
+	"github.com/yeomyeonggeori/blueclaw/internal/memory"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"log/slog"
 	"strings"
@@ -75,19 +76,17 @@ func TestResolveReactAndRespond(t *testing.T) {
 	}
 }
 
-func TestADirectMessageWithNothingToDoOrSayIsLeftAlone(t *testing.T) {
-	decision := gateReturning{Target: AddressingTargetBot}.Resolve(context.Background(), "buzz", directRequest())
-
-	if decision.ShouldLaunch || decision.ReactionEmoji != "" {
-		t.Fatalf("a direct message that asks for nothing launched or reacted: %+v", decision)
-	}
-}
-
-func TestADirectMessageThatOnlyDeservesAReactionGetsOneAndNoTurn(t *testing.T) {
-	decision := gateReturning{Target: AddressingTargetBot, ReactionEmoji: "pray"}.Resolve(context.Background(), "buzz", directRequest())
-
-	if decision.ShouldLaunch || decision.ReactionEmoji != "pray" || decision.IgnoreReason != reactionOnlyReason {
-		t.Fatalf("a thanks in a direct message decided %+v, expected a reaction and no turn", decision)
+func TestADirectMessageIsAlwaysAnswered(t *testing.T) {
+	for name, judgment := range map[string]Judgment{
+		"nothing to do or say":  {Addressing: AddressingDecision{Target: AddressingTargetBot, Work: agentcontract.WorkNone}},
+		"a thanks":              {Addressing: AddressingDecision{Target: AddressingTargetBot, ReactionEmoji: "pray"}},
+		"a fact worth keeping":  {Addressing: AddressingDecision{Target: AddressingTargetBot}, RememberLayer: memory.Scope{Kind: memory.ScopeWorkspace}},
+		"beside a running task": {Addressing: AddressingDecision{Target: AddressingTargetBot}, BusyRoute: BusyRouteUnrelated},
+	} {
+		decision := resolveJudgment(context.Background(), directRequest(), judgment)
+		if !decision.ShouldLaunch || decision.IgnoreReason != "" {
+			t.Fatalf("%s: a direct message got no answer: %+v", name, decision)
+		}
 	}
 }
 
