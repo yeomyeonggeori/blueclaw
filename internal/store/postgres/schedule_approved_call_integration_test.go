@@ -50,8 +50,8 @@ VALUES ($1, '이샘플', $2, $2)`, schedule.CreatorPersonID, referenceTime); err
 		t.Fatalf("the stored schedule reads back as %+v", listed.Schedules)
 	}
 	found, isFound, errorValue := repository.ScheduleByID(schedule.ScheduleID)
-	if errorValue != nil || !isFound || found.ApprovedAt == nil || !found.ApprovedAt.Equal(referenceTime.Truncate(time.Microsecond)) {
-		t.Fatalf("the schedule found by its ID reads back approved at %v (found %v, %v)", found.ApprovedAt, isFound, errorValue)
+	if errorValue != nil || !isFound || !found.CarriesAnApprovedCall() {
+		t.Fatalf("the schedule found by its ID reads back as %+v (found %v, %v)", found, isFound, errorValue)
 	}
 	if _, isFound, errorValue := repository.ScheduleByID("no-such-schedule"); errorValue != nil || isFound {
 		t.Fatalf("an unknown schedule ID was found %v with %v", isFound, errorValue)

@@ -34,7 +34,7 @@ func (gate *Gate) isAnsweredByItsSchedule(approvalRequest mcpserver.ApprovalRequ
 		slog.Warn("approvalgate.schedule_unreadable", "scheduleID", scheduleID, "reason", errorValue.Error())
 		return false
 	}
-	return isFound && schedule.IsApproved() && schedule.CreatorPersonID == strings.TrimSpace(approvalRequest.RequesterPersonID)
+	return isFound && schedule.CreatorPersonID == strings.TrimSpace(approvalRequest.RequesterPersonID)
 }
 
 func (gate *Gate) approvedByItsSchedule(taskRunID string, approvalRequest mcpserver.ApprovalRequest, resolution ApprovalTargetResolution) mcpserver.ApprovalOutcome {

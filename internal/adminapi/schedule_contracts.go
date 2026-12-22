@@ -17,8 +17,7 @@ var scheduleToolCreateInputSchema = json.RawMessage(`{
 		"repeatPolicy": {"type": "string", "enum": ["finite", "unbounded"]},
 		"platform": {"type": "string"},
 		"conversationID": {"type": "string"},
-		"replyTargetID": {"type": "string"},
-		"isApproved": {"type": "boolean"}
+		"replyTargetID": {"type": "string"}
 	},
 	"required": ["taskInstruction", "kind"],
 	"additionalProperties": false
