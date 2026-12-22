@@ -261,7 +261,7 @@ func TestTaskRunHandlerCancelsTheRequestersRunsInOneThread(t *testing.T) {
 	otherThread := runningTaskRunFrom(t, taskRunService, "person-1", task.TaskRunOrigin{ConversationID: "buzz:direct-1", ReplyTargetID: "buzz:direct-1:root-2", IsThread: true})
 	otherPersons := runningTaskRunFrom(t, taskRunService, "person-2", task.TaskRunOrigin{ConversationID: "buzz:direct-1", ReplyTargetID: "buzz:direct-1:root-1", IsThread: true})
 	handler := TaskRunHandler{TaskRunService: taskRunService}
-	request := httptest.NewRequest(http.MethodPost, "/admin/api/run/cancel", strings.NewReader(`{"requesterPersonID":"person-1","threadConversationID":"buzz:direct-1","threadReplyTargetID":"buzz:direct-1:root-1","reason":"user requested session stop"}`))
+	request := httptest.NewRequest(http.MethodPost, "/admin/api/run/cancel", strings.NewReader(`{"requesterPersonID":"person-1","threadConversationID":"buzz:direct-1","threadReplyTargetID":"buzz:direct-1:root-1"}`))
 	responseRecorder := httptest.NewRecorder()
 
 	handler.HandleCancelTaskRun(responseRecorder, request)
@@ -270,8 +270,8 @@ func TestTaskRunHandlerCancelsTheRequestersRunsInOneThread(t *testing.T) {
 		t.Fatalf("expected the thread's two runs cancelled, got %d: %s", responseRecorder.Code, responseRecorder.Body.String())
 	}
 	for _, taskRun := range []task.TaskRun{threadRoot, threadReply} {
-		if found, _ := taskRunService.FindTaskRun(taskRun.TaskRunID); found.Status != task.TaskStatusCancelled {
-			t.Fatalf("run in the thread is %s, want cancelled", found.Status)
+		if found, _ := taskRunService.FindTaskRun(taskRun.TaskRunID); found.Status != task.TaskStatusCancelled || found.FailureReason != task.CancelReasonStoppedInItsThread {
+			t.Fatalf("run in the thread is %s for %q, want cancelled as stopped in its thread", found.Status, found.FailureReason)
 		}
 	}
 	for _, taskRun := range []task.TaskRun{otherThread, otherPersons} {

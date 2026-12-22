@@ -467,6 +467,7 @@ export type UserMessage = {
 	attachments: UserMessageAttachment[];
 	reactions: UserMessageReaction[];
 	ask?: PersonalAsk;
+	isCheckpoint?: boolean;
 	isFailure?: boolean;
 	isRawFailure?: boolean;
 	failureCause?: string;
@@ -620,6 +621,7 @@ export function unreactedMessageOf(event: BuzzEvent, channelID: string): Omit<Us
 		postedAt: new Date(event.created_at * 1000).toISOString(),
 		mentions: mentionsOf(event),
 		attachments: attachmentsOf(event),
+		...(carriesReplyKind(event.tags, "checkpoint") && { isCheckpoint: true }),
 		...(carriesReplyKind(event.tags, "error") && { isFailure: true }),
 		...rawFailureOf(event.tags),
 		...askOfEvent(event),

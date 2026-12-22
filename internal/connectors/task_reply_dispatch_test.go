@@ -5,6 +5,7 @@ package connectors
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -158,6 +159,35 @@ func TestTheWorkingMarkComesOffOnlyOnceTheRequesterHasAnAnswer(t *testing.T) {
 	for _, testCase := range cases {
 		if isAnswered := (taskReplyDecision{Kind: testCase.kind}).leavesTheRequesterAnswered(testCase.turnResult, testCase.result); isAnswered != testCase.isAnswered {
 			t.Errorf("%s: expected answered %v, got %v", testCase.name, testCase.isAnswered, isAnswered)
+		}
+	}
+}
+
+func TestARunStoppedInItsThreadSaysSoAndOneReplacedByAMessageDoesNot(t *testing.T) {
+	cases := map[string][]string{
+		task.CancelReasonStoppedInItsThread:       {"작업을 중지했습니다."},
+		"task replaced by newer user instruction": nil,
+	}
+	for reason, expected := range cases {
+		taskEventService := task.NewTaskEventService()
+		taskRunService := task.NewTaskRunService(taskEventService)
+		connectorRuntime := NewConnectorRuntime(identity.NewIdentityService(policy.PolicyProjection{}), harnesstest.New(taskRunService), taskRunService, taskEventService, slog.Default())
+		taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "long task")
+		cancelled, errorValue := taskRunService.CancelTaskRunWithReason(taskRun.TaskRunID, "person-1", reason)
+		if errorValue != nil {
+			t.Fatal(errorValue)
+		}
+		var sent []string
+		sendReply := func(_ context.Context, _ ReplyTarget, reply OutboundReply) (string, error) {
+			sent = append(sent, reply.Message)
+			return "dispatch-1", nil
+		}
+		event := PlatformInboundEvent{MessageID: "message-1", ConversationID: "conversation-1", SenderID: "sender-1", Context: VisibleContext{ResponseLanguage: "ko"}}
+		if _, errorValue := connectorRuntime.dispatchTaskReply(context.Background(), "buzz", &testAdapter{}, event, ReplyTarget{}, agentcontract.AgentTurnResult{TaskRun: cancelled}, "", sendReply); errorValue != nil {
+			t.Fatal(errorValue)
+		}
+		if !slices.Equal(sent, expected) {
+			t.Errorf("a run cancelled for %q said %q, want %q", reason, sent, expected)
 		}
 	}
 }

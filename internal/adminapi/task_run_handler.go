@@ -174,7 +174,7 @@ func (taskRunHandler TaskRunHandler) HandleCancelTaskRun(responseWriter http.Res
 		ThreadConversationID:  cancelRequest.ThreadConversationID,
 		ThreadReplyTargetID:   cancelRequest.ThreadReplyTargetID,
 		StaleBefore:           staleBefore,
-		Reason:                firstNonEmptyAdminString(cancelRequest.Reason, "admin task cancel"),
+		Reason:                cancelReasonOf(cancelRequest),
 	}
 	cancelledTaskRuns := taskRunHandler.TaskRunService.CancelActiveTaskRuns(taskRunCancelRequest)
 	writeJSON(responseWriter, http.StatusOK, map[string]any{
@@ -182,6 +182,13 @@ func (taskRunHandler TaskRunHandler) HandleCancelTaskRun(responseWriter http.Res
 		"taskRuns":              cancelledTaskRuns,
 		"scheduleTouched":       false,
 	})
+}
+
+func cancelReasonOf(request taskRunCancelRequest) string {
+	if strings.TrimSpace(request.ThreadReplyTargetID) != "" {
+		return task.CancelReasonStoppedInItsThread
+	}
+	return firstNonEmptyAdminString(request.Reason, "admin task cancel")
 }
 
 func hasTaskRunCancelSelector(request taskRunCancelRequest) bool {

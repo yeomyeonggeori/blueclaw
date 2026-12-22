@@ -1,7 +1,7 @@
 const REPLY_KIND_TAG = "reply-kind";
 const RAW_FAILURE_TAG = ["failure-text", "raw"];
 
-export type ReplyKind = "progress" | "error";
+export type ReplyKind = "progress" | "checkpoint" | "error";
 
 export function tagsOf(raw: unknown): string[][] {
 	if (typeof raw !== "object" || raw === null || !("tags" in raw) || !Array.isArray(raw.tags)) return [];
