@@ -510,7 +510,8 @@ func (agent *Agent) CloseSession(_ context.Context, request acp.CloseSessionRequ
 	delete(agent.sessions, request.SessionId)
 	agent.mutex.Unlock()
 	if isOpen {
-		agent.sessionRoutes.release(session.context)
+		agent.sessionRoutes.release(session.context, request.SessionId)
+		closeCatalogs(append([]*mcp.Catalog{session.recordCatalog}, session.externalCatalogs...))
 	}
 	return acp.CloseSessionResponse{}, nil
 }
@@ -520,8 +521,8 @@ func (agent *Agent) closeEverySession() {
 	sessions := agent.sessions
 	agent.sessions = map[acp.SessionId]openSession{}
 	agent.mutex.Unlock()
-	for _, session := range sessions {
-		agent.sessionRoutes.release(session.context)
+	for sessionID, session := range sessions {
+		agent.sessionRoutes.release(session.context, sessionID)
 	}
 }
 

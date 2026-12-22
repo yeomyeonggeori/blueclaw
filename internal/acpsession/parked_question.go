@@ -63,6 +63,11 @@ func questionEventOf(approvalRequest mcpserver.ApprovalRequest) connectors.Platf
 }
 
 func (agent *Agent) postQuestionsNeverPosted(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext) {
+	releaseConversation, errorValue := agent.messageFlights.claim(ctx, messageFlightKey{personID: sessionContext.Requester.PersonID, sourceReference: "questions-never-posted:" + conversationKeyOf(sessionContext)})
+	if errorValue != nil {
+		return
+	}
+	defer releaseConversation()
 	for _, unposted := range agent.sessionTurns.QuestionsNeverPosted(sessionContext.Requester.PersonID, sessionContext.Addressing.ConversationID) {
 		unposted.ApprovalRequest.RequesterEmail = sessionContext.Requester.Email
 		unposted.ApprovalRequest.Platform = sessionContext.Addressing.Platform
