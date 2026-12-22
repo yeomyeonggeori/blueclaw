@@ -4,6 +4,7 @@ package approvalgate
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/mcpserver"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
+	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
 type knownSchedules struct {
@@ -102,5 +104,30 @@ func TestAnApprovedScheduleAllowsTheHarnessOnceForItsRun(t *testing.T) {
 
 	if !isAnswered || outcome.Selected == nil || outcome.Selected.OptionId != "allow-once" {
 		t.Fatalf("the harness was answered %+v (%v), expected allow-once", outcome, isAnswered)
+	}
+}
+
+func TestAScheduledRunPostingWhereItWasCreatedCarriesItsSchedulesApproval(t *testing.T) {
+	gate, taskRunService, personAsker, approvalRequest := scheduledRunGate(t, scheduleOf("person-1", true))
+	turnGate := gate.TurnGate(TurnContext{RequesterPersonID: "person-1", ConversationID: approvalRequest.ConversationID, ConversationType: "direct"})
+	messageSend := toolcontract.ToolDefinition{Name: "message_send", RequiresApproval: true, SideEffectClass: toolcontract.ToolSideEffectExternalSend}
+
+	review, errorValue := turnGate.ReviewToolCall(
+		toolcontract.WithTaskRunID(context.Background(), approvalRequest.TaskRunID),
+		toolcontract.ToolInvocation{ToolName: "message_send", Input: json.RawMessage(`{"targetType":"currentThread","message":"오후 4시 30분 일정이 있습니다"}`)},
+		messageSend,
+	)
+
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if !review.MayProceed || review.HoldID == "" {
+		t.Fatalf("the run came back %+v; without a hold capabilityd refuses a scheduled run's send", review)
+	}
+	if len(personAsker.questions) != 0 {
+		t.Fatalf("the schedule's run asked a person %+v", personAsker.questions)
+	}
+	if !strings.Contains(ledgerOf(taskRunService, approvalRequest.TaskRunID), `"source":"schedule"`) {
+		t.Fatal("the ledger does not say the schedule approved the send")
 	}
 }
