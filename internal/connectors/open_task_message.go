@@ -43,6 +43,7 @@ func (connectorRuntime *ConnectorRuntime) isReadByTheRunningTurn(ctx context.Con
 	turnEnded := connectorRuntime.taskRunService.LiveTurnEnded(runningTask.TaskRunID)
 	event := connectorRuntime.withAttachmentMaterials(ctx, turn.adapter, turn.event, runningTask.RequesterPersonID)
 	connectorRuntime.writeIntoTheTurn(runningTask.TaskRunID, event)
+	connectorRuntime.stopTheWorkIfAsked(ctx, event, runningTask)
 	select {
 	case <-turnEnded:
 	case <-ctx.Done():
