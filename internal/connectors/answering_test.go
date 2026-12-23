@@ -44,6 +44,27 @@ func TestAnAnswerNamesEveryMessageItWasWrittenAfterReading(t *testing.T) {
 	}
 }
 
+func TestAStoppedRunAnswersEveryMessageItWasSent(t *testing.T) {
+	var answered []string
+	sessionTurn, taskRunService, taskRun := openedTurnForTest(t, "direct", func(_ context.Context, _ ReplyTarget, reply OutboundReply) (string, error) {
+		answered = FactsOfReply(reply).AnsweredMessageIDs
+		return "answer-1", nil
+	})
+	taskRunService.AppendTaskEvent(taskRun.TaskRunID, agentcontract.TaskEventTaskSteerRequested, `{"messageID":"message-2"}`)
+	stoppedRun, errorValue := taskRunService.CancelTaskRunWithReason(taskRun.TaskRunID, "person-1", task.CancelReasonStoppedInItsThread)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	if errorValue := sessionTurn.DeliverReply(context.Background(), agentcontract.AgentTurnResult{TaskRun: stoppedRun}); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	if expected := []string{"message-1", "message-2"}; !slices.Equal(answered, expected) {
+		t.Fatalf("the stop answered %q, expected everything sent before it: %q", answered, expected)
+	}
+}
+
 func TestWorkThatEndsWithoutAWordIsAFailureOnlyWhereAnAnswerIsOwed(t *testing.T) {
 	refusal := errors.New("chatd refused the post with 503")
 	for conversationType, isOwed := range map[string]bool{"direct": true, "channel": false} {

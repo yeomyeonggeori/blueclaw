@@ -53,12 +53,15 @@ func (connectorRuntime *ConnectorRuntime) messagesAnsweredBy(taskRunID string, o
 }
 
 func messagesReadIn(taskEvents []task.TaskEvent) []string {
-	read := []string{}
+	read, written := []string{}, []string{}
 	for _, taskEvent := range taskEvents {
-		if !slices.Contains(eventsOfReadingAMessage, taskEvent.Name) {
-			continue
-		}
-		if messageID := messageNamedBy(taskEvent); messageID != "" {
+		switch messageID := messageNamedBy(taskEvent); {
+		case isStopInTheThread(taskEvent):
+			read = append(read, written...)
+		case messageID == "":
+		case taskEvent.Name == agentcontract.TaskEventTaskSteerRequested:
+			written = append(written, messageID)
+		case slices.Contains(eventsOfReadingAMessage, taskEvent.Name):
 			read = append(read, messageID)
 		}
 	}

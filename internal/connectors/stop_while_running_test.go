@@ -191,7 +191,14 @@ func newStopWhileRunningFixture(t *testing.T, script runningTaskScript) *stopWhi
 	connectorRuntime.UseTestCapabilityTools(service.client(), []string{slowToolName})
 	queue := &testConnectorQueueRepository{}
 	connectorRuntime.UseEventRepository(queue)
+	connectorRuntime.UseStopRequestReader(stopsAt(stopRequestPrompt))
 	return &stopWhileRunningFixture{connectorRuntime: connectorRuntime, adapter: adapter, queue: queue, languageModel: languageModel, capability: service, call: call, gatewayDecider: gatewayDecider, heldDecision: held}
+}
+
+type stopsAt string
+
+func (stopPrompt stopsAt) AsksToStop(_ context.Context, _ string, message string, _ agentcontract.LLMCallObserver) (bool, error) {
+	return message == string(stopPrompt), nil
 }
 
 func bundledACPHarness(t *testing.T, taskRunService *task.TaskRunService, languageModel llm.LanguageModelProvider) agentcontract.Harness {
@@ -314,15 +321,10 @@ func ledgerNames(connectorRuntime *ConnectorRuntime, taskRunID string) string {
 	return strings.Join(names, ", ")
 }
 
-func (fixture *stopWhileRunningFixture) settleTheStop(t *testing.T) <-chan struct{} {
+func (fixture *stopWhileRunningFixture) settle(t *testing.T, event PlatformInboundEvent) <-chan struct{} {
 	t.Helper()
-	fixture.send(t, stopRequestEvent())
-	settled := make(chan struct{})
-	go func() {
-		defer close(settled)
-		fixture.connectorRuntime.processNextQueuedConnectorEvent(context.Background())
-	}()
-	return settled
+	fixture.send(t, event)
+	return fixture.processTheNextMessage()
 }
 
 func (fixture *stopWhileRunningFixture) releasedCount() int {
@@ -514,13 +516,14 @@ func TestAMessageSentWhileAToolRunsIsReadByTheSameRunOnceTheToolReturns(t *testi
 	eachRequestShape(t, func(t *testing.T, start startRequest) {
 		fixture := newStopWhileRunningFixture(t, toolBlockedScript())
 		runningTask, requestFinished := start(fixture, t)
-		settled := fixture.settleTheStop(t)
-		fixture.awaitWritten(t, runningTask, "message-stop-request")
+		settled := fixture.settle(t, correctionEvent("message-correction", "PDF 말고 HTML로"))
+		fixture.awaitWritten(t, runningTask, "message-correction")
+		assertTheTaskIsStillRunning(t, fixture, runningTask)
 
 		fixture.letTheRunFinish(t, requestFinished)
 
 		awaitSettled(t, settled)
-		fixture.assertTheRunReadEverything(t, runningTask, "message-stop-request")
+		fixture.assertTheRunReadEverything(t, runningTask, "message-correction")
 	})
 }
 
@@ -529,7 +532,7 @@ func TestAMessageSentWhileTheModelThinksCutsTheThoughtShort(t *testing.T) {
 		fixture := newStopWhileRunningFixture(t, modelBlockedScript())
 		runningTask, requestFinished := start(fixture, t)
 
-		settled := fixture.settleTheStop(t)
+		settled := fixture.settle(t, correctionEvent("message-correction", "PDF 말고 HTML로"))
 
 		select {
 		case <-fixture.call.cancelled:
@@ -538,22 +541,66 @@ func TestAMessageSentWhileTheModelThinksCutsTheThoughtShort(t *testing.T) {
 		}
 		fixture.letTheRunFinish(t, requestFinished)
 		awaitSettled(t, settled)
-		fixture.assertTheRunReadEverything(t, runningTask, "message-stop-request")
+		fixture.assertTheRunReadEverything(t, runningTask, "message-correction")
 	})
 }
 
 func TestTwoMessagesSentBackToBackAreBothReadByTheRunningTask(t *testing.T) {
 	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
 	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
-	fixture.send(t, correctionEvent("message-first-correction", "HTML로 해줘"))
-	firstSettled := fixture.processTheNextMessage()
+	firstSettled := fixture.settle(t, correctionEvent("message-first-correction", "HTML로 해줘"))
 	fixture.awaitWritten(t, runningTask, "message-first-correction")
-	secondSettled := fixture.settleTheStop(t)
-	fixture.awaitWritten(t, runningTask, "message-stop-request")
+	secondSettled := fixture.settle(t, correctionEvent("message-second-correction", "제목도 바꿔줘"))
+	fixture.awaitWritten(t, runningTask, "message-second-correction")
 
 	fixture.letTheRunFinish(t, requestFinished)
 
 	awaitSettled(t, firstSettled)
 	awaitSettled(t, secondSettled)
-	fixture.assertTheRunReadEverything(t, runningTask, "message-first-correction", "message-stop-request")
+	fixture.assertTheRunReadEverything(t, runningTask, "message-first-correction", "message-second-correction")
+}
+
+func TestAWordToStopEndsTheWorkWithoutWaitingForItsToolOrThought(t *testing.T) {
+	for scriptName, script := range map[string]runningTaskScript{"a tool runs": toolBlockedScript(), "the model thinks": modelBlockedScript()} {
+		t.Run(scriptName, func(t *testing.T) {
+			fixture := newStopWhileRunningFixture(t, script)
+			runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
+
+			settled := fixture.settle(t, stopRequestEvent())
+
+			awaitSettled(t, requestFinished)
+			awaitSettled(t, settled)
+			fixture.assertTheRunWasStopped(t, runningTask, "message-stop-request")
+		})
+	}
+}
+
+func TestAStopEndsWhatWasAskedBeforeItToo(t *testing.T) {
+	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
+	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
+	correctionSettled := fixture.settle(t, correctionEvent("message-correction", "HTML로 해줘"))
+	fixture.awaitWritten(t, runningTask, "message-correction")
+
+	stopSettled := fixture.settle(t, stopRequestEvent())
+
+	awaitSettled(t, requestFinished)
+	awaitSettled(t, correctionSettled)
+	awaitSettled(t, stopSettled)
+	fixture.assertTheRunWasStopped(t, runningTask, "message-correction", "message-stop-request")
+}
+
+func (fixture *stopWhileRunningFixture) assertTheRunWasStopped(t *testing.T, stoppedTask task.TaskRun, messageIDs ...string) {
+	t.Helper()
+	runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1")
+	if len(runs) != 1 || runs[0].Status != task.TaskStatusCancelled || runs[0].FailureReason != task.CancelReasonStoppedInItsThread {
+		t.Fatalf("the thread has to have one run, stopped in its thread: %+v", runs)
+	}
+	for _, messageID := range messageIDs {
+		if !fixture.connectorRuntime.wasReadByTheTask(stoppedTask.TaskRunID, messageID) {
+			t.Fatalf("the stop left %s waiting: %s", messageID, ledgerNames(fixture.connectorRuntime, stoppedTask.TaskRunID))
+		}
+	}
+	if !fixture.queueHoldsAReplyFor(stoppedTask.TaskRunID, stoppedReplyFor("ko")) && !fixture.queueHoldsAReplyFor(stoppedTask.TaskRunID, stoppedReplyFor("en")) {
+		t.Fatalf("nobody was told the work stopped, replies: %+v", fixture.queue.pendingReplies)
+	}
 }

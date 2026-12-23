@@ -71,6 +71,9 @@ func (sessionTurn *SessionTurn) SettleBesideTheTurnInFlight(ctx context.Context)
 		return false, nil
 	}
 	ctx = withConnectorEvent(connectorRuntime.withInboundRequester(ctx, turn), turn.event)
+	if _, isWithheld := connectorRuntime.withholdsBlockedTurn(ctx, turn); isWithheld {
+		return true, nil
+	}
 	if !connectorRuntime.isAboutTheOpenTask(ctx, turn) {
 		return false, nil
 	}
