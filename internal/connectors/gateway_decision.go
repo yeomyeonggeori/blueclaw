@@ -209,16 +209,3 @@ func inboundDecisionMessage(event PlatformInboundEvent) inboundengagement.Messag
 		IsAttachmentsOnly: event.Context.AttachmentsOnly,
 	}
 }
-
-func (connectorRuntime *ConnectorRuntime) relatesToActiveTask(ctx context.Context, adapter PlatformAdapter, event PlatformInboundEvent) bool {
-	judgment, errorValue := connectorRuntime.judgeInboundMessage(ctx, adapter, event)
-	if errorValue != nil {
-		connectorRuntime.logger.Warn("connector."+adapter.Name()+".gateway.decision_failed", slog.String("messageID", event.MessageID), slog.String("error", errorValue.Error()))
-		return false
-	}
-	return isAboutTheTask(judgment)
-}
-
-func isAboutTheTask(judgment inboundengagement.Judgment) bool {
-	return judgment.HasRelatesToActiveTask && judgment.RelatesToActiveTask && !judgment.BusyRoute.WaitsForTheRunningTask()
-}

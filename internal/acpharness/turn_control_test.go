@@ -3,12 +3,14 @@ package acpharness
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/yeomyeonggeori/blueclaw/agenttest"
+	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueclaw/internal/toolcallprogress"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/taskstate"
@@ -156,6 +158,11 @@ func TestASteerReachesAnyOtherAgentAsACancelAndANewPrompt(t *testing.T) {
 
 	if len(agent.promptTexts) != 2 || !strings.Contains(agent.promptTexts[1], "make it shorter") {
 		t.Fatalf("a steer has to arrive as the next prompt of the same session, got %v", agent.promptTexts)
+	}
+	if !slices.ContainsFunc(taskRuns.ListTaskEvent(taskRunID), func(taskEvent agentcontract.TaskEvent) bool {
+		return taskEvent.Name == task.TaskEventSteerPrompted && strings.Contains(taskEvent.Body, "message-2")
+	}) {
+		t.Fatal("the ledger does not say the agent read the message")
 	}
 }
 

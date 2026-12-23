@@ -64,7 +64,11 @@ func Resolve(ctx context.Context, logger *slog.Logger, platform string, request 
 }
 
 func shouldLaunch(request Request, judgment Judgment, ambientDuty AmbientDutyContext) bool {
-	if !IsMultiPersonConversation(request.ConversationType) || judgment.Addressing.ShouldRespond || ambientDuty.IsMatch {
+	return ambientDuty.IsMatch || IsWrittenToTheAgent(request, judgment)
+}
+
+func IsWrittenToTheAgent(request Request, judgment Judgment) bool {
+	if !IsMultiPersonConversation(request.ConversationType) || judgment.Addressing.ShouldRespond {
 		return true
 	}
 	return isAskedOfTheAgent(request, judgment.Addressing) && (asksForWork(judgment.Addressing) || continuesOpenWork(judgment))
@@ -86,14 +90,7 @@ func asksForWork(addressing AddressingDecision) bool {
 }
 
 func continuesOpenWork(judgment Judgment) bool {
-	if judgment.HasRelatesToActiveTask && judgment.RelatesToActiveTask {
-		return true
-	}
-	switch judgment.BusyRoute {
-	case BusyRouteStatus, BusyRouteSteer, BusyRouteReplace, BusyRouteCancel:
-		return true
-	}
-	return false
+	return judgment.HasRelatesToActiveTask && judgment.RelatesToActiveTask
 }
 
 func IsIgnoredWithoutDeciding(request Request) bool {

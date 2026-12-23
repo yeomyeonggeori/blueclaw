@@ -90,7 +90,7 @@ func TestOneMessageIsDecidedOnce(t *testing.T) {
 
 	connectorRuntime.resolveInboundEngagement(context.Background(), adapter, "mattermost", event)
 	connectorRuntime.judgeInboundMessage(context.Background(), adapter, event)
-	connectorRuntime.relatesToActiveTask(context.Background(), adapter, event)
+	connectorRuntime.judgeInboundMessage(context.Background(), adapter, event)
 
 	if countingDecider.calls() != 1 {
 		t.Fatalf("expected the gate, the router and the follow-up check to share one decision call, got %d", countingDecider.calls())

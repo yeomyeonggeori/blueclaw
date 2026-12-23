@@ -12,7 +12,6 @@ import (
 type Outcome struct {
 	Addressing          inboundengagement.AddressingDecision
 	ReactionProbability float64
-	BusyRoute           inboundengagement.BusyRoute
 	RelatesToActiveTask bool
 	FiredJudgedRules    []int
 }
@@ -45,8 +44,6 @@ func answerFor(shortName string, outcome Outcome) model.DecisionAnswer {
 		return dutyAnswer(outcome.Addressing)
 	case inboundengagement.QuestionRelatesToActiveTask:
 		return noulAnswer(outcome.RelatesToActiveTask)
-	case inboundengagement.QuestionBusyRoute:
-		return choiceAnswer(string(outcome.BusyRoute))
 	}
 	return model.DecisionAnswer{}
 }

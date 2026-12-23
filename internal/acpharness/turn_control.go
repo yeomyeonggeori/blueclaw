@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/taskstate"
 )
@@ -158,8 +159,17 @@ func (control *turnControl) converse(ctx context.Context, promptRequest acp.Prom
 		if !isSteered {
 			return promptResponse, nil
 		}
+		control.noteRead(steer)
 		promptRequest = acp.PromptRequest{SessionId: control.sessionID, Prompt: []acp.ContentBlock{acp.TextBlock(steerPrompt(steer))}}
 	}
+}
+
+func (control *turnControl) noteRead(steer SteerRequest) {
+	body, errorValue := json.Marshal(map[string]string{"messageID": steer.MessageID})
+	if errorValue != nil {
+		return
+	}
+	control.harness.taskRunStore.AppendTaskEvent(control.request.ExistingTaskRunID, task.TaskEventSteerPrompted, string(body))
 }
 
 func steerPrompt(steer SteerRequest) string {

@@ -29,31 +29,6 @@ func TestPlatformFromSourceReferenceRejectsResumePrefixes(t *testing.T) {
 	}
 }
 
-func TestResumePausedTaskForSteerWithoutLaunchContextSendsNoticeWithoutOrphan(t *testing.T) {
-	connectorRuntime, _, harness := newStubbedTestConnectorRuntime(t)
-	harness.Reply = "저장된 컨텍스트에서 이 작업을 재개할 수 없습니다."
-	pausedTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1"}, "보고서 만들어")
-	event := testInboundEvent("message-steer-resume")
-	sendReply := func(context.Context, ReplyTarget, OutboundReply) (string, error) {
-		return "dispatch-1", nil
-	}
-
-	result, errorValue := connectorRuntime.resumePausedTaskForSteer(context.Background(), "test", event, ReplyTarget{}, pausedTaskRun, "이어서 해", sendReply)
-
-	if errorValue != nil {
-		t.Fatalf("missing launch context must be handled with a notice, got error %v", errorValue)
-	}
-	if !result.isHandled {
-		t.Fatal("missing launch context must be handled, not silently dropped")
-	}
-	if connectorTaskEventsContain(connectorRuntime, pausedTaskRun.TaskRunID, "task.steer.requested", "") {
-		t.Fatal("must not write an orphan task.steer.requested when resume is unavailable")
-	}
-	if !connectorTaskEventsContain(connectorRuntime, pausedTaskRun.TaskRunID, "task.steer.resume_unavailable", "") {
-		t.Fatal("expected a task.steer.resume_unavailable diagnostic event")
-	}
-}
-
 func TestAnAnswerReplacesTheObjectiveTheTaskStoppedOn(t *testing.T) {
 	stoppedToAsk := []task.TaskEvent{{Name: "agent.goal.waiting_user_input", Body: `{"goalID":"task-1","currentObjective":"the request lacks detail, so it has to be confirmed","status":"waiting_user_input"}`}}
 	answered := "register the 18 August Busan supplier meeting as a completed task"
@@ -88,7 +63,7 @@ func TestASteerWithNewWordsLaunchesThroughIntakeAgain(t *testing.T) {
 	}
 	event := PlatformInboundEvent{Prompt: "삭제가 아니라 글을 수정해서 원본 이미지도 넣어줘"}
 
-	steered := steeredTaskLaunchRequest(launchRequest, event, "게시글 수정 및 원본 이미지 추가")
+	steered := continuedTaskLaunchRequest(launchRequest, event, "게시글 수정 및 원본 이미지 추가")
 
 	if steered.Prompt != "삭제가 아니라 글을 수정해서 원본 이미지도 넣어줘" {
 		t.Fatalf("the person's own words must drive the re-intake, got %q", steered.Prompt)
@@ -104,43 +79,47 @@ func TestASteerWithNothingNewKeepsTheResumeShape(t *testing.T) {
 		IsRuntimeRestartResume: true,
 	}
 
-	steered := steeredTaskLaunchRequest(launchRequest, PlatformInboundEvent{}, "")
+	steered := continuedTaskLaunchRequest(launchRequest, PlatformInboundEvent{}, "")
 
 	if !steered.IsRuntimeRestartResume {
 		t.Fatal("a steer that says nothing new resumes the task as it was")
 	}
 }
 
-// The normal launch imports the triggering message's attachments only after
-// busy routing declines; a steer resume launches from inside that routing, so
-// it must import them itself. Older attachments stay lazy: they are read on
-// demand by the url standing in their message.
-func TestResumePausedTaskForSteerImportsVisibleAttachments(t *testing.T) {
+func openTurnFor(connectorRuntime *ConnectorRuntime, event PlatformInboundEvent) *inboundTurn {
+	return connectorRuntime.OpenSessionTurn(context.Background(), event, "person-1", func(context.Context, ReplyTarget, OutboundReply) (string, error) { return "dispatch-1", nil }).turn
+}
+
+func TestATaskThatCannotBeContinuedLeavesTheMessageToANewTurn(t *testing.T) {
+	connectorRuntime, _, _ := newStubbedTestConnectorRuntime(t)
+	openTask := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1"}, "보고서 만들어")
+	turn := openTurnFor(connectorRuntime, testInboundEvent("message-continue"))
+
+	_, isSettled, errorValue := connectorRuntime.continueOpenTask(context.Background(), turn, openTask)
+
+	if errorValue != nil || isSettled || !turn.clearsActiveGoal {
+		t.Fatalf("the message has to be answered by a turn of its own: settled=%v clears=%v error=%v", isSettled, turn.clearsActiveGoal, errorValue)
+	}
+	if connectorTaskEventsContain(connectorRuntime, openTask.TaskRunID, agentcontract.TaskEventTaskSteerRequested, "") {
+		t.Fatal("a message was written to a task nobody will continue")
+	}
+}
+
+func TestContinuingAnOpenTaskImportsTheFilesOfTheMessage(t *testing.T) {
 	connectorRuntime, adapter, harness := newStubbedTestConnectorRuntime(t)
 	harness.Reply = "이어서 진행하겠습니다."
-	pausedTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1"}, "글 수정해줘")
-	connectorRuntime.taskRunService.AppendTaskEvent(pausedTaskRun.TaskRunID, agentcontract.TaskEventAgentTaskLaunched,
+	openTask := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1"}, "글 수정해줘")
+	connectorRuntime.taskRunService.AppendTaskEvent(openTask.TaskRunID, agentcontract.TaskEventAgentTaskLaunched,
 		`{"sourceReference":"test:thread:abc","platform":"test","conversationID":"direct-1","replyTargetID":"reply-target-1","requesterPersonID":"person-1"}`)
-	event := testInboundEvent("message-steer-attachments")
-	event.Context.InputAttachments = []InputAttachment{{
-		Platform:    "test",
-		URL:         "https://relay.test/media/abc.png",
-		MessageID:   "message-steer-attachments",
-		Filename:    "image",
-		ContentType: "image/png",
-	}}
-	sendReply := func(context.Context, ReplyTarget, OutboundReply) (string, error) { return "dispatch-1", nil }
+	event := testInboundEvent("message-with-a-picture")
+	event.Context.InputAttachments = []InputAttachment{{Platform: "test", URL: "https://relay.test/media/abc.png", MessageID: "message-with-a-picture", Filename: "image", ContentType: "image/png"}}
 
-	_, errorValue := connectorRuntime.resumePausedTaskForSteer(context.Background(), "test", event, ReplyTarget{}, pausedTaskRun, "원본 이미지를 넣어서 수정해줘", sendReply)
+	_, isSettled, errorValue := connectorRuntime.continueOpenTask(context.Background(), openTurnFor(connectorRuntime, event), openTask)
 
-	if errorValue != nil {
-		t.Fatal(errorValue)
+	if errorValue != nil || !isSettled {
+		t.Fatalf("the open task was not continued: settled=%v error=%v", isSettled, errorValue)
 	}
-	if len(adapter.inputAttachmentImportRequests) == 0 {
-		t.Fatal("a steered launch must import the conversation's visible attachments before launching")
-	}
-	imported := adapter.inputAttachmentImportRequests[0]
-	if len(imported.InputAttachments) != 1 || imported.InputAttachments[0].URL != "https://relay.test/media/abc.png" {
-		t.Fatalf("expected the message's attachment to be imported, got %+v", imported.InputAttachments)
+	if len(adapter.inputAttachmentImportRequests) == 0 || len(adapter.inputAttachmentImportRequests[0].InputAttachments) != 1 {
+		t.Fatalf("the picture was left behind: %+v", adapter.inputAttachmentImportRequests)
 	}
 }

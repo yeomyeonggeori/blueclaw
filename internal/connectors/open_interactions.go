@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
-	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
@@ -50,14 +49,6 @@ func (connectorRuntime *ConnectorRuntime) recordAskReplyClassified(turn *inbound
 	}))
 }
 
-func (connectorRuntime *ConnectorRuntime) recordBusyRoute(turn *inboundTurn, runningTask task.TaskRun, busyRoute inboundengagement.BusyRoute) {
-	connectorRuntime.taskRunService.AppendTaskEvent(runningTask.TaskRunID, agentcontract.TaskEventTaskBusyMessageRouted, agentruntime.MarshalBody(map[string]string{
-		"messageID":       turn.event.MessageID,
-		"busyRoute":       string(busyRoute),
-		"latestUserInput": strings.TrimSpace(turn.event.Prompt),
-	}))
-}
-
 func (connectorRuntime *ConnectorRuntime) recordConfirmationReplyClassified(taskRunID string, event PlatformInboundEvent, optionKey string) {
 	decision := answeredDecision(optionKey)
 	connectorRuntime.taskRunService.AppendTaskEvent(taskRunID, agentcontract.TaskEventConfirmationReplyClassified, agentruntime.MarshalBody(map[string]any{
@@ -73,7 +64,7 @@ func (connectorRuntime *ConnectorRuntime) recordConfirmationReplyClassified(task
 func (connectorRuntime *ConnectorRuntime) settleOpenInteractions(ctx context.Context, turn *inboundTurn) (ConnectorRuntimeResult, bool, error) {
 	open := connectorRuntime.readOpenInteractions(turn)
 	if open.isEmpty() {
-		return connectorRuntime.settleFinishedTaskFollowUp(ctx, turn)
+		return ConnectorRuntimeResult{}, false, nil
 	}
 	if !open.hasAsk && isIgnoredWithoutDeciding(turn.event) {
 		return ConnectorRuntimeResult{}, false, nil
@@ -82,7 +73,7 @@ func (connectorRuntime *ConnectorRuntime) settleOpenInteractions(ctx context.Con
 		connectorRuntime.settleAsk(turn, open.ask)
 	}
 	if open.hasRunningTask && !turn.hasPendingAskInteraction && len(turn.event.PreviousMessages) == 0 {
-		return connectorRuntime.settleRunningTask(ctx, turn, open.runningTask)
+		return connectorRuntime.settleOpenTask(ctx, turn, open.runningTask)
 	}
 	return ConnectorRuntimeResult{}, false, nil
 }
@@ -92,35 +83,4 @@ func (connectorRuntime *ConnectorRuntime) settleAsk(turn *inboundTurn, ask AskIn
 	connectorRuntime.appendAskResolvedEvent(ask, turn.event)
 	turn.pendingAskInteraction = ask
 	turn.hasPendingAskInteraction = true
-}
-
-func (connectorRuntime *ConnectorRuntime) settleRunningTask(ctx context.Context, turn *inboundTurn, runningTask task.TaskRun) (ConnectorRuntimeResult, bool, error) {
-	judgment, errorValue := connectorRuntime.judgeInboundMessage(ctx, turn.adapter, turn.event)
-	if errorValue != nil {
-		return ConnectorRuntimeResult{}, true, errorValue
-	}
-	connectorRuntime.recordBusyRoute(turn, runningTask, judgment.BusyRoute)
-	busyResult, errorValue := connectorRuntime.settleBusyDecision(ctx, turn.platform, turn.event, turn.replyTarget, runningTask, judgment.BusyRoute, turn.sendReply)
-	if errorValue != nil {
-		return ConnectorRuntimeResult{}, true, errorValue
-	}
-	if busyResult.isHandled {
-		return busyResult.connectorResult, true, nil
-	}
-	turn.clearsActiveGoal = busyResult.clearActiveGoal
-	return ConnectorRuntimeResult{}, false, nil
-}
-
-func (connectorRuntime *ConnectorRuntime) settleFinishedTaskFollowUp(ctx context.Context, turn *inboundTurn) (ConnectorRuntimeResult, bool, error) {
-	if len(turn.event.PreviousMessages) > 0 || isIgnoredWithoutDeciding(turn.event) {
-		return ConnectorRuntimeResult{}, false, nil
-	}
-	busyResult, errorValue := connectorRuntime.handlePossibleFinishedTaskFollowUp(ctx, turn.platform, turn.adapter, turn.event, turn.replyTarget, turn.personID, turn.sendReply)
-	if errorValue != nil {
-		return ConnectorRuntimeResult{}, true, errorValue
-	}
-	if busyResult.isHandled {
-		return busyResult.connectorResult, true, nil
-	}
-	return ConnectorRuntimeResult{}, false, nil
 }

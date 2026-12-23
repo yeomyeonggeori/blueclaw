@@ -186,9 +186,9 @@ func (decisionModel *scenarioDecisionModel) rememberDecidedTurn(outcome intakete
 
 func (decisionModel *scenarioDecisionModel) gatewayOutcome(request model.DecisionRequest) gatewaytest.Outcome {
 	if !decisionModel.isAddressingScript && isDirectPlacement(request) {
-		return gatewaytest.Outcome{Addressing: scenarioDirectRequest, BusyRoute: inboundengagement.BusyRouteNewTask}
+		return gatewaytest.Outcome{Addressing: scenarioDirectRequest}
 	}
-	return gatewaytest.Outcome{Addressing: decisionModel.addressing, BusyRoute: inboundengagement.BusyRouteNewTask}
+	return gatewaytest.Outcome{Addressing: decisionModel.addressing}
 }
 
 var scenarioDirectRequest = inboundengagement.AddressingDecision{Target: inboundengagement.AddressingTargetBot, ShouldRespond: true, Work: agentcontract.WorkEasy}

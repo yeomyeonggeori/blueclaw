@@ -10,7 +10,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/identity"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
-	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
@@ -27,9 +26,8 @@ func (decider *requesterRecordingDecider) Decide(ctx context.Context, facts inbo
 
 func TestTheJudgmentOfAnInboundMessageKnowsWhoSentIt(t *testing.T) {
 	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
-	decider := &requesterRecordingDecider{scriptedGatewayDecider: scriptedGatewayDecider{addressing: addressedToBot(), busyRoute: inboundengagement.BusyRouteStatus}}
+	decider := &requesterRecordingDecider{scriptedGatewayDecider: scriptedGatewayDecider{addressing: addressedToBot()}}
 	connectorRuntime.UseGatewayDecider(decider)
-	seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1", ReplyTargetID: "reply-target-1"}, "보고서 작성")
 	event := testInboundEvent("message-status")
 	event.Prompt = "하고 있어?"
 	expected := connectorRuntime.requesterEmailForEvent("", event)

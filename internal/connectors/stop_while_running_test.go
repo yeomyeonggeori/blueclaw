@@ -4,7 +4,6 @@ package connectors
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -36,13 +35,12 @@ const slowToolName = "slow_lookup"
 const promptCancellationLimit = 2 * time.Second
 
 type blockedCall struct {
-	started             chan struct{}
-	cancelled           chan struct{}
-	released            chan struct{}
-	startOnce           sync.Once
-	endOnce             sync.Once
-	releaseOnce         sync.Once
-	ignoresCancellation bool
+	started     chan struct{}
+	cancelled   chan struct{}
+	released    chan struct{}
+	startOnce   sync.Once
+	endOnce     sync.Once
+	releaseOnce sync.Once
 }
 
 func (call *blockedCall) release() {
@@ -55,10 +53,6 @@ func newBlockedCall() *blockedCall {
 
 func (call *blockedCall) blockUntilCancelled(ctx context.Context) error {
 	call.startOnce.Do(func() { close(call.started) })
-	if call.ignoresCancellation {
-		<-call.released
-		return context.DeadlineExceeded
-	}
 	select {
 	case <-ctx.Done():
 		call.endOnce.Do(func() { close(call.cancelled) })
@@ -126,9 +120,7 @@ type stopWhileRunningFixture struct {
 type runningTaskScript struct {
 	blockedActionNumber int
 	actions             []string
-	busyRoute           inboundengagement.BusyRoute
 	relatesToActiveTask bool
-	ignoresCancellation bool
 	heldDecisionNumber  int
 }
 
@@ -165,17 +157,16 @@ func gatewayDeciderFor(script runningTaskScript, decider *scriptedGatewayDecider
 }
 
 func toolBlockedScript() runningTaskScript {
-	return runningTaskScript{actions: []string{slowToolCallAction(), slowToolCallAction(), connectorFinishMessage("끝났습니다")}, busyRoute: inboundengagement.BusyRouteCancel, relatesToActiveTask: true}
+	return runningTaskScript{actions: []string{slowToolCallAction(), slowToolCallAction(), connectorNoToolFallbackFinishMessage("끝났습니다")}, relatesToActiveTask: true}
 }
 
 func modelBlockedScript() runningTaskScript {
-	return runningTaskScript{blockedActionNumber: 1, actions: []string{slowToolCallAction(), connectorFinishMessage("끝났습니다")}, busyRoute: inboundengagement.BusyRouteCancel, relatesToActiveTask: true}
+	return runningTaskScript{blockedActionNumber: 1, actions: []string{slowToolCallAction(), connectorNoToolFallbackFinishMessage("끝났습니다")}, relatesToActiveTask: true}
 }
 
 func newStopWhileRunningFixture(t *testing.T, script runningTaskScript) *stopWhileRunningFixture {
 	t.Helper()
 	call := newBlockedCall()
-	call.ignoresCancellation = script.ignoresCancellation
 	blockedActionNumber, actions := script.blockedActionNumber, script.actions
 	languageModel := &blockingActionModel{
 		ScriptedLanguageModel: agenttest.NewScriptedLanguageModel(agenttest.ScriptedLanguageModelOptions{
@@ -191,7 +182,7 @@ func newStopWhileRunningFixture(t *testing.T, script runningTaskScript) *stopWhi
 		call:                call,
 	}
 	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
-	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot(), busyRoute: script.busyRoute, relatesToActiveTask: script.relatesToActiveTask}
+	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot(), relatesToActiveTask: script.relatesToActiveTask}
 	decider, held := gatewayDeciderFor(script, gatewayDecider)
 	connectorRuntime, adapter := connectorRuntimeForHarness(t, bundledACPHarness(t, taskRunService, languageModel), decider, reply.NewGenerator(languageModel, nil), taskRunService, languageModel)
 	t.Cleanup(call.release)
@@ -293,33 +284,6 @@ func longRequestEvent() PlatformInboundEvent {
 	return event
 }
 
-func (fixture *stopWhileRunningFixture) assertTheStopReachedTheRunningTask(t *testing.T, runningTask task.TaskRun, settled <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-fixture.call.cancelled:
-	case <-time.After(promptCancellationLimit):
-		t.Fatalf("the blocked call was still running %s after the stop arrived; the stop was released %d times to the conversation in flight; ledger: %s", promptCancellationLimit, fixture.releasedCount(), ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-	}
-	select {
-	case <-settled:
-	case <-agenttest.WhenTheTestRunsOut(t):
-		t.Fatal("the stop request was never settled")
-	}
-	if !connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, agentcontract.TaskEventTaskCancelRequested, "message-stop-request") {
-		t.Fatalf("the running task's ledger records no cancel request: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-	}
-	cancelledTask, _ := fixture.connectorRuntime.taskRunService.FindTaskRun(runningTask.TaskRunID)
-	if cancelledTask.Status != task.TaskStatusCancelled {
-		t.Fatalf("the running task was not cancelled, status %q", cancelledTask.Status)
-	}
-	if !fixture.queueHoldsAReplyFor(runningTask.TaskRunID, "진행 중이던 작업을 멈췄습니다.") {
-		t.Fatalf("the person got no cancel reply, replies: %+v", fixture.queue.pendingReplies)
-	}
-	if runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 {
-		t.Fatalf("the stop started a run of its own: %+v", runs)
-	}
-}
-
 func (fixture *stopWhileRunningFixture) queueHoldsAReplyFor(taskRunID string, message string) bool {
 	fixture.queue.mutex.Lock()
 	defer fixture.queue.mutex.Unlock()
@@ -367,21 +331,6 @@ func (fixture *stopWhileRunningFixture) releasedCount() int {
 	return len(fixture.queue.releasedEvents)
 }
 
-func (fixture *stopWhileRunningFixture) assertNothingStartedAfterTheStop(t *testing.T, requestFinished <-chan struct{}, actionCallsAtStop int32, toolCallsAtStop int32) {
-	t.Helper()
-	select {
-	case <-requestFinished:
-	case <-agenttest.WhenTheTestRunsOut(t):
-		t.Fatal("the cancelled request never finished")
-	}
-	if calls := fixture.languageModel.actionCalls.Load(); calls != actionCallsAtStop {
-		t.Fatalf("the loop asked the model for %d more steps after the stop", calls-actionCallsAtStop)
-	}
-	if calls := fixture.capability.invocations.Load(); calls != toolCallsAtStop {
-		t.Fatalf("the loop made %d more tool calls after the stop", calls-toolCallsAtStop)
-	}
-}
-
 func (fixture *stopWhileRunningFixture) startTheAnsweredRequest(t *testing.T) (task.TaskRun, <-chan struct{}) {
 	t.Helper()
 	request := longRequestEvent()
@@ -389,10 +338,6 @@ func (fixture *stopWhileRunningFixture) startTheAnsweredRequest(t *testing.T) (t
 	runningTask := fixture.runningTask(t)
 	fixture.deliverAProgressNote(t, request, runningTask)
 	return runningTask, requestFinished
-}
-
-func (fixture *stopWhileRunningFixture) callCounts() (int32, int32) {
-	return fixture.languageModel.actionCalls.Load(), fixture.capability.invocations.Load()
 }
 
 type startRequest func(*stopWhileRunningFixture, *testing.T) (task.TaskRun, <-chan struct{})
@@ -410,48 +355,10 @@ func (fixture *stopWhileRunningFixture) startTheUnansweredRequest(t *testing.T) 
 	return fixture.runningTask(t), requestFinished
 }
 
-func eachBlockedCallAndRequestShape(t *testing.T, test func(*testing.T, runningTaskScript, startRequest)) {
-	for scriptName, script := range map[string]runningTaskScript{"a tool call is blocked": toolBlockedScript(), "a model call is blocked": modelBlockedScript()} {
-		for shapeName, start := range requestShapes() {
-			t.Run(scriptName+" "+shapeName, func(t *testing.T) { test(t, script, start) })
-		}
-	}
-}
-
 func eachRequestShape(t *testing.T, test func(*testing.T, startRequest)) {
 	for shapeName, start := range requestShapes() {
 		t.Run(shapeName, func(t *testing.T) { test(t, start) })
 	}
-}
-
-func TestAStopSentWhileTheTaskRunsCancelsItAtOnce(t *testing.T) {
-	eachBlockedCallAndRequestShape(t, func(t *testing.T, script runningTaskScript, start startRequest) {
-		fixture := newStopWhileRunningFixture(t, script)
-		runningTask, requestFinished := start(fixture, t)
-		actionCallsAtStop, toolCallsAtStop := fixture.callCounts()
-
-		settled := fixture.settleTheStop(t)
-
-		fixture.assertTheStopReachedTheRunningTask(t, runningTask, settled)
-		fixture.assertNothingStartedAfterTheStop(t, requestFinished, actionCallsAtStop, toolCallsAtStop)
-		fixture.assertNothingWasReadTogether(t, runningTask)
-		if connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, task.TaskEventLaunchFailureReply, "") {
-			t.Fatalf("a failure notice was written for a run the person stopped: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-		}
-	})
-}
-
-func TestARootStopInADirectMessageCancelsTheTaskARootMessageStarted(t *testing.T) {
-	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
-	requestFinished := fixture.startTheRequestInTheBackground(t, atRoot(longRequestEvent()))
-	runningTask := fixture.runningTask(t)
-	actionCallsAtStop, toolCallsAtStop := fixture.callCounts()
-
-	fixture.send(t, atRoot(stopRequestEvent()))
-
-	fixture.assertTheStopReachedTheRunningTask(t, runningTask, fixture.processTheNextMessage())
-	fixture.assertNothingStartedAfterTheStop(t, requestFinished, actionCallsAtStop, toolCallsAtStop)
-	fixture.assertNothingWasReadTogether(t, runningTask)
 }
 
 func atRoot(event PlatformInboundEvent) PlatformInboundEvent {
@@ -459,139 +366,6 @@ func atRoot(event PlatformInboundEvent) PlatformInboundEvent {
 	event.ReplyTargetID = event.MessageID
 	event.IsThread = &isThread
 	return event
-}
-
-func TestTheCancelReplyDoesNotWaitForTheInterruptedCallToUnwind(t *testing.T) {
-	eachRequestShape(t, func(t *testing.T, start startRequest) {
-		script := toolBlockedScript()
-		script.ignoresCancellation = true
-		fixture := newStopWhileRunningFixture(t, script)
-		runningTask, _ := start(fixture, t)
-
-		select {
-		case <-fixture.settleTheStop(t):
-		case <-agenttest.WhenTheTestRunsOut(t):
-			t.Fatalf("the stop waited for the blocked call; ledger: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-		}
-		if !fixture.queueHoldsAReplyFor(runningTask.TaskRunID, "진행 중이던 작업을 멈췄습니다.") {
-			t.Fatalf("the person got no cancel reply while the call was blocked, replies: %+v", fixture.queue.pendingReplies)
-		}
-		if !connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, agentcontract.ToolTaskEventName(slowToolName, agentcontract.ToolTaskEventCancelledSuffix), "") {
-			t.Fatalf("the ledger does not say the call in flight was cancelled: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-		}
-	})
-}
-
-func TestAnIndependentMessageLeavesTheRunningTaskAlone(t *testing.T) {
-	eachRequestShape(t, func(t *testing.T, start startRequest) {
-		script := toolBlockedScript()
-		script.busyRoute = inboundengagement.BusyRouteUnrelated
-		script.relatesToActiveTask = false
-		fixture := newStopWhileRunningFixture(t, script)
-		runningTask, requestFinished := start(fixture, t)
-
-		settled := fixture.settleTheStop(t)
-
-		awaitSettled(t, settled)
-		assertTheTaskIsStillRunning(t, fixture, runningTask)
-		if fixture.releasedCount() != 1 {
-			t.Fatalf("an independent message waits for the conversation in flight, released %d times", fixture.releasedCount())
-		}
-		fixture.letTheRunFinish(t, requestFinished)
-		fixture.drainTheInbox(t)
-		if !fixture.queueHoldsTheRequestsOwnReply(runningTask.TaskRunID) {
-			t.Fatalf("the running task's own reply was not kept, replies: %+v", fixture.queue.pendingReplies)
-		}
-		fixture.assertTheMessageRanAsItsOwnRequest(t, runningTask, stopRequestPrompt)
-	})
-}
-
-func TestACorrectionWhileTheTaskRunsSteersIt(t *testing.T) {
-	eachRequestShape(t, func(t *testing.T, start startRequest) {
-		script := toolBlockedScript()
-		script.busyRoute = inboundengagement.BusyRouteSteer
-		fixture := newStopWhileRunningFixture(t, script)
-		runningTask, _ := start(fixture, t)
-
-		settled := fixture.settleTheStop(t)
-
-		awaitSettled(t, settled)
-		assertTheTaskIsStillRunning(t, fixture, runningTask)
-		if !connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, agentcontract.TaskEventTaskSteerRequested, stopRequestPrompt) {
-			t.Fatalf("the correction was not steered into the running task: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-		}
-		if runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 {
-			t.Fatalf("the correction started a run of its own: %+v", runs)
-		}
-		fixture.assertNothingWasReadTogether(t, runningTask)
-	})
-}
-
-func TestTwoMessagesSentBackToBackWhileTheTaskRunsAreEachDecided(t *testing.T) {
-	eachRequestShape(t, func(t *testing.T, start startRequest) {
-		script := toolBlockedScript()
-		script.busyRoute = inboundengagement.BusyRouteSteer
-		fixture := newStopWhileRunningFixture(t, script)
-		runningTask, _ := start(fixture, t)
-		fixture.send(t, correctionEvent("message-first-correction", "HTML로 해줘"))
-
-		settled := fixture.settleTheStop(t)
-
-		awaitSettled(t, settled)
-		fixture.drainTheInbox(t)
-		assertTheTaskIsStillRunning(t, fixture, runningTask)
-		for _, correction := range []string{"HTML로 해줘", stopRequestPrompt} {
-			if !connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, agentcontract.TaskEventTaskSteerRequested, correction) {
-				t.Fatalf("%q was not steered into the running task: %s", correction, ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-			}
-		}
-		if runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 {
-			t.Fatalf("the corrections started a run of their own: %+v", runs)
-		}
-	})
-}
-
-func TestAStopWhoseDecisionFailsWaitsBehindTheRunUntilItCanBeDecided(t *testing.T) {
-	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
-	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
-	fixture.gatewayDecider.failWith(errors.New("the decision model is unreachable"))
-
-	awaitSettled(t, fixture.settleTheStop(t))
-
-	assertTheTaskIsStillRunning(t, fixture, runningTask)
-	if fixture.releasedCount() != 1 {
-		t.Fatalf("an undecided stop is not held behind the running task, released %d times", fixture.releasedCount())
-	}
-	fixture.gatewayDecider.failWith(nil)
-	fixture.assertTheStopReachedTheRunningTask(t, runningTask, fixture.processTheNextMessage())
-	fixture.assertNothingStartedAfterTheStop(t, requestFinished, fixture.languageModel.actionCalls.Load(), fixture.capability.invocations.Load())
-}
-
-func TestAStopDecidedAfterTheTaskFinishedOnItsOwnIsToldItFinished(t *testing.T) {
-	script := toolBlockedScript()
-	script.heldDecisionNumber = 2
-	fixture := newStopWhileRunningFixture(t, script)
-	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
-
-	settled := fixture.settleTheStop(t)
-	awaitHeldDecision(t, fixture.heldDecision)
-	fixture.letTheRunFinish(t, requestFinished)
-	close(fixture.heldDecision.release)
-
-	awaitSettled(t, settled)
-	finishedTask, _ := fixture.connectorRuntime.taskRunService.FindTaskRun(runningTask.TaskRunID)
-	if isTaskControlActiveStatus(finishedTask.Status) || finishedTask.Status == task.TaskStatusCancelled {
-		t.Fatalf("the task that finished on its own reads %q", finishedTask.Status)
-	}
-	if !connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, agentcontract.TaskEventTaskBusyMessageAfterFinish, "message-stop-request") {
-		t.Fatalf("the stop was not answered as arriving after the task finished: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-	}
-	if !fixture.queueHoldsTheRequestsOwnReply(runningTask.TaskRunID) {
-		t.Fatalf("the finished task's own reply was dropped, replies: %+v", fixture.queue.pendingReplies)
-	}
-	if runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 {
-		t.Fatalf("the late stop started a run of its own: %+v", runs)
-	}
 }
 
 func TestMessagesSentBeforeTheRunStartsAreReadAsOneRequest(t *testing.T) {
@@ -617,21 +391,6 @@ func TestAMessageSentWhileTheRequestIsDecidedIsReadWithIt(t *testing.T) {
 	fixture.processTheNextMessage()
 
 	fixture.assertOneRunReadBoth(t)
-}
-
-func TestAStopLeavesNothingALaterRequestIsReadWith(t *testing.T) {
-	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
-	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
-	fixture.assertTheStopReachedTheRunningTask(t, runningTask, fixture.settleTheStop(t))
-	awaitSettled(t, requestFinished)
-	for fixture.connectorRuntime.processNextQueuedConnectorReply(context.Background()) {
-	}
-	fixture.call.release()
-
-	fixture.send(t, correctionEvent("message-later-request", "회의록 정리해줘"))
-	fixture.drainTheInbox(t)
-
-	fixture.assertTheMessageRanAsItsOwnRequest(t, runningTask, "회의록 정리해줘")
 }
 
 func correctionEvent(messageID string, prompt string) PlatformInboundEvent {
@@ -684,31 +443,6 @@ func (fixture *stopWhileRunningFixture) drainTheInbox(t *testing.T) {
 	}
 }
 
-func (fixture *stopWhileRunningFixture) assertNothingWasReadTogether(t *testing.T, runningTask task.TaskRun) {
-	t.Helper()
-	if connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, agentcontract.TaskEventTaskSupersededByMessage, "") {
-		t.Fatalf("the running task was superseded instead of decided about: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
-	}
-	fixture.drainTheInbox(t)
-	if runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 {
-		t.Fatalf("the message was read together with the running request into a run of its own: %+v", runs)
-	}
-}
-
-func (fixture *stopWhileRunningFixture) assertTheMessageRanAsItsOwnRequest(t *testing.T, earlierTask task.TaskRun, prompt string) {
-	t.Helper()
-	for _, taskRun := range fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1") {
-		if taskRun.TaskRunID == earlierTask.TaskRunID {
-			continue
-		}
-		if taskRun.Prompt != prompt {
-			t.Fatalf("the message ran as %q, read together with the earlier request", taskRun.Prompt)
-		}
-		return
-	}
-	t.Fatalf("the message never ran as a request of its own, runs: %+v", fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"))
-}
-
 func (fixture *stopWhileRunningFixture) assertOneRunReadBoth(t *testing.T) {
 	t.Helper()
 	select {
@@ -747,4 +481,79 @@ func assertTheTaskIsStillRunning(t *testing.T, fixture *stopWhileRunningFixture,
 		t.Fatal("the running task's call in flight was cancelled")
 	default:
 	}
+}
+
+func (fixture *stopWhileRunningFixture) assertTheRunReadEverything(t *testing.T, runningTask task.TaskRun, messageIDs ...string) {
+	t.Helper()
+	for _, messageID := range messageIDs {
+		if !fixture.connectorRuntime.ledgerNamesMessage(runningTask.TaskRunID, agentcontract.TaskEventTaskSteerApplied, messageID) {
+			t.Fatalf("the run ended without reading %s: %s", messageID, ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
+		}
+	}
+	if runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 || runs[0].Status != task.TaskStatusCompleted {
+		t.Fatalf("the thread has to have one run, ended by its own answer: %+v", runs)
+	}
+	if !fixture.queueHoldsTheRequestsOwnReply(runningTask.TaskRunID) {
+		t.Fatalf("the run answered nobody, replies: %+v", fixture.queue.pendingReplies)
+	}
+}
+
+func (fixture *stopWhileRunningFixture) awaitWritten(t *testing.T, runningTask task.TaskRun, messageID string) {
+	t.Helper()
+	deadline := agenttest.WhenTheTestRunsOut(t)
+	for !fixture.connectorRuntime.ledgerNamesMessage(runningTask.TaskRunID, agentcontract.TaskEventTaskSteerRequested, messageID) {
+		select {
+		case <-deadline:
+			t.Fatalf("%s never reached the running task: %s", messageID, ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func TestAMessageSentWhileAToolRunsIsReadByTheSameRunOnceTheToolReturns(t *testing.T) {
+	eachRequestShape(t, func(t *testing.T, start startRequest) {
+		fixture := newStopWhileRunningFixture(t, toolBlockedScript())
+		runningTask, requestFinished := start(fixture, t)
+		settled := fixture.settleTheStop(t)
+		fixture.awaitWritten(t, runningTask, "message-stop-request")
+
+		fixture.letTheRunFinish(t, requestFinished)
+
+		awaitSettled(t, settled)
+		fixture.assertTheRunReadEverything(t, runningTask, "message-stop-request")
+	})
+}
+
+func TestAMessageSentWhileTheModelThinksCutsTheThoughtShort(t *testing.T) {
+	eachRequestShape(t, func(t *testing.T, start startRequest) {
+		fixture := newStopWhileRunningFixture(t, modelBlockedScript())
+		runningTask, requestFinished := start(fixture, t)
+
+		settled := fixture.settleTheStop(t)
+
+		select {
+		case <-fixture.call.cancelled:
+		case <-agenttest.WhenTheTestRunsOut(t):
+			t.Fatalf("the model kept thinking about the request as it was: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
+		}
+		fixture.letTheRunFinish(t, requestFinished)
+		awaitSettled(t, settled)
+		fixture.assertTheRunReadEverything(t, runningTask, "message-stop-request")
+	})
+}
+
+func TestTwoMessagesSentBackToBackAreBothReadByTheRunningTask(t *testing.T) {
+	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
+	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
+	fixture.send(t, correctionEvent("message-first-correction", "HTML로 해줘"))
+	firstSettled := fixture.processTheNextMessage()
+	fixture.awaitWritten(t, runningTask, "message-first-correction")
+	secondSettled := fixture.settleTheStop(t)
+	fixture.awaitWritten(t, runningTask, "message-stop-request")
+
+	fixture.letTheRunFinish(t, requestFinished)
+
+	awaitSettled(t, firstSettled)
+	awaitSettled(t, secondSettled)
+	fixture.assertTheRunReadEverything(t, runningTask, "message-first-correction", "message-stop-request")
 }

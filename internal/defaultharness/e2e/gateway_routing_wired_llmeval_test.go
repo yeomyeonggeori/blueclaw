@@ -63,14 +63,14 @@ func TestTheWiredJudgeReadsTheJudgmentsOfTheWiredPath(t *testing.T) {
 		Task:         routingTask{Prompt: "build the sales table", Summary: "halfway"},
 		Messages:     []routingMessage{{Text: "how far along is it?", Sender: "Sample", Expect: routingExpectation{}}},
 	}
-	decisionModel := &routingScriptedDecisionModel{busyRoute: string(inboundengagement.BusyRouteStatus), relates: true}
+	decisionModel := &routingScriptedDecisionModel{relates: true}
 
 	judgement, errorValue := wiredRoutingJudge{decisionModel: decisionModel}.Judge(context.Background(), routing)
 
 	if errorValue != nil || len(judgement.Verdicts) != 1 {
 		t.Fatalf("expected one verdict: %+v %v", judgement, errorValue)
 	}
-	if judgement.Verdicts[0].BusyRoute != string(inboundengagement.BusyRouteStatus) || !judgement.Verdicts[0].RelatesToActiveTask {
+	if !judgement.Verdicts[0].RelatesToActiveTask {
 		t.Fatalf("expected the wired path to put the running task in the facts and read the decider's answers, got %+v", judgement.Verdicts[0])
 	}
 	if decisionModel.sawOpenTask != "build the sales table" {
@@ -98,8 +98,7 @@ func TestADirectMessageWithNothingOpenReachesNoDecisionInTheWiredPath(t *testing
 }
 
 type routingScriptedDecisionModel struct {
-	busyRoute string
-	relates   bool
+	relates bool
 
 	mutex       sync.Mutex
 	calls       int
@@ -141,8 +140,6 @@ func (decisionModel *routingScriptedDecisionModel) answerTo(questionName string,
 		return model.DecisionAnswer{Type: question.Type, Noul: boolProbability(decisionModel.relates)}
 	case inboundengagement.QuestionShouldRespond:
 		return model.DecisionAnswer{Type: question.Type, Noul: 1}
-	case inboundengagement.QuestionBusyRoute:
-		return model.DecisionAnswer{Type: question.Type, Choice: decisionModel.busyRoute}
 	case inboundengagement.QuestionReaction:
 		return model.DecisionAnswer{Type: question.Type, Choice: inboundengagement.ReactionOptionNone, Probabilities: map[string]float64{inboundengagement.ReactionOptionNone: 1}}
 	case inboundengagement.QuestionDuty:

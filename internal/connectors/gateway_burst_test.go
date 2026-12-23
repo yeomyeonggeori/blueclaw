@@ -308,18 +308,17 @@ func TestABurstRecordsItsOneDecisionCallOnceAgainstEveryMessageItJudged(t *testi
 
 func TestACallOnARunningTasksMessageIsRecordedAgainstTheMessageAndNotOnTheTask(t *testing.T) {
 	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
-	connectorRuntime.UseGatewayDecider(&recordingCallLedgerDecider{scriptedGatewayDecider: scriptedGatewayDecider{addressing: addressedToBot(), busyRoute: inboundengagement.BusyRouteStatus}})
+	connectorRuntime.UseGatewayDecider(&recordingCallLedgerDecider{scriptedGatewayDecider: scriptedGatewayDecider{addressing: addressedToBot()}})
 	recordedSubjects := [][]string{}
 	connectorRuntime.UseTasklessLLMCallRecorder(func(subjects []string, _ agentcontract.LLMCallRecord) {
 		recordedSubjects = append(recordedSubjects, subjects)
 	})
 	activeTaskRun := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1", ReplyTargetID: "reply-target-1"}, "보고서 작성")
 	eventsBefore := len(connectorRuntime.taskRunService.ListTaskEvent(activeTaskRun.TaskRunID))
-	event := testInboundEvent("message-status")
-	event.Prompt = "하고 있어?"
+	event := saidInARoom("message-status", "하고 있어?")
 
-	if _, errorValue := connectorRuntime.HandleInboundEvent(context.Background(), adapter, event); errorValue != nil {
-		t.Fatalf("expected the busy message to process: %v", errorValue)
+	if _, errorValue := connectorRuntime.judgeInboundMessage(context.Background(), adapter, event); errorValue != nil {
+		t.Fatalf("expected the message to be judged: %v", errorValue)
 	}
 
 	if len(recordedSubjects) != 1 || !slices.Equal(recordedSubjects[0], []string{"message-status"}) {
@@ -329,29 +328,6 @@ func TestACallOnARunningTasksMessageIsRecordedAgainstTheMessageAndNotOnTheTask(t
 		if taskEvent.Name == "llm.call" {
 			t.Fatalf("the gateway call landed on the running task, where the next judgment would read it as progress: %+v", taskEvent)
 		}
-	}
-}
-
-func TestAMessageForARunningTaskIsJudgedOnceThroughTheQueue(t *testing.T) {
-	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
-	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot(), busyRoute: inboundengagement.BusyRouteStatus, relatesToActiveTask: true}
-	connectorRuntime.UseGatewayDecider(gatewayDecider)
-	repository := &testConnectorQueueRepository{}
-	connectorRuntime.UseEventRepository(repository)
-	seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1", ReplyTargetID: "reply-target-1"}, "보고서 작성")
-	event := testInboundEvent("message-status")
-	event.Prompt = "하고 있어?"
-	if _, errorValue := connectorRuntime.HandleInboundEvent(context.Background(), adapter, event); errorValue != nil {
-		t.Fatalf("expected the message to queue: %v", errorValue)
-	}
-
-	connectorRuntime.processNextQueuedConnectorEvent(context.Background())
-
-	if len(repository.succeededEvents) != 1 || repository.succeededEvents[0].Reason != "busy_status" {
-		t.Fatalf("expected the queued message to settle as a status question, got %+v", repository.succeededEvents)
-	}
-	if gatewayDecider.calls() != 1 {
-		t.Fatalf("expected one gateway call for one message, got %d", gatewayDecider.calls())
 	}
 }
 
@@ -401,7 +377,7 @@ func TestAThreadAnswerIsLeftOutOfTheBurst(t *testing.T) {
 
 func TestAnAttachmentsOnlyGroupMessageDuringARunningTaskMakesNoGatewayCall(t *testing.T) {
 	connectorRuntime, adapter, _ := newStubbedTestConnectorRuntime(t)
-	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot(), busyRoute: inboundengagement.BusyRouteSteer}
+	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot()}
 	connectorRuntime.UseGatewayDecider(gatewayDecider)
 	event := burstChannelQueuedEvent("message-attachment", time.Unix(1756800000, 0), false, "").Event
 	event.Prompt = "[image board.png]"
