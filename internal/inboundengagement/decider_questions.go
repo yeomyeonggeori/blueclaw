@@ -48,6 +48,7 @@ var gatewayQuestionNames = []string{
 	QuestionReactionEmoji,
 	QuestionDuty,
 	QuestionRelatesToActiveTask,
+	QuestionAsksToStop,
 	QuestionRemember,
 }
 
@@ -99,6 +100,10 @@ func asksRelatesToActiveTask(facts Facts) bool {
 	return facts.OpenTask != nil || facts.FinishedTask != nil
 }
 
+func asksWhetherToStop(facts Facts) bool {
+	return facts.OpenTask != nil && facts.OpenTask.PostedQuestion == ""
+}
+
 func newDecisionRequest(facts Facts) model.DecisionRequest {
 	questions := map[string]model.DecisionQuestion{}
 	for index, message := range facts.Messages {
@@ -125,6 +130,9 @@ func questionsForMessage(facts Facts, message Message, key string) map[string]mo
 	}
 	if asksRelatesToActiveTask(facts) {
 		questions[QuestionRelatesToActiveTask] = relatesToActiveTaskQuestion(about)
+	}
+	if asksWhetherToStop(facts) {
+		questions[QuestionAsksToStop] = asksToStopQuestion(about, agentName)
 	}
 	if asksRemember(facts) {
 		questions[QuestionRemember] = rememberQuestion(about, agentName, message.SenderName, facts.MemoryLayers)
@@ -197,5 +205,15 @@ func relatesToActiveTaskQuestion(about string) model.DecisionQuestion {
 		Instructions:     about + "Does it continue, correct, cancel, or ask about the task in the state (activeTask or recentlyFinishedTask)?",
 		TrueDescription:  "it is about that task: a correction, an addition, a cancellation, or a question about its progress",
 		FalseDescription: "it is a self-contained new request that has nothing to do with that task",
+	}.Question()
+}
+
+func asksToStopQuestion(about string, agentName string) model.DecisionQuestion {
+	return model.NoulQuestion{
+		Instructions: about + "activeTask in the state is the work " + agentName + " is doing right now. Does the message only tell " + agentName + " to stop that work? Read what the person means, in any language and any script.",
+		TrueDescription: "the person wants " + agentName + " to drop the work it is doing and asks for nothing in its place: stop, cancel it, don't do it, never mind, no need any more, however briefly or informally, alone or with a reason, thanks or an apology. " +
+			"This holds whatever the work is, also when the work itself is to cancel, delete or send something",
+		FalseDescription: "anything else: a correction, an addition, a question, a remark or thanks; a request to do something else instead; dropping one part while the rest goes on; waiting for a moment and then going on; " +
+			"or a request to end something other than " + agentName + "'s own work, such as a meeting, a subscription or messages that keep coming, which is one more thing for it to do",
 	}.Question()
 }

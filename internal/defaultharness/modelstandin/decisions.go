@@ -13,7 +13,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalreply"
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement/gatewaytest"
-	"github.com/yeomyeonggeori/blueclaw/internal/stoprequest"
 	"github.com/yeomyeonggeori/bluecollar/intake/intaketest"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
@@ -63,14 +62,10 @@ func decidedMessageText(state json.RawMessage) string {
 		Messages []struct {
 			Text string `json:"text"`
 		} `json:"messages"`
-		Reply   string `json:"reply"`
-		Message string `json:"message"`
+		Reply string `json:"reply"`
 	}
 	if json.Unmarshal(state, &decisionState) != nil {
 		return ""
-	}
-	if decisionState.Message != "" {
-		return decisionState.Message
 	}
 	if len(decisionState.Messages) == 0 {
 		return decisionState.Reply
@@ -85,9 +80,6 @@ func decidedMessageText(state json.RawMessage) string {
 func (server *Server) decide(document decisionRequestDocument) (map[string]model.DecisionAnswer, error) {
 	if len(document.Questions) == 0 {
 		return nil, errors.New("a decision request asked no question")
-	}
-	if isStopReading(document.Questions) {
-		return map[string]model.DecisionAnswer{stoprequest.QuestionName: {Type: model.DecisionQuestionTypeNoul, Confidence: 1}}, nil
 	}
 	if play, isPlayed := server.playCarriedBy(decidedMessageText(document.State)); isPlayed {
 		return play.decisionAnswers(document.Questions)
@@ -197,11 +189,6 @@ func (server *Server) readApprovalReply(document decisionRequestDocument) (map[s
 		Probabilities: map[string]float64{chosenOptionID: 1},
 		Confidence:    1,
 	}}, nil
-}
-
-func isStopReading(questions map[string]model.DecisionQuestion) bool {
-	_, isAsked := questions[stoprequest.QuestionName]
-	return isAsked && len(questions) == 1
 }
 
 func approvalOptions(question model.DecisionQuestion) []approvalreply.Option {

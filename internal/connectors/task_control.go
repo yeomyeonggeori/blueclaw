@@ -3,7 +3,9 @@ package connectors
 import (
 	"context"
 	"log/slog"
+	"slices"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
@@ -39,8 +41,18 @@ func (connectorRuntime *ConnectorRuntime) taskRunWasCancelled(taskRunID string) 
 }
 
 func (connectorRuntime *ConnectorRuntime) taskRunWasStoppedInItsThread(taskRunID string) bool {
-	taskRun, isFound := connectorRuntime.taskRunService.FindTaskRun(taskRunID)
-	return isFound && taskRun.Status == task.TaskStatusCancelled && taskRun.FailureReason == task.CancelReasonStoppedInItsThread
+	return slices.ContainsFunc(connectorRuntime.taskRunService.ListTaskEvent(taskRunID), isStopInItsThread)
+}
+
+func isStopInItsThread(taskEvent task.TaskEvent) bool {
+	return taskEvent.Name == agentcontract.TaskEventTaskCancelled && taskEvent.Body == task.CancelReasonStoppedInItsThread
+}
+
+func (connectorRuntime *ConnectorRuntime) stopTheWork(runningTask task.TaskRun, event PlatformInboundEvent) {
+	connectorRuntime.taskRunService.AppendTaskEvent(runningTask.TaskRunID, agentcontract.TaskEventTaskStopRequested, agentruntime.MarshalBody(map[string]string{"messageID": event.MessageID}))
+	if _, errorValue := connectorRuntime.taskRunService.CancelTaskRunWithReason(runningTask.TaskRunID, runningTask.RequesterPersonID, task.CancelReasonStoppedInItsThread); errorValue != nil {
+		connectorRuntime.logger.Warn("connector."+event.Platform+".stop.ended_before_it", slog.String("messageID", event.MessageID), slog.String("taskRunID", runningTask.TaskRunID), slog.String("error", errorValue.Error()))
+	}
 }
 
 func (connectorRuntime *ConnectorRuntime) shouldProcessBeforeConversationLock(ctx context.Context, adapter PlatformAdapter, event PlatformInboundEvent) bool {

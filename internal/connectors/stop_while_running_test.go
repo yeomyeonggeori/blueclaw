@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -182,7 +183,7 @@ func newStopWhileRunningFixture(t *testing.T, script runningTaskScript) *stopWhi
 		call:                call,
 	}
 	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
-	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot(), relatesToActiveTask: script.relatesToActiveTask}
+	gatewayDecider := &scriptedGatewayDecider{addressing: addressedToBot(), relatesToActiveTask: script.relatesToActiveTask, stopPrompt: stopRequestPrompt}
 	decider, held := gatewayDeciderFor(script, gatewayDecider)
 	connectorRuntime, adapter := connectorRuntimeForHarness(t, bundledACPHarness(t, taskRunService, languageModel), decider, reply.NewGenerator(languageModel, nil), taskRunService, languageModel)
 	t.Cleanup(call.release)
@@ -191,14 +192,7 @@ func newStopWhileRunningFixture(t *testing.T, script runningTaskScript) *stopWhi
 	connectorRuntime.UseTestCapabilityTools(service.client(), []string{slowToolName})
 	queue := &testConnectorQueueRepository{}
 	connectorRuntime.UseEventRepository(queue)
-	connectorRuntime.UseStopRequestReader(stopsAt(stopRequestPrompt))
 	return &stopWhileRunningFixture{connectorRuntime: connectorRuntime, adapter: adapter, queue: queue, languageModel: languageModel, capability: service, call: call, gatewayDecider: gatewayDecider, heldDecision: held}
-}
-
-type stopsAt string
-
-func (stopPrompt stopsAt) AsksToStop(_ context.Context, _ string, message string, _ agentcontract.LLMCallObserver) (bool, error) {
-	return message == string(stopPrompt), nil
 }
 
 func bundledACPHarness(t *testing.T, taskRunService *task.TaskRunService, languageModel llm.LanguageModelProvider) agentcontract.Harness {
@@ -595,6 +589,9 @@ func (fixture *stopWhileRunningFixture) assertTheRunWasStopped(t *testing.T, sto
 	if len(runs) != 1 || runs[0].Status != task.TaskStatusCancelled || runs[0].FailureReason != task.CancelReasonStoppedInItsThread {
 		t.Fatalf("the thread has to have one run, stopped in its thread: %+v", runs)
 	}
+	if asking := fixture.messagesThatAskedToStop(stoppedTask.TaskRunID); !slices.Equal(asking, []string{"message-stop-request"}) {
+		t.Fatalf("the ledger says %q stopped the work", asking)
+	}
 	for _, messageID := range messageIDs {
 		if !fixture.connectorRuntime.wasReadByTheTask(stoppedTask.TaskRunID, messageID) {
 			t.Fatalf("the stop left %s waiting: %s", messageID, ledgerNames(fixture.connectorRuntime, stoppedTask.TaskRunID))
@@ -603,4 +600,14 @@ func (fixture *stopWhileRunningFixture) assertTheRunWasStopped(t *testing.T, sto
 	if !fixture.queueHoldsAReplyFor(stoppedTask.TaskRunID, stoppedReplyFor("ko")) && !fixture.queueHoldsAReplyFor(stoppedTask.TaskRunID, stoppedReplyFor("en")) {
 		t.Fatalf("nobody was told the work stopped, replies: %+v", fixture.queue.pendingReplies)
 	}
+}
+
+func (fixture *stopWhileRunningFixture) messagesThatAskedToStop(taskRunID string) []string {
+	messageIDs := []string{}
+	for _, taskEvent := range fixture.connectorRuntime.taskRunService.ListTaskEvent(taskRunID) {
+		if taskEvent.Name == agentcontract.TaskEventTaskStopRequested {
+			messageIDs = append(messageIDs, messageNamedBy(taskEvent))
+		}
+	}
+	return messageIDs
 }

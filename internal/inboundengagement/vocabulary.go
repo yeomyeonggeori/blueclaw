@@ -47,6 +47,7 @@ const (
 	QuestionReactionEmoji       = "reactionEmoji"
 	QuestionDuty                = "duty"
 	QuestionRelatesToActiveTask = "relatesToActiveTask"
+	QuestionAsksToStop          = "asksToStop"
 
 	ReactionOptionNone  = "none"
 	ReactionOptionReact = "react"

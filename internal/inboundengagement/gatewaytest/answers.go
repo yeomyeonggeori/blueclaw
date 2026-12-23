@@ -13,6 +13,7 @@ type Outcome struct {
 	Addressing          inboundengagement.AddressingDecision
 	ReactionProbability float64
 	RelatesToActiveTask bool
+	AsksToStop          bool
 	FiredJudgedRules    []int
 }
 
@@ -44,6 +45,8 @@ func answerFor(shortName string, outcome Outcome) model.DecisionAnswer {
 		return dutyAnswer(outcome.Addressing)
 	case inboundengagement.QuestionRelatesToActiveTask:
 		return noulAnswer(outcome.RelatesToActiveTask)
+	case inboundengagement.QuestionAsksToStop:
+		return noulAnswer(outcome.AsksToStop)
 	}
 	return model.DecisionAnswer{}
 }

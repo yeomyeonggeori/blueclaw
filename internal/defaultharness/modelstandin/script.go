@@ -23,6 +23,7 @@ type scriptedDecisions struct {
 	Addressing          inboundengagement.AddressingDecision `json:"addressing"`
 	ReactionProbability float64                              `json:"reactionProbability"`
 	RelatesToActiveTask bool                                 `json:"relatesToActiveTask"`
+	AsksToStop          bool                                 `json:"asksToStop"`
 }
 
 func (decisions scriptedDecisions) gatewayOutcome() gatewaytest.Outcome {
@@ -30,6 +31,7 @@ func (decisions scriptedDecisions) gatewayOutcome() gatewaytest.Outcome {
 		Addressing:          decisions.Addressing,
 		ReactionProbability: decisions.ReactionProbability,
 		RelatesToActiveTask: decisions.RelatesToActiveTask,
+		AsksToStop:          decisions.AsksToStop,
 	}
 }
 
