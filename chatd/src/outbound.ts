@@ -420,7 +420,13 @@ function threadHoldingTheAnsweredMessage(adapter: PlatformChatAdapter, request: 
 	return adapter.historyScopeThreadId(request.replyTargetID, answered);
 }
 
-async function handleProgressStop(): Promise<Record<string, never>> {
+async function handleProgressStop(
+	adapter: PlatformChatAdapter,
+	_configuration: ChatdConfiguration,
+	requestBody: unknown,
+): Promise<Record<string, never>> {
+	if (!(adapter instanceof BuzzAdapter)) return {};
+	await adapter.stopTyping(threadHoldingTheAnsweredMessage(adapter, parseProgressRequest(requestBody)));
 	return {};
 }
 

@@ -12,6 +12,7 @@ import { mentionsOf } from "../adapters/buzz/user-mentions.ts";
 import { publisherClockAllowanceSeconds } from "../adapters/buzz/publisher-clock.ts";
 import { TYPING_INDICATOR_KIND } from "../adapters/buzz/user-typing.ts";
 import { DELETE_MESSAGE_KIND, EVENT_DELETION_KIND, REACTION_KIND, isAbout } from "../adapters/buzz/deletions.ts";
+import { saysTypingStopped } from "../event-tags.ts";
 import { arrivalPreviewOf, type AttachmentKind } from "./arrival-preview.ts";
 import type { PersonalMessage } from "./gateway.ts";
 import { personalMessageOf } from "./personal-message.ts";
@@ -46,6 +47,7 @@ export type Arrival = {
 export type Typing = {
 	conversationID: string;
 	threadRootID?: string;
+	isStopped?: boolean;
 	authorExternalID: string;
 	recipientExternalIDs: string[];
 };
@@ -334,6 +336,7 @@ export class BuzzArrivalWatch {
 		const typing: Typing = {
 			conversationID: channelID,
 			...(rootEventId ? { threadRootID: rootEventId } : {}),
+			...(saysTypingStopped(event.tags) ? { isStopped: true } : {}),
 			authorExternalID: event.pubkey,
 			recipientExternalIDs: watcher.participantsByChannel.get(channelID) ?? [],
 		};

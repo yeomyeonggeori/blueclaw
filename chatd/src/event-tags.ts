@@ -1,6 +1,7 @@
 const REPLY_KIND_TAG = "reply-kind";
 const RAW_FAILURE_TAG = ["failure-text", "raw"];
 const ANSWERS_TAG = "answers";
+const TYPING_STOPPED_TAG = ["typing", "stopped"];
 
 export type ReplyKind = "progress" | "checkpoint" | "error";
 
@@ -27,6 +28,14 @@ export function answersTags(messageIDs: string[]): string[][] {
 
 export function answeredMessageIDsIn(tags: string[][]): string[] {
 	return tags.filter((tag) => tag[0] === ANSWERS_TAG).flatMap((tag) => tag.slice(1));
+}
+
+export function typingStoppedTag(): string[] {
+	return [...TYPING_STOPPED_TAG];
+}
+
+export function saysTypingStopped(tags: string[][]): boolean {
+	return tags.some((tag) => tag[0] === TYPING_STOPPED_TAG[0] && tag[1] === TYPING_STOPPED_TAG[1]);
 }
 
 export type RawFailure = { isRawFailure?: true; failureCause?: string };

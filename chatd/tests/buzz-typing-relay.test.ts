@@ -244,9 +244,13 @@ describe("typing against a relay", () => {
 		expect(status).toBe(200);
 		await until(() => typed.length > 0);
 
-		expect(typed).toEqual([
-			{ conversationID: "channel-2", authorExternalID: getPublicKey(agent), recipientExternalIDs: participants },
-		]);
+		const typing = { conversationID: "channel-2", authorExternalID: getPublicKey(agent), recipientExternalIDs: participants };
+		expect(typed).toEqual([typing]);
+
+		await chatd.ask("progress.stop", { replyTargetID: routing.replyTargetID, answeringMessageID: written.id });
+		await until(() => typed.length > 1);
+
+		expect(typed).toEqual([typing, { ...typing, isStopped: true }]);
 		watch.closeEvery();
 	});
 
