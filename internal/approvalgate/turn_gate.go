@@ -47,7 +47,7 @@ func (turnGate turnToolCallGate) ReviewToolCall(ctx context.Context, toolInvocat
 		return toolcontract.ToolCallReview{MayProceed: true}, nil
 	}
 	if landsInTheConversationBeingAnswered(turnGate.turnContext, toolDefinition, toolInvocation.Input) {
-		return toolcontract.ToolCallReview{MayProceed: true}, nil
+		return turnGate.approvedByTheConversation(ctx, toolInvocation, toolDefinition), nil
 	}
 	if toolcontract.IsDelegatedTurn(ctx) {
 		return toolcontract.ToolCallReview{Result: delegatedTurnDeniedResult()}, nil
@@ -89,6 +89,18 @@ func (turnGate turnToolCallGate) ReviewToolCall(ctx context.Context, toolInvocat
 		return toolcontract.ToolCallReview{Result: outcome.Deferral}, nil
 	}
 	return toolcontract.ToolCallReview{Result: HeldCallResult(outcome.Notice)}, nil
+}
+
+func (turnGate turnToolCallGate) approvedByTheConversation(ctx context.Context, toolInvocation toolcontract.ToolInvocation, toolDefinition toolcontract.ToolDefinition) toolcontract.ToolCallReview {
+	if turnGate.gate == nil {
+		return toolcontract.ToolCallReview{MayProceed: true}
+	}
+	outcome := turnGate.gate.approvedBy(answeredConversationApprovalSource, taskRunIDForCall(ctx), agentcontract.HeldCall{
+		ToolName:       toolDefinition.Name,
+		ToolInput:      toolInvocation.Input,
+		HarnessSession: mcpserver.HarnessSessionFromContext(ctx),
+	})
+	return toolcontract.ToolCallReview{MayProceed: true, HoldID: outcome.HoldID}
 }
 
 func taskRunIDForCall(ctx context.Context) string {

@@ -112,7 +112,7 @@ func AnswerChosen(taskEvents []agentcontract.TaskEvent, choices []holdrecord.Cho
 
 func latestChoiceAnswered(taskEvents []agentcontract.TaskEvent) (choiceAnswered, bool) {
 	for index := len(taskEvents) - 1; index >= 0; index-- {
-		if taskEvents[index].Name == agentcontract.TaskEventApprovalHoldOpened {
+		if taskEvents[index].Name == agentcontract.TaskEventConfirmationRequested {
 			return choiceAnswered{}, false
 		}
 		if taskEvents[index].Name != TaskEventChoiceAnswered {
