@@ -19,6 +19,7 @@ type SessionTurn struct {
 
 func (connectorRuntime *ConnectorRuntime) OpenSessionTurn(ctx context.Context, event PlatformInboundEvent, personID string, sendReply ReplySender) *SessionTurn {
 	event = withGatewayDecision(event)
+	connectorRuntime.reuseTheDecisionAboutTheRunThatEnded(event)
 	adapter, errorValue := connectorRuntime.findAdapter(event.Platform)
 	if errorValue != nil {
 		connectorRuntime.logger.Warn("connector.session.adapter_missing", slog.String("platform", event.Platform), slog.String("messageID", event.MessageID), slog.String("error", errorValue.Error()))
@@ -78,6 +79,9 @@ func (sessionTurn *SessionTurn) SettleBesideTheTurnInFlight(ctx context.Context)
 		return false, nil
 	}
 	_, isSettled, errorValue := connectorRuntime.resolveOpenInteractions(ctx, turn)
+	if isSettled {
+		connectorRuntime.heldDecisions.forget(turn.event)
+	}
 	return isSettled, errorValue
 }
 
@@ -88,6 +92,7 @@ func (sessionTurn *SessionTurn) PrepareLaunch(ctx context.Context, launchRequest
 		return withTurnMessage(launchRequest, turn.event, nil), false, nil
 	}
 	ctx = withConnectorEvent(ctx, turn.event)
+	defer connectorRuntime.heldDecisions.forget(turn.event)
 	if result, isHandled, errorValue := connectorRuntime.resolveOpenInteractions(ctx, turn); isHandled {
 		return launchRequest, true, errors.Join(errorValue, turn.unansweredAfter(result))
 	}

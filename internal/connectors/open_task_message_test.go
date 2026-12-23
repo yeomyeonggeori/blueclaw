@@ -148,6 +148,22 @@ func (fixture runningTurnFixture) awaitStopped(t *testing.T) {
 	}
 }
 
+func TestAMessageLeftByTheRunningTurnIsNotJudgedAgainByTheNext(t *testing.T) {
+	fixture := newRunningTurnFixture(t, inboundengagement.AddressingDecision{Target: inboundengagement.AddressingTargetHuman})
+	event := testInboundEvent("message-2")
+	event.Context.ConversationType = "O"
+	if <-fixture.settle(event) {
+		t.Fatal("words meant for a colleague were settled by the agent's work")
+	}
+	fixture.endTurn()
+
+	decision := fixture.connectorRuntime.OpenSessionTurn(context.Background(), event, "person-1", nil).ResolveEngagement(context.Background())
+
+	if decision.ShouldLaunch || fixture.decider.calls() != 1 {
+		t.Fatalf("the message was judged %d times and launched=%v, expected its one judgment to stand", fixture.decider.calls(), decision.ShouldLaunch)
+	}
+}
+
 func TestAMessageTheTurnEndedWithoutReadingIsLeftForTheNextTurn(t *testing.T) {
 	fixture := newRunningTurnFixture(t, addressedToBot())
 	var settled <-chan bool
