@@ -59,7 +59,6 @@ func deciderVerdict(judgment inboundengagement.Judgment) routingVerdict {
 		ShouldRespond:       judgment.Addressing.ShouldRespond,
 		HasRelatesToTask:    judgment.HasRelatesToActiveTask,
 		RelatesToActiveTask: judgment.RelatesToActiveTask,
-		BusyRoute:           string(judgment.BusyRoute),
 		Duty:                duty,
 		ReactionProbability: judgment.ReactionProbability,
 	}

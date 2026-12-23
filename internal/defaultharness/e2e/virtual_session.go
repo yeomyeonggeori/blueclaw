@@ -2999,7 +2999,6 @@ func scenarioChoiceRouterResponse(choiceKey string) string {
 		"taskShape":        "maintenance_task",
 		"level":            "low",
 		"choices":          []string{strings.TrimSpace(choiceKey)},
-		"busyRoute":        string(inboundengagement.BusyRouteNewTask),
 		"responseLanguage": "ko",
 		"reason":           "scripted choice reply classification",
 		"userFacingReply":  "",
@@ -3017,7 +3016,6 @@ func scenarioApprovalRouterResponse(approval string) string {
 		"taskShape":        "maintenance_task",
 		"level":            "low",
 		"approval":         strings.TrimSpace(approval),
-		"busyRoute":        string(inboundengagement.BusyRouteNewTask),
 		"responseLanguage": "ko",
 		"reason":           "scripted approval reply classification",
 		"userFacingReply":  "",
@@ -3066,7 +3064,6 @@ func scenarioTurnRouterResponse(scenario VirtualSessionScenario, virtualTurn Vir
 		"initialToolNames":       appendUniqueScenarioToolNames(scenario.InitialToolNames, requiredEvidence),
 		"initialSkillNames":      scenario.RouterSkillNames,
 		"priorTaskReference":     "none",
-		"busyRoute":              string(inboundengagement.BusyRouteNewTask),
 	}
 	if virtualTurnExpectsEvent(virtualTurn, agentcontract.TaskEventConfirmationReplyClassified) {
 		routerDocument["approval"] = "approve"

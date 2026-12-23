@@ -102,23 +102,6 @@ func TestARootMessageDoesNotContinueAWaitingRunStartedAtRoot(t *testing.T) {
 	}
 }
 
-func TestARootMessageMeetsTheRunningTaskARootMessageStarted(t *testing.T) {
-	connectorRuntime, _, _ := newStubbedTestConnectorRuntime(t)
-	runningAtRoot := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{
-		ConversationID: "direct-1",
-		ReplyTargetID:  "message-report",
-	}, "write the weekly report")
-
-	found, isFound := connectorRuntime.latestRunningConversationTask("person-1", rootMessage("message-stop", "message-stop"))
-	if !isFound || found.TaskRunID != runningAtRoot.TaskRunID {
-		t.Fatalf("a root message did not meet the run another root message started, the run /stop would stop: found=%v %+v", isFound, found)
-	}
-	found, isFound = connectorRuntime.latestRunningConversationTask("person-1", threadReply("message-shorter", "message-report"))
-	if !isFound || found.TaskRunID != runningAtRoot.TaskRunID {
-		t.Fatalf("a reply in the run's thread did not reach it: found=%v %+v", isFound, found)
-	}
-}
-
 func TestARootMessageDoesNotMeetARunStartedInAThread(t *testing.T) {
 	connectorRuntime, _, _ := newStubbedTestConnectorRuntime(t)
 	seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{

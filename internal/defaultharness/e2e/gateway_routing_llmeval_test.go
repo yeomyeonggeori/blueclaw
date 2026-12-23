@@ -36,7 +36,6 @@ type routingExpectation struct {
 	Target              *string `json:"target,omitempty"`
 	ShouldRespond       *bool   `json:"shouldRespond,omitempty"`
 	RelatesToActiveTask *bool   `json:"relatesToActiveTask,omitempty"`
-	BusyRoute           *string `json:"busyRoute,omitempty"`
 	Duty                *string `json:"duty,omitempty"`
 	Reaction            *bool   `json:"reaction,omitempty"`
 }
@@ -78,7 +77,6 @@ type routingVerdict struct {
 	ShouldRespond       bool    `json:"shouldRespond"`
 	HasRelatesToTask    bool    `json:"hasRelatesToActiveTask"`
 	RelatesToActiveTask bool    `json:"relatesToActiveTask"`
-	BusyRoute           string  `json:"busyRoute"`
 	Duty                string  `json:"duty"`
 	ReactionProbability float64 `json:"reactionProbability"`
 }
@@ -345,9 +343,6 @@ func expectedChecks(expectation routingExpectation) []routingCheck {
 	if expectation.RelatesToActiveTask != nil {
 		checks = append(checks, routingCheck{Field: "relatesToActiveTask", Expected: strconv.FormatBool(*expectation.RelatesToActiveTask)})
 	}
-	if expectation.BusyRoute != nil {
-		checks = append(checks, routingCheck{Field: "busyRoute", Expected: *expectation.BusyRoute})
-	}
 	if expectation.Duty != nil {
 		checks = append(checks, routingCheck{Field: "duty", Expected: *expectation.Duty})
 	}
@@ -365,8 +360,6 @@ func actualRoutingValue(field string, verdict routingVerdict) string {
 		return strconv.FormatBool(verdict.ShouldRespond)
 	case "relatesToActiveTask":
 		return strconv.FormatBool(verdict.HasRelatesToTask && verdict.RelatesToActiveTask)
-	case "busyRoute":
-		return verdict.BusyRoute
 	case "duty":
 		return verdict.Duty
 	default:
@@ -398,9 +391,6 @@ func checkRoutingVerdicts(routing routingCase, verdicts []routingVerdict) ([]rou
 func wrongWayErrors(message routingMessage, verdict routingVerdict) []string {
 	errors := []string{}
 	expectation := message.Expect
-	if expectation.BusyRoute != nil && isGentleBusyRoute(*expectation.BusyRoute) && isDestructiveBusyRoute(verdict.BusyRoute) {
-		errors = append(errors, fmt.Sprintf("%q: %s where the truth is %s", message.Text, verdict.BusyRoute, *expectation.BusyRoute))
-	}
 	if expectation.Target != nil && *expectation.Target == "human" && verdict.ShouldRespond {
 		errors = append(errors, fmt.Sprintf("%q: responds to a human-to-human message", message.Text))
 	}
@@ -408,14 +398,6 @@ func wrongWayErrors(message routingMessage, verdict routingVerdict) []string {
 		errors = append(errors, fmt.Sprintf("%q: ignores a message addressed to the agent", message.Text))
 	}
 	return errors
-}
-
-func isGentleBusyRoute(route string) bool {
-	return route == string(inboundengagement.BusyRouteSteer) || route == string(inboundengagement.BusyRouteStatus)
-}
-
-func isDestructiveBusyRoute(route string) bool {
-	return inboundengagement.BusyRoute(route).EndsTheRunningTask()
 }
 
 func isPrimaryRoutingField(field string) bool {

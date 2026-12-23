@@ -48,7 +48,6 @@ var gatewayQuestionNames = []string{
 	QuestionReactionEmoji,
 	QuestionDuty,
 	QuestionRelatesToActiveTask,
-	QuestionBusyRoute,
 	QuestionRemember,
 }
 
@@ -96,10 +95,6 @@ func asksAnyDuty(facts Facts) bool {
 	return false
 }
 
-func asksBusyRoute(facts Facts) bool {
-	return facts.OpenTask != nil
-}
-
 func asksRelatesToActiveTask(facts Facts) bool {
 	return facts.OpenTask != nil || facts.FinishedTask != nil
 }
@@ -130,9 +125,6 @@ func questionsForMessage(facts Facts, message Message, key string) map[string]mo
 	}
 	if asksRelatesToActiveTask(facts) {
 		questions[QuestionRelatesToActiveTask] = relatesToActiveTaskQuestion(about)
-	}
-	if asksBusyRoute(facts) {
-		questions[QuestionBusyRoute] = busyRouteQuestion(about, isChannel(facts))
 	}
 	if asksRemember(facts) {
 		questions[QuestionRemember] = rememberQuestion(about, agentName, message.SenderName, facts.MemoryLayers)
@@ -206,21 +198,4 @@ func relatesToActiveTaskQuestion(about string) model.DecisionQuestion {
 		TrueDescription:  "it is about that task: a correction, an addition, a cancellation, or a question about its progress",
 		FalseDescription: "it is a self-contained new request that has nothing to do with that task",
 	}.Question()
-}
-
-func busyRouteQuestion(about string, canBeLeftUnanswered bool) model.DecisionQuestion {
-	question := model.ChoiceQuestion{
-		Instructions: about + "A task is open (activeTask in the state). Its status says whether it is running or waiting: waiting_approval for a yes or no, waiting_user_input for an answer, and postedQuestion is what it asked. What should happen to it? Natural-language stop requests are ordinary messages, so read them by intent.",
-		OptionDescriptions: map[string]string{
-			string(BusyRouteStatus):  "it asks whether work is happening, asks for progress, or asks about the task or what it is waiting for",
-			string(BusyRouteSteer):   "it corrects or redirects the task without cancelling it, including a change to what a waiting task asked about",
-			string(BusyRouteReplace): "it clearly cancels or replaces the task with a new instruction",
-			string(BusyRouteCancel):  "it asks to stop, cancel, abort, or not continue the task",
-			string(BusyRouteNewTask): "it is independent and should not affect the task",
-		},
-	}
-	if canBeLeftUnanswered {
-		question.OptionDescriptions[string(BusyRouteUnrelated)] = "it should neither start nor alter work"
-	}
-	return question.Question()
 }

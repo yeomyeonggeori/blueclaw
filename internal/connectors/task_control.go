@@ -56,8 +56,7 @@ func (connectorRuntime *ConnectorRuntime) isAboutTheOpenTask(ctx context.Context
 		connectorRuntime.reuseTheDecisionAboutTheRunThatEnded(turn.event)
 		return false
 	}
-	judgment, isDecided := connectorRuntime.decideOnceAboutTheOpenTask(ctx, turn, open.taskRunID())
-	return isDecided && isAboutTheTask(judgment)
+	return connectorRuntime.isWrittenToTheOpenTask(ctx, turn, open.taskRunID())
 }
 
 func (connectorRuntime *ConnectorRuntime) reuseTheDecisionAboutTheRunThatEnded(event PlatformInboundEvent) {
@@ -92,13 +91,6 @@ func (connectorRuntime *ConnectorRuntime) logHeldUndecided(adapter PlatformAdapt
 		slog.Int("attempt", held.failureCount),
 		slog.Bool("waitsForTheRunUndecided", held.hasStoppedDeciding()),
 		slog.String("error", errorValue.Error()))
-}
-
-func taskRunSharesConversationScope(taskRun task.TaskRun, event PlatformInboundEvent) bool {
-	if eventIsThreadReply(event) {
-		return taskRun.SharesThreadWith(placementOf(event))
-	}
-	return taskRun.OriginConversationID == event.ConversationID && !taskRun.OriginIsThread
 }
 
 func isTaskControlActiveStatus(status task.TaskStatus) bool {

@@ -82,13 +82,16 @@ func (agent *Agent) runAlreadyLaunchedForMessage(personID string, sourceReferenc
 	if agent.taskRunStore == nil || messageContext.MessageID == "" {
 		return agentcontract.TaskRun{}, false
 	}
-	return connectors.FindTaskRunBySourceReference(agent.taskRunStore, personID, sourceReference)
+	return connectors.FindTaskRunOfMessage(agent.taskRunStore, personID, sourceReference, messageContext.MessageID)
 }
 
-func (agent *Agent) answerFromRunOfTheSameMessage(ctx context.Context, sessionID acp.SessionId, taskRun agentcontract.TaskRun) (acp.PromptResponse, error) {
+func (agent *Agent) answerFromRunOfTheSameMessage(ctx context.Context, sessionID acp.SessionId, sessionTurn *connectors.SessionTurn, taskRun agentcontract.TaskRun) (acp.PromptResponse, error) {
 	agent.logger.Info("acpsession.prompt.message_already_has_a_run", "sessionID", string(sessionID), "taskRunID", taskRun.TaskRunID)
 	settled, errorValue := agent.awaitSettledRun(ctx, taskRun)
 	if errorValue != nil {
+		return acp.PromptResponse{}, errorValue
+	}
+	if errorValue := sessionTurn.DeliverReplyOfSettledRun(ctx, settled); errorValue != nil {
 		return acp.PromptResponse{}, errorValue
 	}
 	return acp.PromptResponse{StopReason: stopReasonForTaskStatus(settled.Status)}, nil

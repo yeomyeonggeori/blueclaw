@@ -9,19 +9,16 @@ import (
 	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
-	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
 const reclaimsDuringTheRun = 20
 
 func TestAMessageHeldBehindTheRunIsDecidedOnceHoweverOftenItIsReclaimed(t *testing.T) {
-	script := toolBlockedScript()
-	script.busyRoute = inboundengagement.BusyRouteNewTask
-	script.relatesToActiveTask = false
-	fixture := newStopWhileRunningFixture(t, script)
+	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
 	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
+	fixture.gatewayDecider.hearTheRoomTalk()
 	decisionsBefore := fixture.gatewayDecider.calls()
-	fixture.send(t, correctionEvent("message-independent-request", "회의록 정리해줘"))
+	fixture.send(t, saidInARoom("message-independent-request", "회의록 정리해줘"))
 
 	fixture.reclaimTheHeldMessage(t, reclaimsDuringTheRun)
 
@@ -31,20 +28,18 @@ func TestAMessageHeldBehindTheRunIsDecidedOnceHoweverOftenItIsReclaimed(t *testi
 	assertTheTaskIsStillRunning(t, fixture, runningTask)
 	fixture.letTheRunFinish(t, requestFinished)
 	fixture.drainTheInbox(t)
-	fixture.assertTheMessageRanAsItsOwnRequest(t, runningTask, "회의록 정리해줘")
 	if decisions := fixture.gatewayDecider.calls() - decisionsBefore; decisions != 1 {
 		t.Fatalf("the message was decided again about the run it waited behind, %d decisions in all", decisions)
 	}
 }
 
 func TestTwoMessagesHeldBehindTheRunAreNotDecidedAgainAsABurst(t *testing.T) {
-	script := toolBlockedScript()
-	script.relatesToActiveTask = false
-	fixture := newStopWhileRunningFixture(t, script)
+	fixture := newStopWhileRunningFixture(t, toolBlockedScript())
 	runningTask, _ := fixture.startTheUnansweredRequest(t)
+	fixture.gatewayDecider.hearTheRoomTalk()
 	decisionsBefore := fixture.gatewayDecider.calls()
-	fixture.send(t, correctionEvent("message-first-request", "회의록 정리해줘"))
-	fixture.send(t, correctionEvent("message-second-request", "내일 일정 알려줘"))
+	fixture.send(t, saidInARoom("message-first-request", "회의록 정리해줘"))
+	fixture.send(t, saidInARoom("message-second-request", "내일 일정 알려줘"))
 
 	fixture.reclaimTheHeldMessage(t, reclaimsDuringTheRun)
 
@@ -59,7 +54,7 @@ func TestAFailingDecisionAboutTheRunningTaskBacksOffAndStops(t *testing.T) {
 	runningTask, requestFinished := fixture.startTheUnansweredRequest(t)
 	fixture.gatewayDecider.failWith(errors.New("the decision model is unreachable"))
 	decisionsBefore := fixture.gatewayDecider.calls()
-	fixture.send(t, stopRequestEvent())
+	fixture.send(t, saidInARoom("message-undecided", "그만하자"))
 
 	fixture.reclaimTheHeldMessage(t, reclaimsDuringTheRun)
 
@@ -71,8 +66,8 @@ func TestAFailingDecisionAboutTheRunningTaskBacksOffAndStops(t *testing.T) {
 	fixture.gatewayDecider.failWith(nil)
 	fixture.letTheRunFinish(t, requestFinished)
 	fixture.drainTheInbox(t)
-	if !connectorTaskEventsContain(fixture.connectorRuntime, runningTask.TaskRunID, agentcontract.TaskEventTaskBusyMessageAfterFinish, "message-stop-request") {
-		t.Fatalf("the undecided stop was not answered once the run ended: %s", ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
+	if decisions := fixture.gatewayDecider.calls() - decisionsBefore; decisions != connectorMaximumAttemptCount+1 {
+		t.Fatalf("the message was not decided once the run ended, %d decisions in all", decisions)
 	}
 }
 
@@ -95,4 +90,16 @@ func (fixture *stopWhileRunningFixture) assertTheRetriesBackedOff(t *testing.T) 
 			t.Fatalf("retry %d waited %s after %s, the decision did not back off: %v", index+1, delays[index], delays[index-1], delays)
 		}
 	}
+}
+
+func saidInARoom(messageID string, words string) PlatformInboundEvent {
+	event := correctionEvent(messageID, words)
+	event.Context.ConversationType = "O"
+	return event
+}
+
+func (decider *scriptedGatewayDecider) hearTheRoomTalk() {
+	decider.mutex.Lock()
+	defer decider.mutex.Unlock()
+	decider.addressing = inboundengagement.AddressingDecision{Target: inboundengagement.AddressingTargetHuman}
 }

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { channelMessageChangesOf, channelMessagePageOf } from "../src/adapters/buzz/user-session.ts";
 import { DELETE_MESSAGE_KIND, REACTION_KIND, targetKindTag } from "../src/adapters/buzz/deletions.ts";
 import { EDIT_MESSAGE_KIND, STREAM_MESSAGE_KIND, type BuzzEvent } from "../src/adapters/buzz/types.ts";
+import { answersTags } from "../src/event-tags.ts";
 
 const CHANNEL = "channel";
 
@@ -50,6 +51,13 @@ test("an older page continues from the message the reader already has", async ()
 	expect(newest.messages.map((message) => message.body)).toEqual(["message 3", "message 4"]);
 	expect(older.messages.map((message) => message.body)).toEqual(["message 2"]);
 	expect(older.hasMoreBefore).toBe(true);
+});
+
+test("an answer is read back with every message it answers", async () => {
+	const answer = { ...messageAt(1), tags: [["h", CHANNEL], ...answersTags(["question-1", "question-2"])] };
+	const page = await channelMessagePageOf(relayHolding([messageAt(0), answer]), CHANNEL, 2);
+
+	expect(page.messages.map((message) => message.answeredMessageIDs)).toEqual([undefined, ["question-1", "question-2"]]);
 });
 
 test("a deleted message on a full page does not end history", async () => {

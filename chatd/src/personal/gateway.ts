@@ -99,6 +99,7 @@ export type PersonalMessage = {
 	reactions: PersonalReaction[];
 	attachments: PersonalAttachment[];
 	ask?: PersonalAsk;
+	answeredMessageIDs?: string[];
 	isCheckpoint?: boolean;
 	isFailure?: boolean;
 	isRawFailure?: boolean;

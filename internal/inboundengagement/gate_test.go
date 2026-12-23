@@ -78,10 +78,9 @@ func TestResolveReactAndRespond(t *testing.T) {
 
 func TestADirectMessageIsAlwaysAnswered(t *testing.T) {
 	for name, judgment := range map[string]Judgment{
-		"nothing to do or say":  {Addressing: AddressingDecision{Target: AddressingTargetBot, Work: agentcontract.WorkNone}},
-		"a thanks":              {Addressing: AddressingDecision{Target: AddressingTargetBot, ReactionEmoji: "pray"}},
-		"a fact worth keeping":  {Addressing: AddressingDecision{Target: AddressingTargetBot}, RememberLayer: memory.Scope{Kind: memory.ScopeWorkspace}},
-		"beside a running task": {Addressing: AddressingDecision{Target: AddressingTargetBot}, BusyRoute: BusyRouteUnrelated},
+		"nothing to do or say": {Addressing: AddressingDecision{Target: AddressingTargetBot, Work: agentcontract.WorkNone}},
+		"a thanks":             {Addressing: AddressingDecision{Target: AddressingTargetBot, ReactionEmoji: "pray"}},
+		"a fact worth keeping": {Addressing: AddressingDecision{Target: AddressingTargetBot}, RememberLayer: memory.Scope{Kind: memory.ScopeWorkspace}},
 	} {
 		decision := resolveJudgment(context.Background(), directRequest(), judgment)
 		if !decision.ShouldLaunch || decision.IgnoreReason != "" {
@@ -99,13 +98,9 @@ func TestADirectRequestForWorkLaunchesEvenWhenNoWordsAreWanted(t *testing.T) {
 }
 
 func TestADirectMessageAboutTheOpenTaskReachesItEvenWithNothingNewToDo(t *testing.T) {
-	for _, judgment := range []Judgment{
-		{Addressing: AddressingDecision{Target: AddressingTargetBot}, HasRelatesToActiveTask: true, RelatesToActiveTask: true},
-		{Addressing: AddressingDecision{Target: AddressingTargetBot}, BusyRoute: BusyRouteSteer},
-	} {
-		if decision := resolveJudgment(context.Background(), directRequest(), judgment); !decision.ShouldLaunch {
-			t.Fatalf("a correction or answer for the open task was dropped at the gate: %+v from %+v", decision, judgment)
-		}
+	judgment := Judgment{Addressing: AddressingDecision{Target: AddressingTargetBot}, HasRelatesToActiveTask: true, RelatesToActiveTask: true}
+	if decision := resolveJudgment(context.Background(), directRequest(), judgment); !decision.ShouldLaunch {
+		t.Fatalf("a correction or answer for the open task was dropped at the gate: %+v from %+v", decision, judgment)
 	}
 }
 
@@ -149,7 +144,7 @@ func TestALaunchHandsTheHarnessTheWorkTheGatewayJudged(t *testing.T) {
 }
 
 func TestWorkOnAnOpenTaskIsLeftForThePlannerWhoSeesTheGoal(t *testing.T) {
-	steering := Judgment{Addressing: AddressingDecision{Target: AddressingTargetBot, Work: agentcontract.WorkNone}, BusyRoute: BusyRouteSteer}
+	steering := Judgment{Addressing: AddressingDecision{Target: AddressingTargetBot, Work: agentcontract.WorkNone}, HasRelatesToActiveTask: true, RelatesToActiveTask: true}
 	decision := resolveJudgment(context.Background(), directRequest(), steering)
 	if !decision.ShouldLaunch || decision.DecidedWork != "" {
 		t.Fatalf("a message steering an open task decided %+v, expected a launch that leaves the work to the planner", decision)

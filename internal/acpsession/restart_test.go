@@ -163,11 +163,22 @@ func startALaunchThatDies(t *testing.T, taskRunService *task.TaskRunService, lau
 	case <-agenttest.WhenTheTestRunsOut(t):
 		t.Fatal("the launch before the restart never reached the point it dies at")
 	}
-	taskRuns := taskRunService.ListTaskRunByPersonID("person-sample")
-	if len(taskRuns) != 1 {
-		t.Fatalf("the launch before the restart opened %d task runs", len(taskRuns))
+	return theRunOpenedBesideTheProvisioning(t, taskRunService).TaskRunID
+}
+
+func theRunOpenedBesideTheProvisioning(t *testing.T, taskRunService *task.TaskRunService) agentcontract.TaskRun {
+	t.Helper()
+	deadline := agenttest.WhenTheTestRunsOut(t)
+	for {
+		if taskRuns := taskRunService.ListTaskRunByPersonID("person-sample"); len(taskRuns) > 0 {
+			return taskRuns[0]
+		}
+		select {
+		case <-deadline:
+			t.Fatal("the launch before the restart opened no task run")
+		case <-time.After(time.Millisecond):
+		}
 	}
-	return taskRuns[0].TaskRunID
 }
 
 func restartHost(t *testing.T, taskRunService *task.TaskRunService) *restartedHost {

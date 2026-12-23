@@ -41,7 +41,6 @@ type Judgment struct {
 	ReactionProbability    float64
 	HasRelatesToActiveTask bool
 	RelatesToActiveTask    bool
-	BusyRoute              BusyRoute
 	RememberLayer          memory.Scope
 	JudgedRules            []JudgedRuleVerdict
 }
@@ -127,13 +126,6 @@ func (decider DecisionModelDecider) readJudgment(facts Facts, reader answerReade
 	if relatesAnswer, isAnswered := reader.answers[reader.questionKey(QuestionRelatesToActiveTask)]; asksRelatesToActiveTask(facts) && isAnswered {
 		judgment.HasRelatesToActiveTask = true
 		judgment.RelatesToActiveTask = relatesAnswer.IsYes()
-	}
-	if asksBusyRoute(facts) {
-		busyRoute, errorValue := reader.choice(QuestionBusyRoute)
-		if errorValue != nil {
-			return Judgment{}, errorValue
-		}
-		judgment.BusyRoute = BusyRoute(busyRoute)
 	}
 	if asksRemember(facts) {
 		rememberAnswer, errorValue := reader.choiceAnswer(QuestionRemember)

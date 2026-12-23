@@ -120,15 +120,18 @@ func (agent *Agent) settleUndelivered(params json.RawMessage) (any, error) {
 }
 
 func (agent *Agent) deliverReply(ctx context.Context, sessionID acp.SessionId, delivery Delivery, reply connectors.OutboundReply) (string, error) {
-	fileMessageID, errorValue := agent.deliverFiles(ctx, sessionID, delivery, reply.Attachments)
-	if errorValue != nil {
-		return "", errorValue
-	}
 	message := strings.TrimSpace(reply.Message)
-	if message == "" {
-		return fileMessageID, nil
-	}
 	facts := connectors.FactsOfReply(reply)
+	fileDelivery := delivery
+	if message == "" {
+		fileDelivery.Reply = &facts
+	} else {
+		fileDelivery.IsFinal = false
+	}
+	fileMessageID, errorValue := agent.deliverFiles(ctx, sessionID, fileDelivery, reply.Attachments)
+	if errorValue != nil || message == "" {
+		return fileMessageID, errorValue
+	}
 	delivery.Reply = &facts
 	return agent.deliver(ctx, sessionID, delivery, acp.UpdateAgentMessageText(message))
 }

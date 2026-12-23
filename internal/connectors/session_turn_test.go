@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
-	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract/harnesstest"
@@ -105,61 +104,5 @@ func TestSessionTurnGatewayFactsMatchConnectorFactsAndScopeOpenTasks(t *testing.
 	}
 	if !reflect.DeepEqual(rootFacts.Messages, sessionFacts.Messages) || !reflect.DeepEqual(rootFacts.VisibleContext, sessionFacts.VisibleContext) {
 		t.Fatalf("changing thread scope changed the current message facts: messages=%+v context=%+v", rootFacts.Messages, rootFacts.VisibleContext)
-	}
-}
-
-func TestASessionMessageThatStopsTheRunningTaskIsSettledWhileItRuns(t *testing.T) {
-	connectorRuntime, _, harness := newStubbedTestConnectorRuntime(t)
-	harness.BusyRoute = inboundengagement.BusyRouteCancel
-	harness.IsActiveTaskFollowUp = true
-	harness.Reply = "진행 중인 작업을 멈췄습니다."
-	running := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1", ReplyTargetID: "reply-target-1"}, "메시지 앱 정리")
-	event := testInboundEvent("message-stop-words")
-	isRootMessage := false
-	event.IsThread = &isRootMessage
-	event.Prompt = "그만해"
-	replies := []OutboundReply{}
-	sessionTurn := connectorRuntime.OpenSessionTurn(context.Background(), event, "person-1", func(_ context.Context, _ ReplyTarget, reply OutboundReply) (string, error) {
-		replies = append(replies, reply)
-		return "dispatch-1", nil
-	})
-
-	isSettled, errorValue := sessionTurn.SettleBesideTheTurnInFlight(context.Background())
-
-	if errorValue != nil || !isSettled {
-		t.Fatalf("a stop said in words while the run works has to be settled then, not after the run: settled=%v error=%v", isSettled, errorValue)
-	}
-	if stopped, _ := connectorRuntime.taskRunService.FindTaskRun(running.TaskRunID); stopped.Status != task.TaskStatusCancelled {
-		t.Fatalf("the running task has to stop, got %q", stopped.Status)
-	}
-	if len(replies) != 1 {
-		t.Fatalf("the person is told once that it stopped, got %+v", replies)
-	}
-	if runs := connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 {
-		t.Fatalf("a stop starts no task of its own, got %d runs", len(runs))
-	}
-}
-
-func TestASessionMessageForOtherWorkWaitsForTheTurnInFlight(t *testing.T) {
-	connectorRuntime, _, harness := newStubbedTestConnectorRuntime(t)
-	harness.BusyRoute = inboundengagement.BusyRouteNewTask
-	harness.IsActiveTaskFollowUp = true
-	running := seedRunningTaskRun(t, connectorRuntime.taskRunService, task.TaskRunOrigin{ConversationID: "direct-1", ReplyTargetID: "reply-target-1"}, "메시지 앱 정리")
-	event := testInboundEvent("message-other-work")
-	isRootMessage := false
-	event.IsThread = &isRootMessage
-	event.Prompt = "내일 일정도 알려줘"
-	sessionTurn := connectorRuntime.OpenSessionTurn(context.Background(), event, "person-1", func(context.Context, ReplyTarget, OutboundReply) (string, error) {
-		t.Fatal("work that waits for the running task is not answered beside it")
-		return "", nil
-	})
-
-	isSettled, errorValue := sessionTurn.SettleBesideTheTurnInFlight(context.Background())
-
-	if errorValue != nil || isSettled {
-		t.Fatalf("other work runs as its own turn once the running one ends: settled=%v error=%v", isSettled, errorValue)
-	}
-	if stillRunning, _ := connectorRuntime.taskRunService.FindTaskRun(running.TaskRunID); stillRunning.Status != task.TaskStatusRunning {
-		t.Fatalf("the running task is left alone, got %q", stillRunning.Status)
 	}
 }

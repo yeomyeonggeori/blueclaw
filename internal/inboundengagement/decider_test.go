@@ -63,7 +63,6 @@ func defaultAnswers() *answeringModel {
 			QuestionReaction:      ReactionOptionNone,
 			QuestionReactionEmoji: "eyes",
 			QuestionDuty:          DutyOptionNone,
-			QuestionBusyRoute:     string(BusyRouteSteer),
 		},
 		noul:                map[string]float64{QuestionShouldRespond: 1},
 		reactionProbability: 0.9,
@@ -124,7 +123,7 @@ func TestADirectMessageWithoutADecisionModelIsAnError(t *testing.T) {
 func TestAMessageNeedsAnAnswerOnlyToTheQuestionsItsFactsMakeRelevant(t *testing.T) {
 	direct := []string{"m1.reaction", "m1.reactionEmoji", "m1.work"}
 	addressing := append([]string{"m1.shouldRespond", "m1.target"}, direct...)
-	openTask := []string{"m1.busyRoute", "m1.relatesToActiveTask"}
+	openTask := []string{"m1.relatesToActiveTask"}
 	testCases := []struct {
 		name     string
 		facts    Facts
@@ -139,7 +138,7 @@ func TestAMessageNeedsAnAnswerOnlyToTheQuestionsItsFactsMakeRelevant(t *testing.
 		{"channel, not mentioned, duties", withDuties(messageFacts("O", false, "a")), append([]string{"m1.duty"}, addressing...)},
 		{"channel, mentioned, a running task", withOpenTask(messageFacts("O", true, "a"), "running"), append(append([]string{}, addressing...), openTask...)},
 		{"channel, mentioned, a finished task", withFinishedTask(messageFacts("O", true, "a")), append([]string{"m1.relatesToActiveTask"}, addressing...)},
-		{"direct burst, a running task", withOpenTask(messageFacts("D", false, "a", "b"), "running"), []string{"m1.busyRoute", "m1.reaction", "m1.reactionEmoji", "m1.relatesToActiveTask", "m1.work", "m2.busyRoute", "m2.reaction", "m2.reactionEmoji", "m2.relatesToActiveTask", "m2.work"}},
+		{"direct burst, a running task", withOpenTask(messageFacts("D", false, "a", "b"), "running"), []string{"m1.reaction", "m1.reactionEmoji", "m1.relatesToActiveTask", "m1.work", "m2.reaction", "m2.reactionEmoji", "m2.relatesToActiveTask", "m2.work"}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -221,31 +220,13 @@ func stateOf(t *testing.T, facts Facts) string {
 	return string(document)
 }
 
-func TestTheBusyRouteOffersTheSameSixRoutesForARunningAndAWaitingTask(t *testing.T) {
-	question := busyRouteQuestion("", true)
-
-	criteria, isDescribed := question.Criteria.(map[string]string)
-	if !isDescribed || len(criteria) != len(BusyRouteNames) {
-		t.Fatalf("expected a description for each of %v, got %+v", BusyRouteNames, question.Criteria)
-	}
-	for _, routeName := range BusyRouteNames {
-		if criteria[routeName] == "" {
-			t.Fatalf("route %s has no description", routeName)
-		}
-	}
-	if !strings.Contains(question.Instructions, "waiting_approval") || !strings.Contains(question.Instructions, "postedQuestion") {
-		t.Fatalf("the wording does not read a waiting task: %s", question.Instructions)
-	}
-}
-
 func TestADirectMessageIsNeverOfferedToBeLeftUnanswered(t *testing.T) {
 	decisionModel := defaultAnswers()
 
 	judgments := decideWith(t, decisionModel, withOpenTask(messageFacts("D", false, "고마워"), "running"))
 
-	criteria, _ := decisionModel.requests[0].Questions["m1.busyRoute"].Criteria.(map[string]string)
-	if _, isOffered := criteria[string(BusyRouteUnrelated)]; isOffered || len(criteria) == 0 {
-		t.Fatalf("a direct message beside a running task was offered %+v, one of which answers nobody", criteria)
+	if _, isAsked := decisionModel.requests[0].Questions["m1."+QuestionShouldRespond]; isAsked {
+		t.Fatal("whether to answer a direct message is not a question")
 	}
 	if !judgments[0].Addressing.ShouldRespond {
 		t.Fatalf("a direct message is always answered: %+v", judgments[0])
@@ -307,22 +288,13 @@ func TestADutyMatchCarriesItsNameAndBoundedConfidence(t *testing.T) {
 
 func TestTheOpenTaskAnswersAreReadIntoTheJudgment(t *testing.T) {
 	decisionModel := defaultAnswers()
-	decisionModel.choices[QuestionBusyRoute] = string(BusyRouteStatus)
 	decisionModel.noul[QuestionRelatesToActiveTask] = 1
 
 	judgments := decideWith(t, decisionModel, withOpenTask(messageFacts("D", false, "아직이야?"), "waiting_approval"))
 
 	judgment := judgments[0]
-	if judgment.BusyRoute != BusyRouteStatus || !judgment.HasRelatesToActiveTask || !judgment.RelatesToActiveTask {
-		t.Fatalf("expected status and a relation, got %+v", judgment)
-	}
-}
-
-func TestAFinishedTaskAsksNoBusyRoute(t *testing.T) {
-	judgments := decideWith(t, defaultAnswers(), withFinishedTask(messageFacts("D", false, "그 표 엑셀로도 줘")))
-
-	if judgments[0].BusyRoute != "" || !judgments[0].HasRelatesToActiveTask {
-		t.Fatalf("expected a relation and no route, got %+v", judgments[0])
+	if !judgment.HasRelatesToActiveTask || !judgment.RelatesToActiveTask {
+		t.Fatalf("expected a relation, got %+v", judgment)
 	}
 }
 

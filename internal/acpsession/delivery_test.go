@@ -43,9 +43,22 @@ func connectorRepliesRecorded(t *testing.T, taskRunService *task.TaskRunService,
 
 func promptInThread(t *testing.T, connection *acp.ClientSideConnection, sessionID acp.SessionId, replyTargetID string) {
 	t.Helper()
+	if errorValue := askInThread(connection, sessionID, replyTargetID); errorValue != nil {
+		t.Fatalf("prompt: %v", errorValue)
+	}
+}
+
+func promptLeftUnanswered(t *testing.T, connection *acp.ClientSideConnection, sessionID acp.SessionId, replyTargetID string) {
+	t.Helper()
+	if errorValue := askInThread(connection, sessionID, replyTargetID); errorValue == nil {
+		t.Fatal("a message nobody answered was reported handled, so the relay forgets it")
+	}
+}
+
+func askInThread(connection *acp.ClientSideConnection, sessionID acp.SessionId, replyTargetID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, errorValue := connection.Prompt(ctx, acp.PromptRequest{
+	_, errorValue := connection.Prompt(ctx, acp.PromptRequest{
 		SessionId: sessionID,
 		Prompt:    []acp.ContentBlock{acp.TextBlock("박예시한테 DM 보내줘")},
 		Meta: map[string]any{MessageMetaKey: map[string]any{
@@ -53,9 +66,8 @@ func promptInThread(t *testing.T, connection *acp.ClientSideConnection, sessionI
 			"replyTargetID": replyTargetID,
 			"context":       map[string]any{"conversationType": "dm"},
 		}},
-	}); errorValue != nil {
-		t.Fatalf("prompt: %v", errorValue)
-	}
+	})
+	return errorValue
 }
 
 func TestAReplyIsRecordedSentOnceWithTheMessageTheRelayPosted(t *testing.T) {
@@ -135,7 +147,7 @@ func TestAReplyWhoseFileTheRelayCouldNotPostIsRecordedUndelivered(t *testing.T) 
 	})
 	sessionID := openSessionForTest(t, connection, sessionMeta("sample@example.test", "conversation-1"))
 
-	promptInThread(t, connection, sessionID, "buzz:conversation-1:message-7")
+	promptLeftUnanswered(t, connection, sessionID, "buzz:conversation-1:message-7")
 
 	if sent := connectorRepliesRecorded(t, taskRunService, answered.TaskRunID, agentcontract.TaskEventConnectorReplySent); len(sent) != 0 {
 		t.Fatalf("a file the relay could not post is recorded as sent: %+v", sent)
@@ -160,7 +172,7 @@ func TestAReplyTheRelayCouldNotPostIsRecordedUndeliveredNotSent(t *testing.T) {
 	})
 	sessionID := openSessionForTest(t, connection, sessionMeta("sample@example.test", "conversation-1"))
 
-	promptInThread(t, connection, sessionID, "buzz:conversation-1:message-7")
+	promptLeftUnanswered(t, connection, sessionID, "buzz:conversation-1:message-7")
 
 	if sent := connectorRepliesRecorded(t, taskRunService, answered.TaskRunID, agentcontract.TaskEventConnectorReplySent); len(sent) != 0 {
 		t.Fatalf("a reply the relay could not post is recorded as sent: %+v", sent)
@@ -185,7 +197,7 @@ func TestAReplyTheRelayNeverReportsOnIsRecordedUndelivered(t *testing.T) {
 	connection := connectAgentTo(t, agent, client)
 	sessionID := openSessionForTest(t, connection, sessionMeta("sample@example.test", "conversation-1"))
 
-	promptInThread(t, connection, sessionID, "buzz:conversation-1:message-7")
+	promptLeftUnanswered(t, connection, sessionID, "buzz:conversation-1:message-7")
 
 	if sent := connectorRepliesRecorded(t, taskRunService, answered.TaskRunID, agentcontract.TaskEventConnectorReplySent); len(sent) != 0 {
 		t.Fatalf("a reply nobody confirmed is recorded as sent: %+v", sent)

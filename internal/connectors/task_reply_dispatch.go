@@ -63,14 +63,25 @@ func (connectorRuntime *ConnectorRuntime) dispatchTaskReply(
 ) (ConnectorRuntimeResult, error) {
 	taskRunID := turnResult.TaskRun.TaskRunID
 	decision := decideTaskReply(turnResult, connectorRuntime.taskRunWasCancelled(taskRunID), connectorRuntime.agentAlreadyReplied(taskRunID, event), connectorRuntime.hasPendingHold(taskRunID))
-	if decision.Kind == taskReplyDecisionSuppressCancelled && connectorRuntime.taskRunWasStoppedInItsThread(taskRunID) {
+	if decision.Kind == taskReplyDecisionSuppressCancelled && (connectorRuntime.taskRunWasStoppedInItsThread(taskRunID) || !isMultiPersonConversation(event)) {
 		decision = taskReplyDecision{Kind: taskReplyDecisionSendStopped, Reason: task.CancelReasonStoppedInItsThread}
 	}
 	result := connectorRuntime.carryOutTaskReply(ctx, platform, event, replyTarget, turnResult, decision, sendReply)
+	result.isAnsweredElsewhere = decision.isAnsweredElsewhere(turnResult)
 	if decision.leavesTheRequesterAnswered(turnResult, result) {
 		connectorRuntime.clearEngagedAckReaction(ctx, platform, adapter, event, engagedAckEmojiName)
 	}
 	return result, nil
+}
+
+func (decision taskReplyDecision) isAnsweredElsewhere(turnResult agentcontract.AgentTurnResult) bool {
+	switch decision.Kind {
+	case taskReplyDecisionSuppressDelivered, taskReplyDecisionSuppressSuperseded, taskReplyDecisionSuppressParked:
+		return true
+	case taskReplyDecisionSuppressRequested:
+		return turnResult.TaskRun.Status == task.TaskStatusCompleted
+	}
+	return false
 }
 
 func (decision taskReplyDecision) leavesTheRequesterAnswered(turnResult agentcontract.AgentTurnResult, result ConnectorRuntimeResult) bool {

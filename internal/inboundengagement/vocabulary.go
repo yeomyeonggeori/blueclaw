@@ -39,30 +39,6 @@ type AddressingDecision struct {
 	DutyConfidence float64
 }
 
-type BusyRoute string
-
-const (
-	BusyRouteStatus    BusyRoute = "status"
-	BusyRouteSteer     BusyRoute = "steer"
-	BusyRouteReplace   BusyRoute = "replace"
-	BusyRouteCancel    BusyRoute = "cancel"
-	BusyRouteNewTask   BusyRoute = "new_task"
-	BusyRouteUnrelated BusyRoute = "unrelated"
-)
-
-func (route BusyRoute) EndsTheRunningTask() bool {
-	return route == BusyRouteReplace || route == BusyRouteCancel
-}
-
-func (route BusyRoute) WaitsForTheRunningTask() bool {
-	return route == BusyRouteNewTask
-}
-
-var BusyRouteNames = []string{
-	string(BusyRouteStatus), string(BusyRouteSteer), string(BusyRouteReplace),
-	string(BusyRouteCancel), string(BusyRouteNewTask), string(BusyRouteUnrelated),
-}
-
 const (
 	QuestionTarget              = "target"
 	QuestionShouldRespond       = "shouldRespond"
@@ -71,7 +47,6 @@ const (
 	QuestionReactionEmoji       = "reactionEmoji"
 	QuestionDuty                = "duty"
 	QuestionRelatesToActiveTask = "relatesToActiveTask"
-	QuestionBusyRoute           = "busyRoute"
 
 	ReactionOptionNone  = "none"
 	ReactionOptionReact = "react"

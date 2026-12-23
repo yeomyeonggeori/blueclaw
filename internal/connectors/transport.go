@@ -42,6 +42,8 @@ type ReplyFacts struct {
 	FailureNotice   agentcontract.FailureNotice   `json:"failureNotice,omitempty"`
 	IsRawFailure    bool                          `json:"isRawFailure,omitempty"`
 	Interaction     *AskInteraction               `json:"interaction,omitempty"`
+
+	AnsweredMessageIDs []string `json:"answeredMessageIDs,omitempty"`
 }
 
 func FactsOfReply(reply OutboundReply) ReplyFacts {
@@ -54,6 +56,8 @@ func FactsOfReply(reply OutboundReply) ReplyFacts {
 		FailureNotice:   reply.FailureNotice,
 		IsRawFailure:    isRawFailureNotice(reply.FailureNotice),
 		Interaction:     reply.Interaction,
+
+		AnsweredMessageIDs: reply.AnsweredMessageIDs,
 	}
 }
 

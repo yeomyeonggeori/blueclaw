@@ -12,7 +12,6 @@ import (
 
 type scriptedGatewayDecider struct {
 	addressing          inboundengagement.AddressingDecision
-	busyRoute           inboundengagement.BusyRoute
 	relatesToActiveTask bool
 	rememberLayer       memory.Scope
 	judgedRules         []inboundengagement.JudgedRuleVerdict
@@ -31,7 +30,7 @@ func (decider *scriptedGatewayDecider) Decide(_ context.Context, facts inbounden
 	if decider.errorValue != nil {
 		return nil, decider.errorValue
 	}
-	judgments := judgmentsFor(facts, decider.addressing, decider.busyRoute, decider.relatesToActiveTask)
+	judgments := judgmentsFor(facts, decider.addressing, decider.relatesToActiveTask)
 	for index := range judgments {
 		judgments[index].RememberLayer = decider.rememberLayer
 		judgments[index].JudgedRules = decider.judgedRules
@@ -68,12 +67,11 @@ func (decider *scriptedGatewayDecider) decidedPrompt(prompt string) (inboundenga
 	return inboundengagement.Facts{}, false
 }
 
-func judgmentsFor(facts inboundengagement.Facts, addressing inboundengagement.AddressingDecision, busyRoute inboundengagement.BusyRoute, relatesToActiveTask bool) []inboundengagement.Judgment {
+func judgmentsFor(facts inboundengagement.Facts, addressing inboundengagement.AddressingDecision, relatesToActiveTask bool) []inboundengagement.Judgment {
 	judgments := []inboundengagement.Judgment{}
 	for _, message := range facts.Messages {
 		judgment := inboundengagement.Judgment{MessageID: message.MessageID, Addressing: addressing}
 		if facts.OpenTask != nil {
-			judgment.BusyRoute = busyRoute
 		}
 		if facts.OpenTask != nil || facts.FinishedTask != nil {
 			judgment.HasRelatesToActiveTask = true
@@ -87,7 +85,6 @@ func judgmentsFor(facts inboundengagement.Facts, addressing inboundengagement.Ad
 type scriptedHarness struct {
 	*harnesstest.Harness
 	AddressingDecision   inboundengagement.AddressingDecision
-	BusyRoute            inboundengagement.BusyRoute
 	IsActiveTaskFollowUp bool
 }
 
@@ -102,9 +99,9 @@ func harnessGateway(harness agentcontract.Harness) harnessGatewayDecider {
 func (decider harnessGatewayDecider) Decide(_ context.Context, facts inboundengagement.Facts, _ agentcontract.LLMCallObserver) ([]inboundengagement.Judgment, error) {
 	scripted, isScripted := decider.harness.(*scriptedHarness)
 	if !isScripted {
-		return judgmentsFor(facts, addressedToBot(), "", false), nil
+		return judgmentsFor(facts, addressedToBot(), false), nil
 	}
-	return judgmentsFor(facts, scriptedAddressingOrAddressedToBot(scripted.AddressingDecision), scripted.BusyRoute, scripted.IsActiveTaskFollowUp), nil
+	return judgmentsFor(facts, scriptedAddressingOrAddressedToBot(scripted.AddressingDecision), scripted.IsActiveTaskFollowUp), nil
 }
 
 func scriptedAddressingOrAddressedToBot(addressing inboundengagement.AddressingDecision) inboundengagement.AddressingDecision {

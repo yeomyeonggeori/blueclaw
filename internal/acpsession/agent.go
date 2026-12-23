@@ -256,17 +256,17 @@ func (agent *Agent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 		return acp.PromptResponse{}, errorValue
 	}
 	defer releaseMessage()
-	if taskRun, isLaunched := agent.runAlreadyLaunchedForMessage(launchRequest.RequesterPersonID, launchRequest.SourceReference, messageContext); isLaunched {
-		return agent.answerFromRunOfTheSameMessage(ctx, request.SessionId, taskRun)
-	}
-	steps.reached("claim_message")
 	delivery := Delivery{DeliveryID: newRandomIdentifier(), ReplyTargetID: launchRequest.ReplyTargetID}
 	defer agent.tellDeliveryEnded(ctx, delivery)
 	sessionTurn := agent.sessionTurns.OpenSessionTurn(ctx, inboundEventOf(messageContext, launchRequest), launchRequest.RequesterPersonID, agent.replySenderForDelivery(request.SessionId, delivery.DeliveryID))
 	defer sessionTurn.EndProgress()
+	if taskRun, isLaunched := agent.runAlreadyLaunchedForMessage(launchRequest.RequesterPersonID, launchRequest.SourceReference, messageContext); isLaunched {
+		return agent.answerFromRunOfTheSameMessage(ctx, request.SessionId, sessionTurn, taskRun)
+	}
+	steps.reached("claim_message")
 	steps.reached("open_session_turn")
 	if answer := sessionTurn.AnswerParkedQuestion(ctx); answer.IsAnswer {
-		return agent.promptAnsweredAParkedQuestion(ctx, request.SessionId, session.context, answer, delivery), nil
+		return agent.promptAnsweredAParkedQuestion(ctx, request.SessionId, session.context, messageContext.MessageID, answer, delivery)
 	}
 	steps.reached("settle_controls_and_parked_questions")
 	sessionTurn.ShowProgressBeforeAddressing(ctx)
@@ -291,11 +291,14 @@ func (agent *Agent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 	return agent.launchTurn(ctx, request.SessionId, sessionTurn, launchRequest)
 }
 
-func (agent *Agent) promptAnsweredAParkedQuestion(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext, answer connectors.ParkedAnswer, delivery Delivery) acp.PromptResponse {
-	if answer.ShouldResume {
-		agent.resumeParkedRun(ctx, sessionID, sessionContext, answer, delivery)
+func (agent *Agent) promptAnsweredAParkedQuestion(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext, messageID string, answer connectors.ParkedAnswer, delivery Delivery) (acp.PromptResponse, error) {
+	if !answer.ShouldResume {
+		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}
-	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}
+	if errorValue := agent.resumeParkedRun(ctx, sessionID, sessionContext, messageID, answer, delivery); errorValue != nil {
+		return acp.PromptResponse{}, errorValue
+	}
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 }
 
 func (agent *Agent) launchTurn(ctx context.Context, sessionID acp.SessionId, sessionTurn *connectors.SessionTurn, launchRequest agentruntime.TaskLaunchRequest) (acp.PromptResponse, error) {
@@ -304,14 +307,10 @@ func (agent *Agent) launchTurn(ctx context.Context, sessionID acp.SessionId, ses
 		return acp.PromptResponse{}, errorValue
 	}
 	turnResult := launchResult.TurnResult
-	agent.deliverTurnReply(ctx, sessionID, sessionTurn, turnResult)
-	return acp.PromptResponse{StopReason: stopReasonForTaskStatus(turnResult.TaskRun.Status)}, nil
-}
-
-func (agent *Agent) deliverTurnReply(ctx context.Context, sessionID acp.SessionId, sessionTurn *connectors.SessionTurn, turnResult agentcontract.AgentTurnResult) {
 	if errorValue := sessionTurn.DeliverReply(ctx, turnResult); errorValue != nil {
-		agent.logger.Warn("acpsession.reply.undelivered", "sessionID", string(sessionID), "taskRunID", turnResult.TaskRun.TaskRunID, "error", errorValue.Error())
+		return acp.PromptResponse{}, errorValue
 	}
+	return acp.PromptResponse{StopReason: stopReasonForTaskStatus(turnResult.TaskRun.Status)}, nil
 }
 
 func (agent *Agent) session(sessionID acp.SessionId) (openSession, bool) {

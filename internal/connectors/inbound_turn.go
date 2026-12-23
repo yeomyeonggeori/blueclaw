@@ -40,6 +40,8 @@ type inboundTurn struct {
 
 	stopProgress      func()
 	isProgressStarted bool
+	hasSpoken         bool
+	sendingFailure    error
 }
 
 func (connectorRuntime *ConnectorRuntime) showTurnProgress(ctx context.Context, turn *inboundTurn) {

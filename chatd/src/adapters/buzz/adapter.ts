@@ -49,7 +49,7 @@ import {
 } from "./user-session.ts";
 import { answeredChoiceOf, resolvedTag } from "./ask-tags.ts";
 import type { AnsweredChoice } from "../../choice.ts";
-import { tagsOf } from "../../event-tags.ts";
+import { tagsOf, typingStoppedTag } from "../../event-tags.ts";
 import { catchUpIntervalMilliseconds, messagesSentSince } from "./catch-up.ts";
 import { publisherClockAllowanceSeconds } from "./publisher-clock.ts";
 import { clockSeconds, deliveredMessagesInMemory, type DeliveredMessages } from "../../delivered-messages.ts";
@@ -916,8 +916,16 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 	async removeReaction(): Promise<void> {}
 
 	async startTyping(threadId: string, _status?: string): Promise<void> {
+		await this.signalTyping(threadId, []);
+	}
+
+	async stopTyping(threadId: string): Promise<void> {
+		await this.signalTyping(threadId, [typingStoppedTag()]);
+	}
+
+	private async signalTyping(threadId: string, stateTags: string[][]): Promise<void> {
 		const decoded = this.decodeThreadId(threadId);
-		const tags: string[][] = [["h", decoded.channelId]];
+		const tags: string[][] = [["h", decoded.channelId], ...stateTags];
 		if (decoded.rootEventId) tags.push(["e", decoded.rootEventId, "", "root"]);
 		await this.relay.publish(TYPING_INDICATOR_KIND, "", tags).catch(() => void 0);
 	}
