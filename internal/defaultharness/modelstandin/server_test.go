@@ -17,7 +17,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalreply"
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/memory"
-	"github.com/yeomyeonggeori/blueclaw/internal/stoprequest"
 	"github.com/yeomyeonggeori/bluecollar/llmcalls"
 	"github.com/yeomyeonggeori/bluememo"
 	"github.com/yeomyeonggeori/bluememo/bluememotest"
@@ -296,16 +295,6 @@ func TestAnApprovalReplyNoScriptDecidedIsRefused(t *testing.T) {
 		t.Fatal("expected a reply nobody scripted to fail")
 	}
 	running.mustHaveRefused(t, `a reply no script decided was read as an answer to an approval question: "응 보내줘"`)
-}
-
-func TestAMessageDuringTheWorkNeedsNoScriptBecauseTheStandInStopsNothing(t *testing.T) {
-	running := startStandIn(t)
-
-	asksToStop, errorValue := stoprequest.NewDecisionModelReader(running.decisionModel()).AsksToStop(context.Background(), "보고서 작성", "그만해", nil)
-
-	if errorValue != nil || asksToStop {
-		t.Fatalf("the stand-in read a stop nobody scripted: %v, %v", asksToStop, errorValue)
-	}
 }
 
 func TestATurnNoScriptDecidedIsRefused(t *testing.T) {

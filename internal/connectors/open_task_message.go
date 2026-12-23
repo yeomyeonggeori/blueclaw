@@ -39,11 +39,18 @@ func (connectorRuntime *ConnectorRuntime) isWrittenToTheOpenTask(ctx context.Con
 	return isDecided && inboundengagement.IsWrittenToTheAgent(engagementRequestForEvent(turn.event), judgment)
 }
 
+func (connectorRuntime *ConnectorRuntime) isToldToStop(ctx context.Context, turn *inboundTurn, taskRunID string) bool {
+	judgment, isDecided := connectorRuntime.decideOnceAboutTheOpenTask(ctx, turn, taskRunID)
+	return isDecided && judgment.AsksToStop
+}
+
 func (connectorRuntime *ConnectorRuntime) isReadByTheRunningTurn(ctx context.Context, turn *inboundTurn, runningTask task.TaskRun) bool {
 	turnEnded := connectorRuntime.taskRunService.LiveTurnEnded(runningTask.TaskRunID)
 	event := connectorRuntime.withAttachmentMaterials(ctx, turn.adapter, turn.event, runningTask.RequesterPersonID)
 	connectorRuntime.writeIntoTheTurn(runningTask.TaskRunID, event)
-	connectorRuntime.stopTheWorkIfAsked(ctx, event, runningTask)
+	if connectorRuntime.isToldToStop(ctx, turn, runningTask.TaskRunID) {
+		connectorRuntime.stopTheWork(runningTask, event)
+	}
 	select {
 	case <-turnEnded:
 	case <-ctx.Done():
@@ -189,6 +196,7 @@ var eventsThatReportNoProgress = []string{
 	agentcontract.TaskEventTaskCreated,
 	agentcontract.TaskEventTaskRunning,
 	agentcontract.TaskEventLLMCall,
+	agentcontract.TaskEventTaskSteerRequested,
 }
 
 func (connectorRuntime *ConnectorRuntime) activeTaskEventSummary(taskRunID string) string {

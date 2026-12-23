@@ -82,6 +82,11 @@ func withOpenTask(facts Facts, status string) Facts {
 	return facts
 }
 
+func withRunningTask(facts Facts) Facts {
+	facts.OpenTask = &TaskFacts{Prompt: "매출표를 만들어줘", Status: "running"}
+	return facts
+}
+
 func withFinishedTask(facts Facts) Facts {
 	facts.FinishedTask = &TaskFacts{Prompt: "매출표를 만들어줘", Status: "completed"}
 	return facts
@@ -124,21 +129,22 @@ func TestAMessageNeedsAnAnswerOnlyToTheQuestionsItsFactsMakeRelevant(t *testing.
 	direct := []string{"m1.reaction", "m1.reactionEmoji", "m1.work"}
 	addressing := append([]string{"m1.shouldRespond", "m1.target"}, direct...)
 	openTask := []string{"m1.relatesToActiveTask"}
+	runningTask := append([]string{"m1.asksToStop"}, openTask...)
 	testCases := []struct {
 		name     string
 		facts    Facts
 		expected []string
 	}{
-		{"direct, a running task", withOpenTask(messageFacts("D", false, "a"), "running"), append(append([]string{}, direct...), openTask...)},
+		{"direct, a running task", withRunningTask(messageFacts("D", false, "a")), append(append([]string{}, direct...), runningTask...)},
 		{"direct, a task waiting for approval", withOpenTask(messageFacts("D", false, "a"), "waiting_approval"), append(append([]string{}, direct...), openTask...)},
 		{"direct, a task waiting for an answer", withOpenTask(messageFacts("D", false, "a"), "waiting_user_input"), append(append([]string{}, direct...), openTask...)},
 		{"direct, a finished task", withFinishedTask(messageFacts("D", false, "a")), append([]string{"m1.relatesToActiveTask"}, direct...)},
 		{"channel, mentioned, nothing open", withDuties(messageFacts("O", true, "a")), addressing},
 		{"channel, not mentioned, no duties", messageFacts("O", false, "a"), addressing},
 		{"channel, not mentioned, duties", withDuties(messageFacts("O", false, "a")), append([]string{"m1.duty"}, addressing...)},
-		{"channel, mentioned, a running task", withOpenTask(messageFacts("O", true, "a"), "running"), append(append([]string{}, addressing...), openTask...)},
+		{"channel, mentioned, a running task", withRunningTask(messageFacts("O", true, "a")), append(append([]string{}, addressing...), runningTask...)},
 		{"channel, mentioned, a finished task", withFinishedTask(messageFacts("O", true, "a")), append([]string{"m1.relatesToActiveTask"}, addressing...)},
-		{"direct burst, a running task", withOpenTask(messageFacts("D", false, "a", "b"), "running"), []string{"m1.reaction", "m1.reactionEmoji", "m1.relatesToActiveTask", "m1.work", "m2.reaction", "m2.reactionEmoji", "m2.relatesToActiveTask", "m2.work"}},
+		{"direct burst, a running task", withRunningTask(messageFacts("D", false, "a", "b")), []string{"m1.asksToStop", "m1.reaction", "m1.reactionEmoji", "m1.relatesToActiveTask", "m1.work", "m2.asksToStop", "m2.reaction", "m2.reactionEmoji", "m2.relatesToActiveTask", "m2.work"}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -295,6 +301,18 @@ func TestTheOpenTaskAnswersAreReadIntoTheJudgment(t *testing.T) {
 	judgment := judgments[0]
 	if !judgment.HasRelatesToActiveTask || !judgment.RelatesToActiveTask {
 		t.Fatalf("expected a relation, got %+v", judgment)
+	}
+}
+
+func TestAStopIsReadOnlyForWorkThatIsNotWaitingOnItsOwnQuestion(t *testing.T) {
+	decisionModel := defaultAnswers()
+	decisionModel.noul[QuestionAsksToStop] = 1
+
+	if judgments := decideWith(t, decisionModel, withRunningTask(messageFacts("D", false, "그만해"))); !judgments[0].AsksToStop {
+		t.Fatalf("a stop said to running work was not read as one: %+v", judgments[0])
+	}
+	if judgments := decideWith(t, decisionModel, withOpenTask(messageFacts("D", false, "그만해"), "waiting_approval")); judgments[0].AsksToStop {
+		t.Fatalf("an answer to a posted question was read as a stop: %+v", judgments[0])
 	}
 }
 

@@ -5,6 +5,7 @@ package connectors
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/agenttest"
 	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
@@ -79,8 +80,8 @@ func taskEventCount(connectorRuntime *ConnectorRuntime, taskRunID string, eventN
 	return count
 }
 
-func TestAMessageInTheThreadGoesToTheRunningTurnWithoutBeingSorted(t *testing.T) {
-	for _, words := range []string{"PDF 말고 HTML로 해 줘", "그만해", "다 됐어?", "내일 일정도 알려줘"} {
+func TestAMessageInTheThreadGoesToTheRunningTurnAndStartsNoOther(t *testing.T) {
+	for _, words := range []string{"PDF 말고 HTML로 해 줘", "다 됐어?", "내일 일정도 알려줘"} {
 		fixture := newRunningTurnFixture(t, addressedToBot())
 		event := testInboundEvent("message-2")
 		event.Prompt = words
@@ -92,12 +93,74 @@ func TestAMessageInTheThreadGoesToTheRunningTurnWithoutBeingSorted(t *testing.T)
 		if !<-settled {
 			t.Fatalf("%q was read by the running turn and still waits for another", words)
 		}
-		if decisions := fixture.decider.calls(); decisions != 0 {
-			t.Fatalf("%q was sorted by the gateway %d times before the agent saw it", words, decisions)
-		}
 		if runs := fixture.connectorRuntime.taskRunService.ListTaskRunByPersonID("person-1"); len(runs) != 1 {
 			t.Fatalf("%q started a second run in the thread: %+v", words, runs)
 		}
+	}
+}
+
+func TestADirectMessageIsInTheRunningTurnBeforeItIsJudged(t *testing.T) {
+	fixture := newRunningTurnFixture(t, addressedToBot())
+	held := &heldDecision{number: 1, reached: make(chan struct{}), release: make(chan struct{})}
+	fixture.connectorRuntime.UseGatewayDecider(holdingGatewayDecider{scriptedGatewayDecider: fixture.decider, held: held})
+
+	settled := fixture.settle(testInboundEvent("message-2"))
+	awaitHeldDecision(t, held)
+
+	if fixture.timesWritten() != 1 {
+		t.Fatal("a message waited for its judgment before the running turn could read it")
+	}
+	close(held.release)
+	fixture.endTurn()
+	<-settled
+}
+
+func TestAMessageDuringTheWorkTakesOneJudgmentWhereverItIsWritten(t *testing.T) {
+	for _, conversationType := range []string{"direct", "O"} {
+		for _, rules := range [][]inboundengagement.JudgedRule{nil, {contractAmountRule}} {
+			fixture := newRunningTurnFixture(t, addressedToBot())
+			fixture.decider.stopPrompt = stopRequestPrompt
+			fixture.connectorRuntime.UseJudgedRulesProvider(func() []inboundengagement.JudgedRule { return rules })
+			event := testInboundEvent("message-2")
+			event.Prompt = stopRequestPrompt
+			event.Context.ConversationType = conversationType
+
+			settled := fixture.settle(event)
+			fixture.awaitStopped(t)
+			fixture.endTurn()
+
+			if !<-settled || fixture.decider.calls() != 1 {
+				t.Errorf("a stop in a %s conversation with %d rules settled after %d judgments, expected one", conversationType, len(rules), fixture.decider.calls())
+			}
+		}
+	}
+}
+
+func (fixture runningTurnFixture) awaitStopped(t *testing.T) {
+	t.Helper()
+	deadline := agenttest.WhenTheTestRunsOut(t)
+	for !fixture.connectorRuntime.taskRunWasStoppedInItsThread(fixture.taskRunID) {
+		select {
+		case <-deadline:
+			t.Fatalf("the work was never stopped: %s", ledgerNames(fixture.connectorRuntime, fixture.taskRunID))
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+func TestAMessageLeftByTheRunningTurnIsNotJudgedAgainByTheNext(t *testing.T) {
+	fixture := newRunningTurnFixture(t, inboundengagement.AddressingDecision{Target: inboundengagement.AddressingTargetHuman})
+	event := testInboundEvent("message-2")
+	event.Context.ConversationType = "O"
+	if <-fixture.settle(event) {
+		t.Fatal("words meant for a colleague were settled by the agent's work")
+	}
+	fixture.endTurn()
+
+	decision := fixture.connectorRuntime.OpenSessionTurn(context.Background(), event, "person-1", nil).ResolveEngagement(context.Background())
+
+	if decision.ShouldLaunch || fixture.decider.calls() != 1 {
+		t.Fatalf("the message was judged %d times and launched=%v, expected its one judgment to stand", fixture.decider.calls(), decision.ShouldLaunch)
 	}
 }
 

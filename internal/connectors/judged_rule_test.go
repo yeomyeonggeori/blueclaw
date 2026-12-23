@@ -17,7 +17,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/memory"
 	"github.com/yeomyeonggeori/blueclaw/internal/memory/memorytest"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
-	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract/harnesstest"
 	"github.com/yeomyeonggeori/blueprotocol/holdrecord"
 	"github.com/yeomyeonggeori/blueprotocol/model"
@@ -306,21 +305,10 @@ func TestASessionReplyToAParkedQuestionIsJudgedBeforeItIsReadAsAnAnswer(t *testi
 	}
 }
 
-type countingStopReader struct {
-	readCount int
-}
-
-func (reader *countingStopReader) AsksToStop(context.Context, string, string, agentcontract.LLMCallObserver) (bool, error) {
-	reader.readCount++
-	return false, nil
-}
-
-func TestAMessageDuringTheWorkIsJudgedBeforeTheWorkOrAnyReaderSeesIt(t *testing.T) {
+func TestAMessageDuringTheWorkIsJudgedBeforeTheWorkSeesIt(t *testing.T) {
 	fixture := newRunningTurnFixture(t, addressedToBot())
 	fixture.decider.judgedRules = []inboundengagement.JudgedRuleVerdict{{Rule: contractAmountRule, Probability: 0.9, IsFired: true}}
 	fixture.connectorRuntime.UseJudgedRulesProvider(func() []inboundengagement.JudgedRule { return []inboundengagement.JudgedRule{contractAmountRule} })
-	reader := &countingStopReader{}
-	fixture.connectorRuntime.UseStopRequestReader(reader)
 	notices := []OutboundReply{}
 	sessionTurn := fixture.connectorRuntime.OpenSessionTurn(context.Background(), directMessage("message-blocked", contractAmountText), "person-1", func(_ context.Context, _ ReplyTarget, notice OutboundReply) (string, error) {
 		notices = append(notices, notice)
@@ -333,8 +321,8 @@ func TestAMessageDuringTheWorkIsJudgedBeforeTheWorkOrAnyReaderSeesIt(t *testing.
 	if !isSettled || errorValue != nil {
 		t.Fatalf("a withheld message was left for another turn: %v, %v", isSettled, errorValue)
 	}
-	if fixture.timesWritten() != 0 || reader.readCount != 0 {
-		t.Fatalf("a withheld message reached the running work %d times and the stop reader %d times", fixture.timesWritten(), reader.readCount)
+	if fixture.timesWritten() != 0 {
+		t.Fatalf("a withheld message reached the running work %d times", fixture.timesWritten())
 	}
 	if len(notices) != 1 {
 		t.Fatalf("expected one notice for the withheld message, got %+v", notices)

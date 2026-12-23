@@ -1,19 +1,16 @@
 //go:build llmeval
 
-package stoprequest
+package inboundengagement
 
 import (
 	"context"
-	"net/http"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/yeomyeonggeori/blueprotocol/model/decisions"
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
-const evaluationRunCount = 3
+const liveStopRunCount = 3
 
 type stopRequestCase struct {
 	work    string
@@ -73,35 +70,43 @@ var messagesThatKeepTheWork = []stopRequestCase{
 	{"Draft the quarterly report", "actually make it one page"},
 }
 
-func TestStopRequestReadingLive(t *testing.T) {
-	reader := NewDecisionModelReader(decisions.Endpoint{
-		URL:        requireEvaluationInput(t, "BLUECLAW_DECISION_ENDPOINT"),
-		ModelName:  requireEvaluationInput(t, "BLUECLAW_DECISION_MODEL"),
-		APIKey:     requireEvaluationInput(t, "OPENROUTER_API_KEY"),
-		HTTPClient: &http.Client{Timeout: time.Minute},
-	}.DecisionModel())
+func TestLiveGatewayReadsAStopOnlyWhenNothingElseIsAsked(t *testing.T) {
+	decider := NewDecisionModelDecider(liveDecisionModel(t), nil)
 	for asksToStop, cases := range map[bool][]stopRequestCase{true: messagesThatStop, false: messagesThatKeepTheWork} {
 		for _, current := range cases {
-			t.Run(current.message, func(t *testing.T) {
-				t.Parallel()
-				for run := 1; run <= evaluationRunCount; run++ {
-					startedAt := time.Now()
-					read, errorValue := reader.AsksToStop(context.Background(), current.work, current.message, nil)
-					t.Logf("run %d: asks to stop %v, expected %v, %s", run, read, asksToStop, time.Since(startedAt).Round(time.Millisecond))
-					if errorValue != nil || read != asksToStop {
-						t.Errorf("run %d read %q during %q as asksToStop=%v: %v", run, current.message, current.work, read, errorValue)
+			for placement, facts := range map[string]Facts{"direct": duringWorkFacts(t, current), "channel": inAChannel(duringWorkFacts(t, current))} {
+				t.Run(placement+"/"+current.message, func(t *testing.T) {
+					t.Parallel()
+					for run := 1; run <= liveStopRunCount; run++ {
+						startedAt := time.Now()
+						judgments, errorValue := decider.Decide(context.Background(), facts, nil)
+						if errorValue != nil {
+							t.Fatal(errorValue)
+						}
+						t.Logf("run %d: asks to stop %v, expected %v, took %s", run, judgments[0].AsksToStop, asksToStop, time.Since(startedAt).Round(time.Millisecond))
+						if judgments[0].AsksToStop != asksToStop {
+							t.Errorf("run %d read %q during %q as asksToStop=%v", run, current.message, current.work, judgments[0].AsksToStop)
+						}
 					}
-				}
-			})
+				})
+			}
 		}
 	}
 }
 
-func requireEvaluationInput(t *testing.T, name string) string {
+func duringWorkFacts(t *testing.T, current stopRequestCase) Facts {
 	t.Helper()
-	value := strings.TrimSpace(os.Getenv(name))
-	if value == "" {
-		t.Fatalf("%s is not set; run this through monkeys as \"Live model evaluations\" in DOCS.md shows", name)
-	}
-	return value
+	facts := directMessageFacts(t, current.message)
+	askedAt := facts.EnvironmentNow.Add(-time.Minute)
+	request := agentcontract.VisibleContextMessage{Speaker: "박예시", SpeakerHandle: "박예시", Text: current.work, SentAt: askedAt}
+	facts.VisibleContext.Messages = append([]agentcontract.VisibleContextMessage{request}, facts.VisibleContext.Messages...)
+	facts.OpenTask = &TaskFacts{Prompt: current.work, Status: "running", Summary: "No progress events have been recorded yet."}
+	return facts
+}
+
+func inAChannel(facts Facts) Facts {
+	facts.ConversationType = "O"
+	facts.Duties = StandingDuties()
+	facts.Messages[0].BotMentioned = true
+	return facts
 }

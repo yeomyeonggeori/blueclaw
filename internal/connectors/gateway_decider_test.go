@@ -13,6 +13,7 @@ import (
 type scriptedGatewayDecider struct {
 	addressing          inboundengagement.AddressingDecision
 	relatesToActiveTask bool
+	stopPrompt          string
 	rememberLayer       memory.Scope
 	judgedRules         []inboundengagement.JudgedRuleVerdict
 	errorValue          error
@@ -32,6 +33,7 @@ func (decider *scriptedGatewayDecider) Decide(_ context.Context, facts inbounden
 	}
 	judgments := judgmentsFor(facts, decider.addressing, decider.relatesToActiveTask)
 	for index := range judgments {
+		judgments[index].AsksToStop = facts.OpenTask != nil && decider.stopPrompt != "" && facts.Messages[index].Prompt == decider.stopPrompt
 		judgments[index].RememberLayer = decider.rememberLayer
 		judgments[index].JudgedRules = decider.judgedRules
 	}
@@ -71,8 +73,6 @@ func judgmentsFor(facts inboundengagement.Facts, addressing inboundengagement.Ad
 	judgments := []inboundengagement.Judgment{}
 	for _, message := range facts.Messages {
 		judgment := inboundengagement.Judgment{MessageID: message.MessageID, Addressing: addressing}
-		if facts.OpenTask != nil {
-		}
 		if facts.OpenTask != nil || facts.FinishedTask != nil {
 			judgment.HasRelatesToActiveTask = true
 			judgment.RelatesToActiveTask = relatesToActiveTask

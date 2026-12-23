@@ -47,7 +47,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/reply"
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
 	"github.com/yeomyeonggeori/blueclaw/internal/skill"
-	"github.com/yeomyeonggeori/blueclaw/internal/stoprequest"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/bluecollar/approval"
 	"github.com/yeomyeonggeori/bluecollar/turnclassification"
@@ -978,7 +977,6 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	runtime.UseReplyGenerator(reply.NewGenerator(highLanguageModel, instructionBundleLoader))
 	runtime.UseGatewayDecider(inboundengagement.NewDecisionModelDecider(intakeDecisionModel, nil))
 	runtime.UseApprovalReplyReader(scenarioReader)
-	runtime.UseStopRequestReader(stoprequest.NewDecisionModelReader(scenario.DecisionModel))
 	runtime.RegisterAdapter(adapter)
 	runtime.UseWorkspaceID("e2e")
 	runtime.UseWorkspaceRootPath(workspacePath)

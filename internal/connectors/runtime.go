@@ -17,7 +17,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
 	"github.com/yeomyeonggeori/blueclaw/internal/memory"
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
-	"github.com/yeomyeonggeori/blueclaw/internal/stoprequest"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
@@ -129,7 +128,6 @@ type ConnectorRuntime struct {
 	taskLauncher           *agentruntime.TaskLauncher
 	approvalGate           *approvalgate.Gate
 	approvalReplyReader    approvalreply.Reader
-	stopRequestReader      stoprequest.Reader
 	handoffCloser          HandoffCloser
 	questionPosting        questionPosting
 	directMessageOpener    DirectMessageOpener

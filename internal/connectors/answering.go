@@ -56,7 +56,7 @@ func messagesReadIn(taskEvents []task.TaskEvent) []string {
 	read, written := []string{}, []string{}
 	for _, taskEvent := range taskEvents {
 		switch messageID := messageNamedBy(taskEvent); {
-		case isStopInTheThread(taskEvent):
+		case isStopInItsThread(taskEvent):
 			read = append(read, written...)
 		case messageID == "":
 		case taskEvent.Name == agentcontract.TaskEventTaskSteerRequested:

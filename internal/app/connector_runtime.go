@@ -18,7 +18,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/launchfailure"
 	"github.com/yeomyeonggeori/blueclaw/internal/reply"
 	"github.com/yeomyeonggeori/blueclaw/internal/runtimecontrol"
-	"github.com/yeomyeonggeori/blueclaw/internal/stoprequest"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/postgres"
 	capabilitycatalog "github.com/yeomyeonggeori/blueclaw/protocol/generated"
 )
@@ -49,7 +48,6 @@ func newConnectorRuntime(runtimeConfiguration config.RuntimeConfiguration, found
 	connectorRuntime.UseTaskLauncher(taskLauncher)
 	connectorRuntime.UseApprovalGate(kernel.toolCatalog.approvalGate)
 	connectorRuntime.UseApprovalReplyReader(kernel.toolCatalog.replyReader)
-	connectorRuntime.UseStopRequestReader(stoprequest.NewDecisionModelReader(kernel.decisionModel))
 	connectorRuntime.UseAgentIdentityProvider(kernel.agentIdentityProvider)
 	connectorRuntime.UseAllowedToolNamesByProfile(deriveAllowedToolNamesByProfile(runtimeConfiguration), agentruntime.AlwaysAllowedToolNames())
 	connectorRuntime.UseWorkspaceActorFactory(kernel.terminalService.WorkspaceActorFactory())

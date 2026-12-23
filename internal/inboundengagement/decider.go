@@ -41,6 +41,7 @@ type Judgment struct {
 	ReactionProbability    float64
 	HasRelatesToActiveTask bool
 	RelatesToActiveTask    bool
+	AsksToStop             bool
 	RememberLayer          memory.Scope
 	JudgedRules            []JudgedRuleVerdict
 }
@@ -127,6 +128,11 @@ func (decider DecisionModelDecider) readJudgment(facts Facts, reader answerReade
 		judgment.HasRelatesToActiveTask = true
 		judgment.RelatesToActiveTask = relatesAnswer.IsYes()
 	}
+	if asksWhetherToStop(facts) {
+		if judgment.AsksToStop, errorValue = reader.yes(QuestionAsksToStop); errorValue != nil {
+			return Judgment{}, errorValue
+		}
+	}
 	if asksRemember(facts) {
 		rememberAnswer, errorValue := reader.choiceAnswer(QuestionRemember)
 		if errorValue != nil {
@@ -199,11 +205,7 @@ func readShouldRespond(reader answerReader, facts Facts) (bool, error) {
 	if !asksShouldRespond(facts) {
 		return true, nil
 	}
-	answer, isAnswered := reader.answers[reader.questionKey(QuestionShouldRespond)]
-	if !isAnswered {
-		return false, errorMissingAnswer(reader.questionKey(QuestionShouldRespond))
-	}
-	return answer.IsYes(), nil
+	return reader.yes(QuestionShouldRespond)
 }
 
 const reactionCandidateShareOfTheLikeliest = 0.5
@@ -267,6 +269,14 @@ func errorMissingAnswer(questionKey string) error {
 
 func (reader answerReader) questionKey(questionName string) string {
 	return reader.messageKey + "." + questionName
+}
+
+func (reader answerReader) yes(questionName string) (bool, error) {
+	answer, isAnswered := reader.answers[reader.questionKey(questionName)]
+	if !isAnswered {
+		return false, errorMissingAnswer(reader.questionKey(questionName))
+	}
+	return answer.IsYes(), nil
 }
 
 func (reader answerReader) choiceAnswer(questionName string) (model.DecisionAnswer, error) {
