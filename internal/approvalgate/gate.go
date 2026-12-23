@@ -40,10 +40,10 @@ func (gate *Gate) AwaitApproval(ctx context.Context, approvalRequest mcpserver.A
 			return mcpserver.ApprovalOutcome{Decision: mcpserver.ApprovalDecisionUnresolvedTarget, Failure: resolution.Failure}, nil
 		}
 		if gate.isAnsweredByItsSchedule(approvalRequest) {
-			return gate.approvedByItsSchedule(taskRunID, approvalRequest, resolution), nil
+			return gate.approvedBy(scheduleApprovalSource, taskRunID, approvedCallOf(approvalRequest, resolution)), nil
 		}
 		if sendReachesOnlyTheRequester(approvalRequest, resolution.Target) {
-			return mcpserver.ApprovalOutcome{Decision: mcpserver.ApprovalDecisionApproved}, nil
+			return gate.approvedBy(requesterOnlyApprovalSource, taskRunID, approvedCallOf(approvalRequest, resolution)), nil
 		}
 		confirmation = gate.confirmationWording(ctx, approvalRequest, resolution)
 	}

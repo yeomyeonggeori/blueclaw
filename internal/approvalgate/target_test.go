@@ -12,6 +12,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/mcpserver"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/bluecollar/approval"
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
@@ -313,11 +314,10 @@ func TestASendThatResolvesToTheRequesterAloneRunsWithoutAQuestion(t *testing.T) 
 		if errorValue != nil || outcome.Decision != mcpserver.ApprovalDecisionApproved {
 			t.Fatalf("a message to the person who asked is no one else's to approve, got %+v %v for %+v", outcome, errorValue, target)
 		}
-		for _, taskEvent := range taskRunService.ListTaskEvent(taskRun.TaskRunID) {
-			if taskEvent.Name == "approval.hold_opened" {
-				t.Fatalf("nothing is held for a send to the requester, got %s", taskEvent.Body)
-			}
+		if hasTaskEventNamed(taskRunService, taskRun.TaskRunID, agentcontract.TaskEventConfirmationRequested) {
+			t.Fatalf("a send to the requester asked them, got %+v", taskEventNames(taskRunService, taskRun.TaskRunID))
 		}
+		assertRedeemsOnce(t, taskRunService, taskRun.TaskRunID, outcome.HoldID, "message_send", narrowedToolInput(messageSendApprovalRequest(taskRun.TaskRunID).ToolInput, target))
 	}
 }
 

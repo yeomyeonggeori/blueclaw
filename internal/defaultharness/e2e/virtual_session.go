@@ -2668,21 +2668,14 @@ func jsonObjectOrEmpty(document []byte) string {
 
 func virtualCapabilityRequestNeedsApproval(requestBody []byte) bool {
 	var requestDocument struct {
-		Input   json.RawMessage `json:"input"`
 		Context struct {
-			HoldID           string `json:"holdID"`
-			IsScheduledRun   bool   `json:"isScheduledRun"`
-			ConversationType string `json:"conversationType"`
-			ChannelID        string `json:"channelID"`
+			HoldID string `json:"holdID"`
 		} `json:"context"`
 	}
 	if len(requestBody) == 0 || json.Unmarshal(requestBody, &requestDocument) != nil {
-		return false
+		return true
 	}
-	if strings.TrimSpace(requestDocument.Context.HoldID) != "" {
-		return false
-	}
-	return requestDocument.Context.IsScheduledRun || !approvalgate.SendLandsInTheConversationBeingAnswered(requestDocument.Context.ConversationType, requestDocument.Context.ChannelID, requestDocument.Input)
+	return strings.TrimSpace(requestDocument.Context.HoldID) == ""
 }
 
 func streamProgressObserver(writer io.Writer) func(task.RawTurnEvent) {
