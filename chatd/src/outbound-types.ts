@@ -37,6 +37,7 @@ export interface ReplySendRequest {
 	// The message this reply answers, so a reply written deep in a thread is
 	// answered where it was written rather than at the top of the thread.
 	answeringMessageID?: string;
+	answeredMessageIDs: string[];
 	message: string;
 	taskRunID?: string;
 	replyKind?: string;

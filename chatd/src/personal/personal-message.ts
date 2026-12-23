@@ -17,6 +17,7 @@ export function personalMessageOf(message: UserMessage, agentExternalID?: string
 		})),
 		attachments: personalAttachmentsOf(message.attachments),
 		...(message.ask && message.authorPubkeyHex === agentExternalID && { ask: message.ask }),
+		...(message.answeredMessageIDs && { answeredMessageIDs: message.answeredMessageIDs }),
 		...(message.isCheckpoint && { isCheckpoint: true }),
 		...(message.isFailure && { isFailure: true }),
 		...(message.isRawFailure && { isRawFailure: true }),

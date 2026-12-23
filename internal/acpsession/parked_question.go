@@ -101,10 +101,12 @@ func (agent *Agent) settleHandoffEnded(ctx context.Context, params json.RawMessa
 func (agent *Agent) resumeHandedOverRun(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext, answer connectors.ParkedAnswer) {
 	delivery := Delivery{DeliveryID: newRandomIdentifier()}
 	defer agent.tellDeliveryEnded(ctx, delivery)
-	agent.resumeParkedRun(ctx, sessionID, sessionContext, answer, delivery)
+	if errorValue := agent.resumeParkedRun(ctx, sessionID, sessionContext, "", answer, delivery); errorValue != nil {
+		agent.logger.Warn("acpsession.handoff.run_left_unanswered", "taskRunID", answer.TaskRun.TaskRunID, "error", errorValue.Error())
+	}
 }
 
-func (agent *Agent) resumeParkedRun(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext, answer connectors.ParkedAnswer, delivery Delivery) {
+func (agent *Agent) resumeParkedRun(ctx context.Context, sessionID acp.SessionId, sessionContext SessionContext, messageID string, answer connectors.ParkedAnswer, delivery Delivery) error {
 	taskRun := answer.TaskRun
 	requester := sessionContext.Requester
 	addressing := sessionContext.Addressing
@@ -140,10 +142,10 @@ func (agent *Agent) resumeParkedRun(ctx context.Context, sessionID acp.SessionId
 	launchResult, errorValue := agent.taskLauncher.Launch(ctx, launchRequest)
 	if errorValue != nil {
 		agent.logger.Warn("acpsession.question.answered_run_will_not_resume", "taskRunID", taskRun.TaskRunID, "error", errorValue.Error())
-		return
+		return errorValue
 	}
-	sessionTurn := agent.sessionTurns.OpenSessionTurn(ctx, inboundEventOf(MessageContext{}, launchRequest), requester.PersonID, agent.replySenderForDelivery(sessionID, delivery.DeliveryID))
-	agent.deliverTurnReply(ctx, sessionID, sessionTurn, launchResult.TurnResult)
+	sessionTurn := agent.sessionTurns.OpenSessionTurn(ctx, inboundEventOf(MessageContext{MessageID: messageID}, launchRequest), requester.PersonID, agent.replySenderForDelivery(sessionID, delivery.DeliveryID))
+	return sessionTurn.DeliverReply(ctx, launchResult.TurnResult)
 }
 
 func firstNonEmpty(values ...string) string {

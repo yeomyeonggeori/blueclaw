@@ -17,7 +17,7 @@ import { reactionsTo, type UserMessageReaction } from "./user-reactions.ts";
 import { mentionsOf, type UserMentions } from "./user-mentions.ts";
 import { askOf, recordsAResolution, resolutionOf } from "./ask-tags.ts";
 import type { PersonalAsk, PersonalAskResolution } from "../../choice.ts";
-import { carriesReplyKind, rawFailureOf } from "../../event-tags.ts";
+import { answeredMessageIDsIn, carriesReplyKind, rawFailureOf } from "../../event-tags.ts";
 import {
 	AttachmentRefused,
 	isAlreadyKept,
@@ -467,6 +467,7 @@ export type UserMessage = {
 	attachments: UserMessageAttachment[];
 	reactions: UserMessageReaction[];
 	ask?: PersonalAsk;
+	answeredMessageIDs?: string[];
 	isCheckpoint?: boolean;
 	isFailure?: boolean;
 	isRawFailure?: boolean;
@@ -621,12 +622,18 @@ export function unreactedMessageOf(event: BuzzEvent, channelID: string): Omit<Us
 		postedAt: new Date(event.created_at * 1000).toISOString(),
 		mentions: mentionsOf(event),
 		attachments: attachmentsOf(event),
+		...answeredFieldOf(event),
 		...(carriesReplyKind(event.tags, "checkpoint") && { isCheckpoint: true }),
 		...(carriesReplyKind(event.tags, "error") && { isFailure: true }),
 		...rawFailureOf(event.tags),
 		...askOfEvent(event),
 		...(carriesTag(event, TEMPORARY_TAG) && { isTemporary: true }),
 	};
+}
+
+function answeredFieldOf(event: BuzzEvent): { answeredMessageIDs?: string[] } {
+	const answeredMessageIDs = answeredMessageIDsIn(event.tags);
+	return answeredMessageIDs.length > 0 ? { answeredMessageIDs } : {};
 }
 
 function askOfEvent(event: BuzzEvent): { ask?: PersonalAsk } {

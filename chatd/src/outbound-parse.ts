@@ -49,6 +49,10 @@ function optionalNumber(record: Record<string, unknown>, field: string): number 
 	return typeof value === "number" ? value : undefined;
 }
 
+function textsIn(record: Record<string, unknown>, field: string): string[] {
+	return optionalArray(record, field).filter((entry): entry is string => typeof entry === "string" && entry !== "");
+}
+
 function optionalArray(record: Record<string, unknown>, field: string): unknown[] {
 	const value = record[field];
 	return Array.isArray(value) ? value : [];
@@ -119,6 +123,7 @@ export function parseReplySendRequest(value: unknown): ReplySendRequest {
 	return {
 		replyTargetID: requireString(record, "replyTargetID"),
 		answeringMessageID: optionalString(record, "answeringMessageID"),
+		answeredMessageIDs: textsIn(record, "answeredMessageIDs"),
 		message: postedMessageIn(record, posted),
 		taskRunID: optionalString(record, "taskRunID"),
 		replyKind: optionalString(record, "replyKind"),

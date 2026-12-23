@@ -163,17 +163,24 @@ func TestTheWorkingMarkComesOffOnlyOnceTheRequesterHasAnAnswer(t *testing.T) {
 	}
 }
 
-func TestARunStoppedInItsThreadSaysSoAndOneReplacedByAMessageDoesNot(t *testing.T) {
-	cases := map[string][]string{
-		task.CancelReasonStoppedInItsThread:       {"작업을 중지했습니다."},
-		"task replaced by newer user instruction": nil,
+func TestARunCancelledInADirectConversationSaysSoAndInARoomOnlyWhenItsThreadStoppedIt(t *testing.T) {
+	stopped := []string{"작업을 중지했습니다."}
+	cases := []struct {
+		conversationType string
+		reason           string
+		expected         []string
+	}{
+		{conversationType: "direct", reason: task.CancelReasonStoppedInItsThread, expected: stopped},
+		{conversationType: "direct", reason: "cancelled from the task list", expected: stopped},
+		{conversationType: "channel", reason: task.CancelReasonStoppedInItsThread, expected: stopped},
+		{conversationType: "channel", reason: "cancelled from the task list"},
 	}
-	for reason, expected := range cases {
+	for _, testCase := range cases {
 		taskEventService := task.NewTaskEventService()
 		taskRunService := task.NewTaskRunService(taskEventService)
 		connectorRuntime := NewConnectorRuntime(identity.NewIdentityService(policy.PolicyProjection{}), harnesstest.New(taskRunService), taskRunService, taskEventService, slog.Default())
 		taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "long task")
-		cancelled, errorValue := taskRunService.CancelTaskRunWithReason(taskRun.TaskRunID, "person-1", reason)
+		cancelled, errorValue := taskRunService.CancelTaskRunWithReason(taskRun.TaskRunID, "person-1", testCase.reason)
 		if errorValue != nil {
 			t.Fatal(errorValue)
 		}
@@ -182,12 +189,12 @@ func TestARunStoppedInItsThreadSaysSoAndOneReplacedByAMessageDoesNot(t *testing.
 			sent = append(sent, reply.Message)
 			return "dispatch-1", nil
 		}
-		event := PlatformInboundEvent{MessageID: "message-1", ConversationID: "conversation-1", SenderID: "sender-1", Context: VisibleContext{ResponseLanguage: "ko"}}
+		event := PlatformInboundEvent{MessageID: "message-1", ConversationID: "conversation-1", SenderID: "sender-1", Context: VisibleContext{ResponseLanguage: "ko", ConversationType: testCase.conversationType}}
 		if _, errorValue := connectorRuntime.dispatchTaskReply(context.Background(), "buzz", &testAdapter{}, event, ReplyTarget{}, agentcontract.AgentTurnResult{TaskRun: cancelled}, "", sendReply); errorValue != nil {
 			t.Fatal(errorValue)
 		}
-		if !slices.Equal(sent, expected) {
-			t.Errorf("a run cancelled for %q said %q, want %q", reason, sent, expected)
+		if !slices.Equal(sent, testCase.expected) {
+			t.Errorf("a run cancelled for %q in a %s said %q, want %q", testCase.reason, testCase.conversationType, sent, testCase.expected)
 		}
 	}
 }

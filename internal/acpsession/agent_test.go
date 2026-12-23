@@ -93,6 +93,7 @@ type recordingClient struct {
 	postedMessages     int
 	undeliveredBecause string
 	refusedFiles       map[string]string
+	refusedWords       map[string]string
 	posted             []string
 	isSilent           bool
 	permissionAsked    []acp.RequestPermissionRequest
@@ -123,6 +124,18 @@ func (client *recordingClient) deliveriesEnded() []string {
 	return append([]string{}, client.endedDeliveries...)
 }
 
+func (client *recordingClient) wordsOffered() []string {
+	client.mutex.Lock()
+	defer client.mutex.Unlock()
+	return append([]string{}, client.messages...)
+}
+
+func (client *recordingClient) acceptEveryWord() {
+	client.mutex.Lock()
+	defer client.mutex.Unlock()
+	client.refusedWords = nil
+}
+
 func (client *recordingClient) handoffsClosed() []string {
 	client.mutex.Lock()
 	defer client.mutex.Unlock()
@@ -136,6 +149,7 @@ func (client *recordingClient) SessionUpdate(ctx context.Context, notification a
 	if chunk := notification.Update.AgentMessageChunk; chunk != nil && chunk.Content.Text != nil {
 		client.messages = append(client.messages, chunk.Content.Text.Text)
 		client.posted = append(client.posted, "words:"+chunk.Content.Text.Text)
+		refusal = client.refusedWords[chunk.Content.Text.Text]
 	}
 	if chunk := notification.Update.AgentThoughtChunk; chunk != nil && chunk.Content.Text != nil {
 		client.thoughts = append(client.thoughts, chunk.Content.Text.Text)

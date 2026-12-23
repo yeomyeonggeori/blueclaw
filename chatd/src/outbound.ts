@@ -67,7 +67,7 @@ import {
 	TargetIsChannelOwner,
 } from "./adapters/buzz/user-channels.ts";
 import { askKindOf, askTags } from "./adapters/buzz/ask-tags.ts";
-import { rawFailureTag, replyKindTag } from "./event-tags.ts";
+import { answersTags, rawFailureTag, replyKindTag } from "./event-tags.ts";
 import type {
 	AgentPartDocument,
 	AskInteractionDocument,
@@ -269,6 +269,7 @@ async function handleReplySend(
 		...replyKindTagsFor(adapter, requestDocument),
 		...questionTagsFor(adapter, requestDocument.interaction),
 		...answeringTagsFor(adapter, requestDocument.answeringMessageID),
+		...answersTags(requestDocument.answeredMessageIDs),
 	];
 	const posted = await postIntoThread(adapter, requestDocument.replyTargetID, message, tags, requestDocument.keptAttachments);
 	return { dispatchID: posted.id };

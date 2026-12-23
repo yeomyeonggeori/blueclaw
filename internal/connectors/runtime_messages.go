@@ -66,6 +66,8 @@ type OutboundReply struct {
 	RecoveryActions []toolcontract.RecoveryAction `json:"recoveryActions,omitempty"`
 	FailureNotice   agentcontract.FailureNotice   `json:"failureNotice,omitempty"`
 	Interaction     *AskInteraction               `json:"interaction,omitempty"`
+
+	AnsweredMessageIDs []string `json:"answeredMessageIDs,omitempty"`
 }
 
 type plainOutboundReply OutboundReply
@@ -236,6 +238,8 @@ type ConnectorRuntimeResult struct {
 	Reason          string `json:"reason,omitempty"`
 	TaskRunID       string `json:"taskRunID,omitempty"`
 	ReplyDispatchID string `json:"replyDispatchID,omitempty"`
+
+	isAnsweredElsewhere bool
 }
 
 func (event PlatformInboundEvent) DedupeKey() string {

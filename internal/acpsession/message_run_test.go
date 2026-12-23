@@ -2,6 +2,8 @@ package acpsession
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,7 +30,7 @@ func (launcher *ledgerLauncher) Launch(_ context.Context, request agentruntime.T
 	if errorValue != nil {
 		return agentruntime.TaskLaunchResult{}, errorValue
 	}
-	return agentruntime.TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: completed}}, nil
+	return agentruntime.TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: completed, FinishMessage: completed.Result}}, nil
 }
 
 func (launcher *ledgerLauncher) launches() int {
@@ -85,6 +87,31 @@ func (launcher *gatedLauncher) Launch(ctx context.Context, request agentruntime.
 	launcher.entered <- struct{}{}
 	<-launcher.gate
 	return launcher.ledgerLauncher.Launch(ctx, request)
+}
+
+func TestAnAnswerThatDidNotArriveIsGivenWhenTheMessageIsAskedAgain(t *testing.T) {
+	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
+	launcher := &ledgerLauncher{taskRunService: taskRunService}
+	client := &recordingClient{refusedWords: map[string]string{"done": "chatd refused the post with 503"}}
+	connection := reconnectedPair(t, launcher, client, taskRunService)
+	sessionID := openSessionForTest(t, connection, sessionMeta("sample@example.test", "conversation-1"))
+
+	if _, errorValue := promptMessageForTest(connection, sessionID, "message-7"); errorValue == nil || !strings.Contains(errorValue.Error(), "chatd refused the post with 503") {
+		t.Fatalf("a message left unanswered was reported handled: %v", errorValue)
+	}
+	client.acceptEveryWord()
+	for range 2 {
+		if _, errorValue := promptMessageForTest(connection, sessionID, "message-7"); errorValue != nil {
+			t.Fatalf("prompt: %v", errorValue)
+		}
+	}
+
+	if said := client.wordsOffered(); !slices.Equal(said, []string{"done", "done"}) {
+		t.Fatalf("the answer was offered as %q, expected once refused and once taken", said)
+	}
+	if launches := launcher.launches(); launches != 1 {
+		t.Fatalf("asking again launched %d task runs", launches)
+	}
 }
 
 func TestTheSameMessageArrivingTwiceAtOnceRunsOnce(t *testing.T) {

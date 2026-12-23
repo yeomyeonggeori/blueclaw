@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
@@ -22,17 +23,17 @@ func (connectorRuntime *ConnectorRuntime) OpenSessionTurn(ctx context.Context, e
 	if errorValue != nil {
 		connectorRuntime.logger.Warn("connector.session.adapter_missing", slog.String("platform", event.Platform), slog.String("messageID", event.MessageID), slog.String("error", errorValue.Error()))
 	}
-	replyTarget := replyTargetOf(event)
-	return &SessionTurn{connectorRuntime: connectorRuntime, turn: &inboundTurn{
+	turn := &inboundTurn{
 		adapter:        adapter,
 		platform:       event.Platform,
 		event:          connectorRuntime.eventKeptFromModels(ctx, event),
-		replyTarget:    replyTarget,
-		sendReply:      connectorRuntime.recordingDelivery(sendReply),
+		replyTarget:    replyTargetOf(event),
 		personID:       personID,
 		personAccess:   connectorRuntime.identityService.ResolvePersonAccess(personID),
 		requesterEmail: connectorRuntime.requesterEmailForEvent(personID, event),
-	}}
+	}
+	turn.sendReply = connectorRuntime.answeringThrough(turn, connectorRuntime.recordingDelivery(sendReply))
+	return &SessionTurn{connectorRuntime: connectorRuntime, turn: turn}
 }
 
 func (sessionTurn *SessionTurn) AnswerParkedQuestion(ctx context.Context) ParkedAnswer {
@@ -84,8 +85,8 @@ func (sessionTurn *SessionTurn) PrepareLaunch(ctx context.Context, launchRequest
 		return withTurnMessage(launchRequest, turn.event, nil), false, nil
 	}
 	ctx = withConnectorEvent(ctx, turn.event)
-	if _, isAnswered, errorValue := connectorRuntime.resolveOpenInteractions(ctx, turn); isAnswered {
-		return launchRequest, true, errorValue
+	if result, isHandled, errorValue := connectorRuntime.resolveOpenInteractions(ctx, turn); isHandled {
+		return launchRequest, true, errors.Join(errorValue, turn.unansweredAfter(result))
 	}
 	connectorRuntime.resolveTurnActiveGoal(ctx, turn)
 	connectorRuntime.prepareTurnForLaunch(ctx, turn)
@@ -108,11 +109,11 @@ func (sessionTurn *SessionTurn) DeliverReply(ctx context.Context, turnResult age
 		return dispatchID, errorValue
 	}
 	connectorRuntime.closeMovedOnRunLeftBehind(turn, turnResult.TaskRun.TaskRunID)
-	_, errorValue := connectorRuntime.dispatchTaskReply(withConnectorEvent(ctx, turn.event), turn.platform, turn.adapter, turn.event, turn.replyTarget, turnResult, turn.engagedAckEmojiName, sendNoting)
+	result, errorValue := connectorRuntime.dispatchTaskReply(withConnectorEvent(ctx, turn.event), turn.platform, turn.adapter, turn.event, turn.replyTarget, turnResult, turn.engagedAckEmojiName, sendNoting)
 	for _, undelivered := range notDelivered {
 		connectorRuntime.tellOfFilesNotDelivered(ctx, turn, turnResult.TaskRun.TaskRunID, undelivered)
 	}
-	return errorValue
+	return errors.Join(errorValue, turn.unansweredAfter(result))
 }
 
 func (sessionTurn *SessionTurn) PostParkedQuestion(ctx context.Context, taskRunID string, holdID string) error {

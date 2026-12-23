@@ -2,7 +2,6 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -29,7 +28,7 @@ func (connectorRuntime *ConnectorRuntime) settleOpenTask(ctx context.Context, tu
 	if !isAlreadyRead && !connectorRuntime.isReadByTheRunningTurn(ctx, turn, openTask) {
 		return ConnectorRuntimeResult{}, false, ctx.Err()
 	}
-	return ConnectorRuntimeResult{Handled: true, Platform: turn.platform, TaskRunID: openTask.TaskRunID, Reason: readByTheOpenTurnReason}, true, nil
+	return ConnectorRuntimeResult{Handled: true, Platform: turn.platform, TaskRunID: openTask.TaskRunID, Reason: readByTheOpenTurnReason, isAnsweredElsewhere: true}, true, nil
 }
 
 func (connectorRuntime *ConnectorRuntime) isWrittenToTheOpenTask(ctx context.Context, turn *inboundTurn, taskRunID string) bool {
@@ -52,12 +51,11 @@ func (connectorRuntime *ConnectorRuntime) isReadByTheRunningTurn(ctx context.Con
 }
 
 func (connectorRuntime *ConnectorRuntime) wasReadByTheTask(taskRunID string, messageID string) bool {
-	return connectorRuntime.ledgerNamesMessage(taskRunID, agentcontract.TaskEventTaskSteerApplied, messageID) ||
-		connectorRuntime.ledgerNamesMessage(taskRunID, task.TaskEventSteerPrompted, messageID)
+	return slices.Contains(messagesReadIn(connectorRuntime.taskRunService.ListTaskEvent(taskRunID)), messageID)
 }
 
 func (connectorRuntime *ConnectorRuntime) writeIntoTheTurn(taskRunID string, event PlatformInboundEvent) {
-	if connectorRuntime.ledgerNamesMessage(taskRunID, agentcontract.TaskEventTaskSteerRequested, event.MessageID) {
+	if connectorRuntime.wasWrittenIntoTheTurn(taskRunID, event.MessageID) {
 		return
 	}
 	connectorRuntime.taskRunService.AppendTaskEvent(taskRunID, agentcontract.TaskEventTaskSteerRequested, agentruntime.MarshalBody(map[string]string{
@@ -66,12 +64,9 @@ func (connectorRuntime *ConnectorRuntime) writeIntoTheTurn(taskRunID string, eve
 	}))
 }
 
-func (connectorRuntime *ConnectorRuntime) ledgerNamesMessage(taskRunID string, eventName string, messageID string) bool {
+func (connectorRuntime *ConnectorRuntime) wasWrittenIntoTheTurn(taskRunID string, messageID string) bool {
 	return slices.ContainsFunc(connectorRuntime.taskRunService.ListTaskEvent(taskRunID), func(taskEvent agentcontract.TaskEvent) bool {
-		var body struct {
-			MessageID string `json:"messageID"`
-		}
-		return taskEvent.Name == eventName && json.Unmarshal([]byte(taskEvent.Body), &body) == nil && body.MessageID == messageID
+		return taskEvent.Name == agentcontract.TaskEventTaskSteerRequested && messageNamedBy(taskEvent) == messageID
 	})
 }
 

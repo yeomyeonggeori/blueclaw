@@ -486,7 +486,7 @@ func assertTheTaskIsStillRunning(t *testing.T, fixture *stopWhileRunningFixture,
 func (fixture *stopWhileRunningFixture) assertTheRunReadEverything(t *testing.T, runningTask task.TaskRun, messageIDs ...string) {
 	t.Helper()
 	for _, messageID := range messageIDs {
-		if !fixture.connectorRuntime.ledgerNamesMessage(runningTask.TaskRunID, agentcontract.TaskEventTaskSteerApplied, messageID) {
+		if !fixture.connectorRuntime.wasReadByTheTask(runningTask.TaskRunID, messageID) {
 			t.Fatalf("the run ended without reading %s: %s", messageID, ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))
 		}
 	}
@@ -501,7 +501,7 @@ func (fixture *stopWhileRunningFixture) assertTheRunReadEverything(t *testing.T,
 func (fixture *stopWhileRunningFixture) awaitWritten(t *testing.T, runningTask task.TaskRun, messageID string) {
 	t.Helper()
 	deadline := agenttest.WhenTheTestRunsOut(t)
-	for !fixture.connectorRuntime.ledgerNamesMessage(runningTask.TaskRunID, agentcontract.TaskEventTaskSteerRequested, messageID) {
+	for !fixture.connectorRuntime.wasWrittenIntoTheTurn(runningTask.TaskRunID, messageID) {
 		select {
 		case <-deadline:
 			t.Fatalf("%s never reached the running task: %s", messageID, ledgerNames(fixture.connectorRuntime, runningTask.TaskRunID))

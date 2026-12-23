@@ -1,5 +1,6 @@
 const REPLY_KIND_TAG = "reply-kind";
 const RAW_FAILURE_TAG = ["failure-text", "raw"];
+const ANSWERS_TAG = "answers";
 
 export type ReplyKind = "progress" | "checkpoint" | "error";
 
@@ -18,6 +19,14 @@ export function replyKindTag(kind: ReplyKind): string[] {
 
 export function carriesReplyKind(tags: string[][], kind: ReplyKind): boolean {
 	return tags.some((tag) => tag[0] === REPLY_KIND_TAG && tag[1] === kind);
+}
+
+export function answersTags(messageIDs: string[]): string[][] {
+	return messageIDs.length > 0 ? [[ANSWERS_TAG, ...messageIDs]] : [];
+}
+
+export function answeredMessageIDsIn(tags: string[][]): string[] {
+	return tags.filter((tag) => tag[0] === ANSWERS_TAG).flatMap((tag) => tag.slice(1));
 }
 
 export type RawFailure = { isRawFailure?: true; failureCause?: string };
