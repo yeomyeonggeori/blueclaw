@@ -8,7 +8,6 @@ import (
 
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate/holdrule"
 	"github.com/yeomyeonggeori/blueclaw/internal/mcpserver"
-	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
@@ -29,8 +28,7 @@ type TurnContext struct {
 }
 
 func (turnContext TurnContext) answersAConversation() bool {
-	_, isScheduledRun := task.ScheduleIDOfSession(turnContext.ConversationID)
-	return !isScheduledRun
+	return strings.TrimSpace(turnContext.ConversationType) != ""
 }
 
 type turnToolCallGate struct {

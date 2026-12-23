@@ -49,13 +49,6 @@ VALUES ($1, '이샘플', $2, $2)`, schedule.CreatorPersonID, referenceTime); err
 	if len(listed.Schedules) != 1 || !listed.Schedules[0].CarriesAnApprovedCall() || string(listed.Schedules[0].ApprovedCall.ToolInput) != `{"targetVersion": "v2026.10.02.090000"}` {
 		t.Fatalf("the stored schedule reads back as %+v", listed.Schedules)
 	}
-	found, isFound, errorValue := repository.ScheduleByID(schedule.ScheduleID)
-	if errorValue != nil || !isFound || !found.CarriesAnApprovedCall() {
-		t.Fatalf("the schedule found by its ID reads back as %+v (found %v, %v)", found, isFound, errorValue)
-	}
-	if _, isFound, errorValue := repository.ScheduleByID("no-such-schedule"); errorValue != nil || isFound {
-		t.Fatalf("an unknown schedule ID was found %v with %v", isFound, errorValue)
-	}
 	_, errorValue = database.SQL.ExecContext(ctx, "UPDATE schedule SET schedule_kind = 'cron', run_at = NULL, cron_expression = '0 3 * * *' WHERE schedule_id = $1", schedule.ScheduleID)
 	if errorValue == nil {
 		t.Fatal("the database let a schedule carrying an approved call repeat")

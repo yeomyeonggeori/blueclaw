@@ -92,6 +92,7 @@ type TaskLaunchRequest struct {
 	PriorTask                  agentcontract.PriorTaskContext
 	ScheduledRun               agentcontract.ScheduledRunContext
 	ScheduledApprovedCall      *task.ScheduleApprovedCall
+	StandingApproval           *approvalgate.StandingApproval
 	SettledCalls               []agentcontract.CarriedOutCall
 	TaskLevel                  agentcontract.TaskLevel
 	DecidedWork                agentcontract.Work
@@ -353,6 +354,9 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 	openedTaskRun := taskLauncher.openTaskRunForLaunch(request)
 	request.ExistingTaskRunID = openedTaskRun.TaskRunID
 	taskLauncher.taskRunService.AppendTaskEvent(request.ExistingTaskRunID, task.TaskEventLaunchOrigin, marshalTaskLaunchOrigin(request, normalizedProfileName))
+	if request.StandingApproval != nil {
+		approvalgate.GrantStandingApproval(taskLauncher.taskRunService, request.ExistingTaskRunID, *request.StandingApproval)
+	}
 	request.IsTaskRunOpenedForThisTurn = openedTaskRun.IsOpenedByHost
 	taskEvents := subscribeToTaskRun(taskLauncher.taskRunService, request.ToolCallObserver, request.ExistingTaskRunID)
 	defer taskEvents.stop()
@@ -872,8 +876,7 @@ func (taskLauncher *TaskLauncher) toolCatalogRequestForLaunch(request TaskLaunch
 		RequesterName:              request.RequesterName,
 		RequesterEmail:             request.RequesterEmail,
 		RequesterPlatformUserID:    request.RequesterPlatformUserID,
-		TaskSource:                 request.Source,
-		IsScheduledRun:             request.Source == TaskLaunchSourceScheduled,
+		RunsUnattended:             request.Source == TaskLaunchSourceScheduled,
 		ConversationID:             request.ConversationID,
 		DeliveryConversationID:     request.DeliveryConversationID,
 		ConversationType:           request.ConversationType,

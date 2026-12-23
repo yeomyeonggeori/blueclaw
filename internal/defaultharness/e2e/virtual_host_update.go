@@ -30,7 +30,6 @@ const (
 type virtualInvokeContext struct {
 	RequesterPersonID string `json:"requesterPersonID"`
 	HoldID            string `json:"holdID"`
-	IsScheduledRun    bool   `json:"isScheduledRun"`
 }
 
 func virtualInvokeContextOf(requestBody []byte) virtualInvokeContext {
@@ -88,7 +87,6 @@ func (service *virtualCapabilityService) hostUpdateResponse(requestBody []byte) 
 		"status":      "started",
 		"fromVersion": virtualHostInstalledVersion,
 		"toVersion":   stringValue(input["targetVersion"]),
-		"isScheduled": invokeContext.IsScheduledRun,
 	})
 }
 
@@ -132,17 +130,6 @@ func (store *virtualSchedules) ScheduleApprovedCall(_ context.Context, request t
 func (store *virtualSchedules) UpsertSchedule(schedule task.Schedule) error {
 	store.schedules = append(store.schedules, schedule)
 	return nil
-}
-
-func (store *virtualSchedules) ScheduleByID(scheduleID string) (task.Schedule, bool, error) {
-	store.mutex.Lock()
-	defer store.mutex.Unlock()
-	for _, schedule := range store.schedules {
-		if schedule.ScheduleID == scheduleID {
-			return schedule, true, nil
-		}
-	}
-	return task.Schedule{}, false, nil
 }
 
 func (store *virtualSchedules) due() []task.Schedule {

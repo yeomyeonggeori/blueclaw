@@ -19,7 +19,3 @@ func (schedules gateSchedules) ScheduleApprovedCall(_ context.Context, request t
 	}
 	return task.CreateApprovedCallSchedule(schedules.repository, request)
 }
-
-func (schedules gateSchedules) ScheduleByID(scheduleID string) (task.Schedule, bool, error) {
-	return schedules.repository.ScheduleByID(scheduleID)
-}

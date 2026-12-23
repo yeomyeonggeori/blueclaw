@@ -582,8 +582,6 @@ func capabilityToolRequest(toolContext context.Context, descriptor CapabilityToo
 		"requesterEmail":          request.RequesterEmail,
 		"requesterName":           request.RequesterName,
 		"requesterPlatformUserID": request.RequesterPlatformUserID,
-		"taskSource":              string(request.TaskSource),
-		"isScheduledRun":          request.IsScheduledRun,
 		"conversationID":          request.DeliveryConversationID,
 		"conversationType":        request.ConversationType,
 		"channelID":               request.ConversationChannelID,

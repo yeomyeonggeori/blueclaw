@@ -11,11 +11,6 @@ func ScheduleSessionID(scheduleID string) string {
 	return scheduleSessionPrefix + strings.TrimSpace(scheduleID)
 }
 
-func ScheduleIDOfSession(conversationID string) (string, bool) {
-	scheduleID, isScheduleSession := strings.CutPrefix(strings.TrimSpace(conversationID), scheduleSessionPrefix)
-	return scheduleID, isScheduleSession && scheduleID != ""
-}
-
 type ScheduleKind string
 
 const (

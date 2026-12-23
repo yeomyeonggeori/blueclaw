@@ -78,8 +78,7 @@ type ToolCatalogRequest struct {
 	RecordCatalog              CatalogClient
 	ExternalCatalogs           []ExternalCatalog
 	RequesterPlatformUserID    string
-	TaskSource                 TaskLaunchSource
-	IsScheduledRun             bool
+	RunsUnattended             bool
 	ConversationID             string
 	DeliveryConversationID     string
 	ConversationType           string

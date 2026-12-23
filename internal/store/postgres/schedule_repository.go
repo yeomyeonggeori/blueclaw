@@ -110,20 +110,6 @@ WHERE NOT EXISTS (
 	return errorValue
 }
 
-func (scheduleRepository ScheduleRepository) ScheduleByID(scheduleID string) (task.Schedule, bool, error) {
-	row := scheduleRepository.database.SQL.QueryRowContext(context.Background(), `SELECT `+scheduleReturningColumns()+`
-FROM schedule
-WHERE schedule_id = $1`, strings.TrimSpace(scheduleID))
-	schedule, errorValue := scanSchedule(row)
-	if errors.Is(errorValue, sql.ErrNoRows) {
-		return task.Schedule{}, false, nil
-	}
-	if errorValue != nil {
-		return task.Schedule{}, false, errorValue
-	}
-	return schedule, true, nil
-}
-
 func (scheduleRepository ScheduleRepository) UpdateSchedule(request task.ScheduleUpdateRequest) (task.ScheduleUpdateResult, error) {
 	scheduleID := strings.TrimSpace(request.ScheduleID)
 	requesterPersonID := strings.TrimSpace(request.RequesterPersonID)
