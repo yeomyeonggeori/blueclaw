@@ -7,7 +7,11 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
-const steerInstruction = "제목 앞에 '긴급'을 붙여줘"
+const (
+	steerInstruction   = "제목 앞에 '긴급'을 붙여줘"
+	writeBeforeReading = `{"path":"work/customer-support/faq-memo.txt","content":"FAQ 개편\n"}`
+	writeAfterReading  = `{"path":"work/customer-support/faq-memo.txt","content":"긴급: FAQ 개편\n"}`
+)
 
 func SteerWhileRunningAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
@@ -20,12 +24,16 @@ func SteerWhileRunningAcceptanceScenario(artifactDirectoryPath string) VirtualSe
 			RouterRequiredEvidence: []string{"write"},
 			SteerAfterFirstAction:  steerInstruction,
 			ActionResponses: []string{
-				actionCallTool("write", `{"path":"work/customer-support/faq-memo.txt","content":"FAQ 개편\n"}`),
+				actionCallTool("write", writeBeforeReading),
+				actionCallTool("write", writeAfterReading),
 				actionFinishMessage("제목에 긴급을 붙여 메모를 저장했습니다."),
 			},
 			ExpectedToolCalls: []string{"write"},
 			ExpectedEventCounts: []VirtualEventCount{
 				{Name: agentcontract.TaskEventTaskSteerRequested, BodyFragment: "긴급", Count: 1},
+				{Name: agentcontract.TaskEventTaskSteerApplied, BodyFragment: "virtual-steer-001", Count: 1},
+				{Name: agentcontract.ToolTaskEventName("write", agentcontract.ToolTaskEventRequestedSuffix), Count: 1},
+				{Name: agentcontract.ToolTaskEventName("write", agentcontract.ToolTaskEventRequestedSuffix), BodyFragment: "긴급: FAQ 개편", Count: 1},
 			},
 			ExpectedModelContexts:  []string{steerInstruction},
 			ExpectedReplyFragments: []string{"긴급"},
