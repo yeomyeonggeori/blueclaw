@@ -46,10 +46,11 @@ func (gate *Gate) knownHarnessAnswer(taskRunID string, approvalRequest mcpserver
 	if outcome, isApproved := gate.spendApprovedHarnessCall(taskRunID, heldCall, options); isApproved {
 		return outcome, true
 	}
-	if !gate.isAnsweredByItsSchedule(approvalRequest) {
+	standingApproval, isGranted := gate.standingApprovalFor(approvalRequest)
+	if !isGranted {
 		return acp.RequestPermissionOutcome{}, false
 	}
-	return gate.harnessAllowedByItsSchedule(taskRunID, heldCall, options)
+	return gate.harnessAllowedByStandingApproval(taskRunID, standingApproval, heldCall, options)
 }
 
 func heldCallOfHarnessQuestion(question HarnessPermissionQuestion) agentcontract.HeldCall {

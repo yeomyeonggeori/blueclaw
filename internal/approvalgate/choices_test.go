@@ -27,10 +27,6 @@ func (scheduler *recordingScheduler) ScheduleApprovedCall(_ context.Context, req
 	return schedule, errorValue
 }
 
-func (scheduler *recordingScheduler) ScheduleByID(string) (task.Schedule, bool, error) {
-	return task.Schedule{}, false, nil
-}
-
 func hostUpdateRequest(taskRunID string) mcpserver.ApprovalRequest {
 	return mcpserver.ApprovalRequest{
 		RequesterPersonID: "person-admin",

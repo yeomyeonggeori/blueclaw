@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
@@ -94,6 +95,7 @@ func (scheduleRunner ScheduleRunner) launchRequestFor(request ScheduleRunRequest
 		ResponseLanguage:          request.ResponseLanguage,
 		ScheduledRun:              scheduledRunContext(schedule, referenceTime),
 		ScheduledApprovedCall:     schedule.ApprovedCall,
+		StandingApproval:          standingApprovalOf(schedule),
 		PersonAccess:              request.PersonAccess,
 		AccessibleConversationIDs: []string{task.ScheduleSessionID(schedule.ScheduleID)},
 	}
@@ -208,4 +210,9 @@ func formatScheduledRunTime(timeValue time.Time, timeZone string) string {
 		return timeValue.UTC().Format(time.RFC3339)
 	}
 	return timeValue.In(location).Format(time.RFC3339)
+}
+
+func standingApprovalOf(schedule task.Schedule) *approvalgate.StandingApproval {
+	standingApproval := approvalgate.ScheduleStandingApproval(schedule.CreatorPersonID, schedule.ScheduleID)
+	return &standingApproval
 }

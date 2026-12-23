@@ -39,8 +39,8 @@ func (gate *Gate) AwaitApproval(ctx context.Context, approvalRequest mcpserver.A
 		if resolution.namesNothingThatExists() {
 			return mcpserver.ApprovalOutcome{Decision: mcpserver.ApprovalDecisionUnresolvedTarget, Failure: resolution.Failure}, nil
 		}
-		if gate.isAnsweredByItsSchedule(approvalRequest) {
-			return gate.approvedBy(scheduleApprovalSource, taskRunID, approvedCallOf(approvalRequest, resolution)), nil
+		if standingApproval, isGranted := gate.standingApprovalFor(approvalRequest); isGranted {
+			return gate.approvedBy(standingApproval.Source, taskRunID, approvedCallOf(approvalRequest, resolution)), nil
 		}
 		if sendReachesOnlyTheRequester(approvalRequest, resolution.Target) {
 			return gate.approvedBy(requesterOnlyApprovalSource, taskRunID, approvedCallOf(approvalRequest, resolution)), nil

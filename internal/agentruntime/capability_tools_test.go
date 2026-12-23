@@ -218,7 +218,7 @@ func TestPlatformDMSendAvailabilityDependsOnTrustedContext(t *testing.T) {
 	if !isFound || !toolDefinition.RequiresApproval {
 		t.Fatalf("expected immediate DM definition to require approval, got found=%v definition=%+v", isFound, toolDefinition)
 	}
-	scheduledToolSet := toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default", IsScheduledRun: true})
+	scheduledToolSet := toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default", RunsUnattended: true})
 	if strings.Contains(scheduledToolSet.Descriptions(), "ask approval before invoking") {
 		t.Fatalf("expected scheduled DM to be available, got %s", scheduledToolSet.Descriptions())
 	}
@@ -232,8 +232,6 @@ func TestCapabilityToolRequestIncludesTrustedExecutionContext(t *testing.T) {
 		Idempotency:   CapabilityIdempotency{Supported: true, Scope: "operation"},
 	})
 	requestDocument := capabilityToolRequest(context.Background(), descriptor, ToolCatalogRequest{
-		TaskSource:              TaskLaunchSourceScheduled,
-		IsScheduledRun:          true,
 		RequesterPersonID:       "person-1",
 		RequesterPlatformUserID: "mattermost-user-1",
 		ConversationID:          "conversation-1",
@@ -245,8 +243,13 @@ func TestCapabilityToolRequestIncludesTrustedExecutionContext(t *testing.T) {
 	if !isFound {
 		t.Fatalf("expected context document, got %+v", requestDocument)
 	}
-	if contextDocument["taskSource"] != string(TaskLaunchSourceScheduled) || contextDocument["isScheduledRun"] != true {
-		t.Fatalf("expected trusted execution context, got %+v", contextDocument)
+	if contextDocument["requesterPersonID"] != "person-1" {
+		t.Fatalf("expected the requester in the context, got %+v", contextDocument)
+	}
+	for _, originField := range []string{"taskSource", "isScheduledRun"} {
+		if _, isCarried := contextDocument[originField]; isCarried {
+			t.Fatalf("the context carries %s, so capabilityd could judge a call by where it came from: %+v", originField, contextDocument)
+		}
 	}
 	if contextDocument["replyTargetID"] != "reply-target-1" {
 		t.Fatalf("expected reply target in context, got %+v", contextDocument)
@@ -842,7 +845,7 @@ func TestAScheduledRunTellsACapabilityToolWhereItsAnswerIsDelivered(t *testing.T
 		ProfileName:            "default",
 		RequesterPersonID:      "person-1",
 		PersonAccess:           policy.PersonAccess{PersonID: "person-1"},
-		IsScheduledRun:         true,
+		RunsUnattended:         true,
 		Platform:               "mattermost",
 		ConversationID:         scheduleSessionID,
 		DeliveryConversationID: "conversation-sample",

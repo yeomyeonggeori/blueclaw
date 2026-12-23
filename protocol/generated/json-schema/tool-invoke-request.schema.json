@@ -78,11 +78,11 @@
         "conversationType": {
           "type": "string"
         },
-        "holdID": {
+        "directCallID": {
           "type": "string"
         },
-        "isScheduledRun": {
-          "type": "boolean"
+        "holdID": {
+          "type": "string"
         },
         "platform": {
           "type": "string"
@@ -122,9 +122,6 @@
           "type": "object"
         },
         "taskRunID": {
-          "type": "string"
-        },
-        "taskSource": {
           "type": "string"
         }
       },

@@ -13,7 +13,7 @@ import (
 
 var virtualHostUpdateInputSchema = json.RawMessage(`{"type":"object","properties":{"targetVersion":{"type":"string"},"startsAt":{"type":"string"},"isRequestedNow":{"type":"boolean"}},"additionalProperties":false}`)
 
-var virtualHostUpdateResultSchema = json.RawMessage(`{"type":"object","properties":{"status":{"type":"string"},"fromVersion":{"type":"string"},"toVersion":{"type":"string"},"isScheduled":{"type":"boolean"}},"additionalProperties":false}`)
+var virtualHostUpdateResultSchema = json.RawMessage(`{"type":"object","properties":{"status":{"type":"string"},"fromVersion":{"type":"string"},"toVersion":{"type":"string"}},"additionalProperties":false}`)
 
 func hostUpdateScenario(name string, artifactDirectoryPath string, isRequesterAdmin bool, turns []VirtualTurn) VirtualSessionScenario {
 	return VirtualSessionScenario{
@@ -102,7 +102,7 @@ func HostUpdateOffHoursAcceptanceScenario(artifactDirectoryPath string) VirtualS
 		},
 		ExpectedEventCounts: []VirtualEventCount{
 			{Name: agentruntime.TaskEventScheduledApprovedCallCarriedOut, BodyFragment: `"targetVersion":"` + virtualHostLatestVersion + `"`, Count: 1},
-			{Name: toolResultEventName(virtualHostUpdateToolName), BodyFragment: `"isScheduled":true`, Count: 1},
+			{Name: toolResultEventName(virtualHostUpdateToolName), BodyFragment: `"status":"started"`, Count: 1},
 			{Name: agentcontract.TaskEventApprovalHoldOpened, Count: 1},
 			{Name: agentcontract.TaskEventApprovalDecided, BodyFragment: `"decision":"approve","source":"schedule"`, Count: 1},
 			{Name: agentcontract.TaskEventConfirmationRequested, Count: 0},

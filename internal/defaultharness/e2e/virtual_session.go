@@ -832,7 +832,7 @@ var builtinScenarioFactories = map[string]func(string) VirtualSessionScenario{
 	"host_update_now_acceptance":                     HostUpdateNowAcceptanceScenario,
 	"host_update_off_hours_acceptance":               HostUpdateOffHoursAcceptanceScenario,
 	"host_update_member_refused":                     HostUpdateMemberRefusedScenario,
-	"scheduled_run_asks_in_direct_message":           ScheduledRunAsksInDirectMessageScenario,
+	"scheduled_run_answered_by_its_schedule":         ScheduledRunAnsweredByItsScheduleScenario,
 	"task_business_registration_admin":               TaskBusinessRegistrationAdminScenario,
 	"task_business_registration_member_refused":      TaskBusinessRegistrationMemberRefusedScenario,
 	"completed_meeting_from_earlier_message":         CompletedMeetingFromEarlierMessageScenario,

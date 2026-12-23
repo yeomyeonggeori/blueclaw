@@ -366,9 +366,8 @@ export const toolInvokeContextSchema = z.looseObject({
   requesterEmail: z.string().optional(),
   requesterName: z.string().optional(),
   requesterPlatformUserID: z.string().optional(),
-  taskSource: z.string().optional(),
-  isScheduledRun: z.boolean().optional(),
   holdID: z.string().optional(),
+  directCallID: z.string().optional(),
   taskRunID: z.string().optional(),
   scheduledApprovedCall: z
     .looseObject({

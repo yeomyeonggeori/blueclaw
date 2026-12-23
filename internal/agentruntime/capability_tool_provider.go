@@ -199,7 +199,7 @@ func capabilityEvidenceCondition(condition *CapabilityEvidenceCondition) *toolco
 }
 
 func capabilityDescriptorIsRegistered(descriptor CapabilityToolDescriptor, request ToolCatalogRequest) bool {
-	return !request.IsScheduledRun || !descriptor.RequiresUserPresence
+	return !request.RunsUnattended || !descriptor.RequiresUserPresence
 }
 
 func capabilityToolCompletion(evidence *CapabilityCompletionEvidence) toolcontract.ToolCompletion {

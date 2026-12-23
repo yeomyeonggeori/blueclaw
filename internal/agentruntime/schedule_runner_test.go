@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
 	"github.com/yeomyeonggeori/blueclaw/internal/llm"
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
@@ -67,6 +68,9 @@ func TestScheduleRunnerLaunchesDueSchedule(t *testing.T) {
 	taskEvents := taskEventService.ListTaskEvent(result.LaunchResult.TurnResult.TaskRun.TaskRunID)
 	if !containsTaskEvent(taskEvents, "agent.task_launched") {
 		t.Fatalf("expected scheduled launch event, got %+v", taskEvents)
+	}
+	if !containsTaskEvent(taskEvents, approvalgate.TaskEventApprovalStandingGranted) {
+		t.Fatalf("the scheduled run opened without the approval its schedule was set up with, got %+v", taskEvents)
 	}
 }
 
