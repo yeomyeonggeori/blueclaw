@@ -93,6 +93,26 @@ func TestAHandOverIsAMessageWithItsLinkAndNoCard(t *testing.T) {
 	}
 }
 
+func TestAServersQuestionCarriesItsOptionsAndReadsNothingElseOffTheCall(t *testing.T) {
+	interaction := heldCallInteraction(holdrecord.Hold{
+		ID:      "hold-1",
+		Choices: []holdrecord.Choice{{Key: "1", Label: "이번만 허용"}, {Key: "2", Label: "허용 안함"}},
+		Call: agentcontract.HeldCall{
+			ToolName:       "calendar__create_event",
+			ToolInput:      json.RawMessage(`{"question":"무엇을 할까요?","card":"root = Card(Text(\"x\"))"}`),
+			Confirmation:   "**calendar**\n\n이 일정을 만들도록 허용할까요?",
+			ServerQuestion: &agentcontract.ServerQuestion{RequestState: "state-1"},
+		},
+	})
+
+	if interaction == nil || interaction.Card != "" || interaction.Question != "**calendar**\n\n이 일정을 만들도록 허용할까요?" {
+		t.Fatalf("the server's question went out as %+v", interaction)
+	}
+	if len(interaction.Options) != 2 || interaction.Options[0] != (AskChoiceOption{Key: "1", Label: "이번만 허용"}) {
+		t.Fatalf("the server's options went out as %+v", interaction.Options)
+	}
+}
+
 func TestAPressedButtonSettlesWithoutAReadingAndClosesTheCardOnIt(t *testing.T) {
 	asked := askRoomInTheDirectMessage(t, &countingReplyReader{})
 	interaction := asked.postedInteraction()

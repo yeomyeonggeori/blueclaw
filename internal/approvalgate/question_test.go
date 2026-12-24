@@ -75,10 +75,10 @@ func TestAnAnswerInTheRequestersOwnWordsIsWhatTheQuestionReturns(t *testing.T) {
 }
 
 func TestOnlyAQuestionWhoseOptionsAreAnswersTakesOwnWords(t *testing.T) {
-	if !TakesOwnWords(AskedChoices("ask_input", roomQuestion("").ToolInput)) {
+	if !TakesOwnWords(holdrecord.Hold{Choices: AskedChoices("ask_input", roomQuestion("").ToolInput)}) {
 		t.Fatal("a question whose options are answers takes an answer in the requester's own words")
 	}
-	if TakesOwnWords([]holdrecord.Choice{{Key: "now"}, {Key: "later", StartsAt: "2099-10-03T03:00:00+09:00"}}) {
+	if TakesOwnWords(holdrecord.Hold{Choices: []holdrecord.Choice{{Key: "now"}, {Key: "later", StartsAt: "2099-10-03T03:00:00+09:00"}}}) {
 		t.Fatal("approving a call now or later is not a question with an answer of its own")
 	}
 }

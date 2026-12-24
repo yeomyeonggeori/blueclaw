@@ -27,6 +27,7 @@ catalog, so they appear here as one row with no description.
 | `memory_search` | 450 | `memory_store_tools.go` |
 | `skill_add` | 80 | `skill_management.go` |
 | `skill_remove` | 67 | `skill_management.go` |
+| `toolName` | 0 | `catalog_tool.go` |
 | `write` | 239 | `file_tools.go` |
 
-19 tools, 4573 bytes of description in total.
+20 tools, 4573 bytes of description in total.

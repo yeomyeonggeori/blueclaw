@@ -817,6 +817,7 @@ var builtinScenarioFactories = map[string]func(string) VirtualSessionScenario{
 	"dm_send_confirm_acceptance":                     DirectMessageSendConfirmAcceptanceScenario,
 	"task_add_asked_first_acceptance":                TaskAddAskedFirstAcceptanceScenario,
 	"external_server_tools_over_acp":                 ExternalServerToolsOverACPScenario,
+	"external_server_asks_the_requester":             ExternalServerAsksTheRequesterScenario,
 	"crm_import_from_attachment_acceptance":          CRMImportFromAttachmentAcceptanceScenario,
 	"crm_import_from_unreadable_file":                CRMImportFromUnreadableFileScenario,
 	"channel_post_acceptance":                        ChannelPostAcceptanceScenario,
@@ -1027,7 +1028,8 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	virtualApprovalGate.UseSchedules(schedules)
 	runtime.UseApprovalGate(virtualApprovalGate)
 	useVirtualDirectMessages(runtime, identityService)
-	virtualApprovalGate.UseQuestionPoster(runtime.ThreadQuestionPoster())
+	sessionRoutes := acpsession.NewSessionRoutes(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	virtualApprovalGate.UseQuestionPoster(approvalgate.PosterRoutedBy(sessionRoutes, runtime.ThreadQuestionPoster()))
 	virtualTaskLauncher.UseApprovalGate(virtualApprovalGate)
 	virtualTaskLauncher.UseLaunchFailureCompleter(launchfailure.NewCompleter(taskRunService, highLanguageModel))
 	virtualTaskLauncher.UseRequesterEmailResolver(identityService)
@@ -1045,7 +1047,7 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 			Directory:    identityService,
 			SessionTurns: runtime,
 			TaskRunStore: taskRunService,
-		}, virtualConversationID, mcpServers)
+		}, sessionRoutes, virtualConversationID, mcpServers)
 		if errorValue != nil {
 			cleanup()
 			return nil, errorValue

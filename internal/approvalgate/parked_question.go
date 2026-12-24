@@ -56,18 +56,18 @@ func (gate *Gate) parkedOutcome(ctx context.Context, taskRunID string, approvalR
 	return mcpserver.ApprovalOutcome{Decision: mcpserver.ApprovalDecisionHeld, Notice: heldCall.Confirmation}
 }
 
-func QuestionOffers(choices []holdrecord.Choice) []approvalreply.Offer {
-	if len(choices) == 0 {
+func QuestionOffers(hold holdrecord.Hold) []approvalreply.Offer {
+	if len(hold.Choices) == 0 {
 		return []approvalreply.Offer{
 			{ID: ApproveOptionKey},
 			{ID: RejectOptionKey, IsDeclining: true},
 		}
 	}
 	offers := []approvalreply.Offer{}
-	for _, replyOption := range ChoiceReplyOptions(choices) {
+	for _, replyOption := range ChoiceReplyOptions(hold.Choices) {
 		offers = append(offers, approvalreply.Offer{ID: replyOption.Key, Name: replyOption.Label, IsDeclining: replyOption.Key == CancelChoiceKey})
 	}
-	if TakesOwnWords(choices) {
+	if TakesOwnWords(hold) {
 		offers = append(offers, approvalreply.Offer{ID: approvalreply.OwnWordsOptionID})
 	}
 	return offers

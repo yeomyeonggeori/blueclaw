@@ -396,6 +396,10 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 	launchRecords = append(launchRecords, record)
 	carriedOutCalls, record := runLaunchStep(ctx, execution, carryOutApprovedCallLaunchStep{ToolSet: toolSet})
 	launchRecords = append(launchRecords, record)
+	if heldRun, isHeldAgain := taskLauncher.runHeldAgainByItsCall(request.ExistingTaskRunID, carriedOutCalls); isHeldAgain {
+		taskLauncher.appendLaunchStepRecords(heldRun.TaskRunID, launchRecords)
+		return TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: heldRun}, ToolNames: toolNames, NormalizedProfileName: normalizedProfileName}, nil
+	}
 	if request.ExistingTaskRunID != "" {
 		taskLauncher.taskRunService.AppendTaskEvent(request.ExistingTaskRunID, agentcontract.TaskEventAgentTaskLaunched, marshalTaskLaunchEvent(request, normalizedProfileName, toolNames, registryAudit, len(memoryResult.Facts)))
 		taskLauncher.appendStoreMemoryLaunchEvents(request.ExistingTaskRunID, request, memoryResult)
@@ -444,6 +448,18 @@ func (taskLauncher *TaskLauncher) launchTask(ctx context.Context, request TaskLa
 
 func (taskLauncher *TaskLauncher) runLeftHeldByItsClient(ctx context.Context, record launchStepRecord, taskRunID string) (agentcontract.TaskRun, bool) {
 	if record.Error == "" || ctx.Err() == nil || strings.TrimSpace(taskRunID) == "" {
+		return agentcontract.TaskRun{}, false
+	}
+	taskRun, isFound := taskLauncher.taskRunService.FindTaskRun(taskRunID)
+	return taskRun, isFound && taskRun.Status == agentcontract.TaskStatusWaitingApproval
+}
+
+func (taskLauncher *TaskLauncher) runHeldAgainByItsCall(taskRunID string, carriedOutCalls []agentcontract.CarriedOutCall) (agentcontract.TaskRun, bool) {
+	if len(carriedOutCalls) == 0 {
+		return agentcontract.TaskRun{}, false
+	}
+	failure := carriedOutCalls[len(carriedOutCalls)-1].Result.Failure
+	if failure == nil || !failure.RequiresApproval {
 		return agentcontract.TaskRun{}, false
 	}
 	taskRun, isFound := taskLauncher.taskRunService.FindTaskRun(taskRunID)
@@ -876,6 +892,7 @@ func (taskLauncher *TaskLauncher) toolCatalogRequestForLaunch(request TaskLaunch
 		RequesterPersonID:          request.RequesterPersonID,
 		RequesterName:              request.RequesterName,
 		RequesterEmail:             request.RequesterEmail,
+		ResponseLanguage:           request.ResponseLanguage,
 		RequesterPlatformUserID:    request.RequesterPlatformUserID,
 		RunsUnattended:             request.Source == TaskLaunchSourceScheduled,
 		ConversationID:             request.ConversationID,

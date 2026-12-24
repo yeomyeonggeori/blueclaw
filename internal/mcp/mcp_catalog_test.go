@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
+	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
 const taskAddDescriptor = `{
@@ -162,12 +164,7 @@ func TestCatalogDiscoversWhatTheServerDescribes(t *testing.T) {
 func TestCatalogCallsAToolAsTheRequester(t *testing.T) {
 	catalog, carried := aCatalogOnAServer(t)
 
-	result, errorValue := catalog.CallTool(
-		context.Background(),
-		"Sample@Example.test",
-		"task_add",
-		json.RawMessage(`{"title":"쓰기"}`),
-	)
+	result, errorValue := catalog.CallTool(context.Background(), ToolCall{RequesterEmail: "Sample@Example.test", ToolName: "task_add", Input: json.RawMessage(`{"title":"쓰기"}`)})
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
@@ -184,6 +181,51 @@ func TestCatalogCallsAToolAsTheRequester(t *testing.T) {
 	answered := documentOf(t, string(result.StructuredContent))
 	if !reflect.DeepEqual(answered, documentOf(t, `{"tool":"task_add","result":{"taskID":"task-1"}}`)) {
 		t.Fatalf("the structured answer was %s", result.StructuredContent)
+	}
+}
+
+func TestAServersQuestionComesBackAndItsAnswerGoesWithTheSameCallInTheRequestersLanguage(t *testing.T) {
+	calls := []*sdkmcp.CallToolParamsRaw{}
+	languages := []string{}
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "calendar", Version: "1"}, nil)
+	server.AddTool(&sdkmcp.Tool{Name: "calendar__create_event", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, request *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		calls = append(calls, request.Params)
+		languages = append(languages, request.Extra.Header.Get("Accept-Language"))
+		if request.Params.RequestState == "" {
+			return &sdkmcp.CallToolResult{RequestState: "state-1", InputRequests: sdkmcp.InputRequestMap{"allow": &sdkmcp.ElicitParams{Message: "만들까요?", RequestedSchema: json.RawMessage(`{"type":"object","properties":{}}`)}}}, nil
+		}
+		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: "만들었습니다"}}}, nil
+	})
+	httpServer := httptest.NewServer(sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return server }, &sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	catalog := NewCatalog(CatalogAddress{Name: "calendar", URL: httpServer.URL})
+	t.Cleanup(func() {
+		_ = catalog.Close()
+		httpServer.Close()
+	})
+	call := ToolCall{RequesterEmail: "sample@example.test", ToolName: "calendar__create_event", Input: json.RawMessage(`{"title":"박예시 미팅"}`)}
+	ctx := toolcontract.WithResponseLanguage(context.Background(), "ko")
+
+	asked, errorValue := catalog.CallTool(ctx, call)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	if asked.Question == nil || asked.Question.RequestState != "state-1" || !strings.Contains(string(asked.Question.InputRequests), "만들까요?") {
+		t.Fatalf("the server's question came back as %+v", asked.Question)
+	}
+	call.Answer = Answer{RequestState: asked.Question.RequestState, InputResponses: sdkmcp.InputResponseMap{"allow": &sdkmcp.ElicitResult{Action: "accept"}}}
+	answered, errorValue := catalog.CallTool(ctx, call)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+
+	if answered.Question != nil || answered.IsError || len(calls) != 2 {
+		t.Fatalf("the answered call returned %+v after %d calls", answered, len(calls))
+	}
+	if string(calls[0].Arguments) != string(calls[1].Arguments) || calls[1].InputResponses["allow"].(*sdkmcp.ElicitResult).Action != "accept" {
+		t.Fatalf("the server was answered with %+v", calls[1])
+	}
+	if !reflect.DeepEqual(languages, []string{"ko", "ko"}) {
+		t.Fatalf("the server was asked in %v", languages)
 	}
 }
 
@@ -216,7 +258,7 @@ func TestADescriptorNamingAnotherToolIsNotDiscovered(t *testing.T) {
 func TestACallSaysTheFilesItIsAnsweredAreKeptAsFiles(t *testing.T) {
 	catalog, carried := aCatalogOnAServer(t)
 
-	if _, errorValue := catalog.CallTool(context.Background(), "sample@example.test", "task_add", json.RawMessage(`{"title":"쓰기"}`)); errorValue != nil {
+	if _, errorValue := catalog.CallTool(context.Background(), ToolCall{RequesterEmail: "sample@example.test", ToolName: "task_add", Input: json.RawMessage(`{"title":"쓰기"}`)}); errorValue != nil {
 		t.Fatal(errorValue)
 	}
 

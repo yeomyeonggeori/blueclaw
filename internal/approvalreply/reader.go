@@ -17,7 +17,7 @@ const (
 	AnswerQuestionName = "answer"
 )
 
-const instructions = `The state holds a question a person was asked (postedQuestion) and their reply (reply). Which option does the reply pick? Read the reply as an answer to that question, by what the person means, in any language and any script. A reply to a question is usually brief: a word, a bit of shorthand or a single character is a full answer, and polite or friendly words around it do not change it. Choose none when the reply does not pick any of the options. Do not read a choice into a reply that asks, adds or changes something, or talks about something else; that reply picks none.`
+const instructions = `The state holds a question a person was asked (postedQuestion) and their reply (reply). Which option does the reply pick? Read the reply as an answer to that question, by what the person means, in any language and any script. A reply to a question is usually brief: a word, a bit of shorthand or a single character is a full answer, and polite or friendly words around it do not change it. Choose none when the reply does not pick any of the options. Do not read a choice into a reply that asks, adds or changes something, or talks about something else; that reply picks none. When several options go ahead with the same thing and differ only in how long or how widely it stays allowed, a plain yes that says nothing about that picks the narrowest, the one for this time only, and never a lasting permission. Options that would do different things, or do them at different times, are not such a case: there a plain yes picks none.`
 
 const (
 	RejectMeaning   = "the person answers that they do not want this done, with or without a reason"
