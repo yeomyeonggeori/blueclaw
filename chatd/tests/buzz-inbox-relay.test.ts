@@ -417,6 +417,6 @@ describe("a person's conversations against a relay", () => {
 		expect(await unreadOfConversations()).toEqual({ "channel-1": undefined, "dm-1": undefined });
 
 		activityStatus = 404;
-		await expect(unreadOfConversations()).rejects.toThrow("the relay's read state answered 404 refused");
+		await expect(unreadOfConversations()).rejects.toThrow("the relay answered 404 refused");
 	});
 });

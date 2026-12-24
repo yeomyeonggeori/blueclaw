@@ -105,6 +105,7 @@ export type PersonalMessage = {
 	isRawFailure?: boolean;
 	failureCause?: string;
 	isTemporary?: boolean;
+	lastReplyAt?: string;
 };
 
 export type PersonalMessageMatch = Pick<
@@ -254,6 +255,13 @@ export interface PersonalGateway {
 		actor: ActorCredential,
 		conversationID: string,
 		before?: string,
+		agentExternalID?: string,
+	): Promise<PersonalMessagePage>;
+	listThreadRoots(actor: ActorCredential, conversationID: string, agentExternalID?: string): Promise<PersonalMessagePage>;
+	listThread(
+		actor: ActorCredential,
+		conversationID: string,
+		threadRootID: string,
 		agentExternalID?: string,
 	): Promise<PersonalMessagePage>;
 	listMessageChanges(
