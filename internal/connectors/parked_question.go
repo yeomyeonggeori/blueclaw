@@ -53,7 +53,7 @@ func (parked parkedRun) question() approvalreply.Question {
 }
 
 func (parked parkedRun) interaction() *AskInteraction {
-	return heldCallInteraction(parked.hold.ID, parked.hold.Choices, parked.hold.Call.ToolInput)
+	return heldCallInteraction(parked.hold)
 }
 
 func (parked parkedRun) postedQuestion() PostedQuestion {
@@ -113,7 +113,7 @@ func (connectorRuntime *ConnectorRuntime) postParkedQuestion(ctx context.Context
 	if _, isPosted := postedRecordOf(taskEvents, holdID); isPosted {
 		return nil
 	}
-	interaction := connectorRuntime.addressedInteraction(heldCallInteraction(hold.ID, hold.Choices, hold.Call.ToolInput), taskRunID, taskRun.RequesterPersonID, turn)
+	interaction := connectorRuntime.addressedInteraction(heldCallInteraction(hold), taskRunID, taskRun.RequesterPersonID, turn)
 	messageID, errorValue := connectorRuntime.deliverApprovalQuestion(ctx, turn, taskRunID, hold.Call.Confirmation, interaction)
 	if errorValue != nil {
 		return failedQuestionDelivery(errorValue)

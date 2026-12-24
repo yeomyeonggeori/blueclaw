@@ -85,6 +85,14 @@ func TestAPlainApprovalQuestionCarriesApproveAndRejectByKeyForTheRequester(t *te
 	}
 }
 
+func TestAHandOverIsFinishedOnItsPageSoItsCardOffersOnlyDeclining(t *testing.T) {
+	interaction := heldCallInteraction(holdrecord.Hold{ID: "hold-1", Call: agentcontract.HeldCall{ToolName: "connection_request", HandoffID: "handoff-1"}})
+
+	if interaction == nil || len(interaction.Options) != 1 || interaction.Options[0].Key != approvalgate.RejectOptionKey {
+		t.Fatalf("the hand-over's card offers %+v, so it can be answered before the page is finished", interaction)
+	}
+}
+
 func TestAPressedButtonSettlesWithoutAReadingAndClosesTheCardOnIt(t *testing.T) {
 	asked := askRoomInTheDirectMessage(t, &countingReplyReader{})
 	interaction := asked.postedInteraction()
@@ -184,8 +192,8 @@ func TestACardThatCannotBeClosedDoesNotStopTheAnswer(t *testing.T) {
 }
 
 func TestOnlyAnsweredQuestionsAndPlainApprovalsCarryAnInteraction(t *testing.T) {
-	scheduledRun := heldCallInteraction("hold-1", []holdrecord.Choice{{Key: "now"}, {Key: "offHours", StartsAt: "2099-10-03T03:00:00+09:00"}}, json.RawMessage(`{}`))
-	withoutHold := heldCallInteraction("", nil, json.RawMessage(`{}`))
+	scheduledRun := heldCallInteraction(holdrecord.Hold{ID: "hold-1", Choices: []holdrecord.Choice{{Key: "now"}, {Key: "offHours", StartsAt: "2099-10-03T03:00:00+09:00"}}})
+	withoutHold := heldCallInteraction(holdrecord.Hold{})
 
 	if scheduledRun != nil || withoutHold != nil {
 		t.Fatalf("a scheduled-run choice gave %+v and a question with no hold gave %+v, expected neither to carry an interaction", scheduledRun, withoutHold)
