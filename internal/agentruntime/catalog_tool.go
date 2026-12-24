@@ -94,16 +94,12 @@ func (tool catalogTool) askTheRequester(toolContext context.Context, input json.
 	if tool.request.ToolCallGate == nil {
 		return tool.unansweredResult(errNobodyToAsk), nil
 	}
-	toolName := modelNameOf(tool.descriptor)
+	asking := tool.bound().Definition
+	asking.RequiresApproval = true
 	review, errorValue := tool.request.ToolCallGate.ReviewToolCall(
 		approvalgate.WithServerQuestion(toolContext, tool.serverName, form),
-		toolcontract.ToolInvocation{ToolName: toolName, Input: input},
-		toolcontract.ToolDefinition{
-			Name:             toolName,
-			ProviderID:       tool.providerID,
-			RequiresApproval: true,
-			SideEffectClass:  tool.descriptor.SideEffectClass,
-		},
+		toolcontract.ToolInvocation{ToolName: asking.Name, Input: input},
+		asking,
 	)
 	return review.Result, errorValue
 }
