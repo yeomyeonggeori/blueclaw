@@ -25,6 +25,7 @@ import {
 import { isServedByTheRelay, readAuthorizationHeader } from "./blossom.ts";
 import { fetchFromRelay } from "./relay-trust.ts";
 import { createBuzzRelayClient, type BuzzRelayClient } from "./relay-client.ts";
+import { threadEventsOf } from "./thread-events.ts";
 import { profileEventsOrNone } from "./relay-connection.ts";
 import {
 	BUZZ_ADAPTER_NAME,
@@ -964,25 +965,17 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		rootEventId: string,
 		limit: number,
 	): Promise<FetchResult<BuzzEvent>> {
-		const [events, edits] = await Promise.all([
-			this.relay.query({
-				kinds: [STREAM_MESSAGE_KIND],
-				"#h": [channelId],
-				limit: Math.max(limit * 3, limit),
-			}),
-			this.latestEditsIn(channelId, Math.max(limit * 3, limit)),
+		const { events } = await threadEventsOf(this.relay, channelId, rootEventId, limit * 3);
+		const [deleted, edits] = await Promise.all([
+			this.deletedAmong(events),
+			latestEditsTo(this.relay, events.map((event) => event.id)),
 		]);
-		const deleted = await this.deletedAmong(events);
 		const chronological = events
 			.filter((event) => !deleted.has(event.id))
 			.sort((first, second) => first.created_at - second.created_at);
-		const relevant = chronological.filter((event) => {
-			const { rootEventId: eventRootId } = threadTagsOf(event);
-			return event.id === rootEventId || eventRootId === rootEventId;
-		});
 		const messages: Message<BuzzEvent>[] = [];
-		for (const event of relevant.slice(-limit)) {
-			messages.push(this.buildMessage(event, await this.fetchProfile(event.pubkey), edits.get(event.id)));
+		for (const event of chronological.slice(-limit)) {
+			messages.push(this.buildMessage(event, await this.fetchProfile(event.pubkey), edits.get(event.id)?.content));
 		}
 		return { messages, nextCursor: undefined };
 	}

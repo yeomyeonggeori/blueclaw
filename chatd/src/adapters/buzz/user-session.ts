@@ -11,6 +11,8 @@ import {
 	type BuzzEvent,
 } from "./types.ts";
 import { rolesOnRoster } from "./user-channels.ts";
+import { readChannelWindowAsUser } from "./channel-window.ts";
+import { threadEventsOf } from "./thread-events.ts";
 import { hiddenDirectMessageIDs } from "./user-dm-visibility.ts";
 import { DELETE_MESSAGE_KIND, EVENT_DELETION_KIND, REACTION_KIND, isAbout, takenBackIDs } from "./deletions.ts";
 import { reactionsTo, type UserMessageReaction } from "./user-reactions.ts";
@@ -473,6 +475,7 @@ export type UserMessage = {
 	isRawFailure?: boolean;
 	failureCause?: string;
 	isTemporary?: boolean;
+	lastReplyAt?: string;
 };
 
 export type UserMessageAttachment = {
@@ -515,6 +518,38 @@ export async function channelMessagePageOf(
 	const page = await relay.query(filter);
 	const events = page.filter((event) => event.id !== before);
 	return { messages: await shownMessagesOf(relay, channelID, events), hasMoreBefore: page.length >= limit };
+}
+
+export async function listThreadRootsAsUser(request: {
+	relayURL: string;
+	userSecretHex: string;
+	channelID: string;
+	limit: number;
+	authTagJSON?: string;
+}): Promise<UserMessagePage> {
+	const { relayURL, userSecretHex, channelID } = request;
+	const window = await readChannelWindowAsUser(relayURL, userSecretHex, channelID, request.limit);
+	const messages = await withRelayAs(relayURL, userSecretHex, request.authTagJSON, (relay) =>
+		shownMessagesOf(relay, channelID, window.roots),
+	);
+	return {
+		messages: messages.map((message) => ({ ...message, lastReplyAt: window.lastReplyAtByRoot.get(message.id) })),
+		hasMoreBefore: window.hasMoreBefore,
+	};
+}
+
+export async function listThreadAsUser(request: {
+	relayURL: string;
+	userSecretHex: string;
+	channelID: string;
+	rootID: string;
+	limit: number;
+	authTagJSON?: string;
+}): Promise<UserMessagePage> {
+	return withRelayAs(request.relayURL, request.userSecretHex, request.authTagJSON, async (relay) => {
+		const { events, hasMoreBefore } = await threadEventsOf(relay, request.channelID, request.rootID, request.limit);
+		return { messages: await shownMessagesOf(relay, request.channelID, events), hasMoreBefore };
+	});
 }
 
 export type UserMessageChanges = { messages: UserMessage[]; withdrawnIDs: string[]; hasMoreSince: boolean };

@@ -142,6 +142,8 @@ export const personCapabilities: Record<string, PersonCapability> = {
 		const conversationID = requireConversation(request);
 		const since = optionalTime(request.since, "since");
 		if (since) return await gateway.listMessageChanges(request.actor, conversationID, since, agentExternalID);
+		if (request.threadRootID) return await gateway.listThread(request.actor, conversationID, request.threadRootID, agentExternalID);
+		if (request.threadRootsOnly) return await gateway.listThreadRoots(request.actor, conversationID, agentExternalID);
 		return await gateway.listMessages(request.actor, conversationID, request.before, agentExternalID);
 	},
 	"person.messages.search": async (gateway, body) => {

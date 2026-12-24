@@ -4,12 +4,12 @@ import { generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { bytesToHex } from "nostr-tools/utils";
 import { createHash } from "node:crypto";
 import {
-	ReadStateRefused,
 	listActivityAsUser,
 	listUnreadMentionsAsUser,
 	markEverythingReadAsUser,
 	markReadThroughAsUser,
 } from "../src/adapters/buzz/personal-read.ts";
+import { RelayRequestRefused } from "../src/adapters/buzz/relay-request.ts";
 
 type Asked = { method: string; url: string; body: string; authorization: { id: string; pubkey: string; tags: string[][]; valid: boolean } };
 
@@ -126,8 +126,8 @@ describe("the relay's read state, asked as the reader", () => {
 
 		const refusal = await listActivityAsUser(relayURL, readerSecretHex).catch((error: unknown) => error);
 
-		expect(refusal instanceof ReadStateRefused && refusal.isUnavailable).toBe(false);
-		expect(refusal).toBeInstanceOf(ReadStateRefused);
+		expect(refusal instanceof RelayRequestRefused && refusal.isUnavailable).toBe(false);
+		expect(refusal).toBeInstanceOf(RelayRequestRefused);
 	});
 
 	test("a mark the relay could not settle is a failure, a mark at a message that is gone is not", async () => {
@@ -135,14 +135,14 @@ describe("the relay's read state, asked as the reader", () => {
 		await markReadThroughAsUser(relayURL, readerSecretHex, { channelID }, replyID);
 
 		answerOf = () => Response.json({ outcomes: [{ status: "unknown", retryable: true }] });
-		await expect(markReadThroughAsUser(relayURL, readerSecretHex, { channelID }, replyID)).rejects.toBeInstanceOf(ReadStateRefused);
+		await expect(markReadThroughAsUser(relayURL, readerSecretHex, { channelID }, replyID)).rejects.toBeInstanceOf(RelayRequestRefused);
 	});
 
 	test("only a busy relay is unavailable, and a route it does not serve is a broken contract", async () => {
 		const isUnavailableAt = async (status: number) => {
 			answerOf = () => Response.json({ error: { code: "refused" } }, { status });
 			const refusal = await listActivityAsUser(relayURL, readerSecretHex).catch((error: unknown) => error);
-			return refusal instanceof ReadStateRefused && refusal.isUnavailable;
+			return refusal instanceof RelayRequestRefused && refusal.isUnavailable;
 		};
 
 		expect([await isUnavailableAt(429), await isUnavailableAt(503), await isUnavailableAt(404)]).toEqual([true, true, false]);
@@ -225,6 +225,6 @@ describe("marking every conversation read", () => {
 
 		const refusal = await markEverythingReadAsUser(relayURL, readerSecretHex).catch((failure: unknown) => failure);
 
-		expect(refusal instanceof ReadStateRefused && refusal.isUnavailable).toBe(true);
+		expect(refusal instanceof RelayRequestRefused && refusal.isUnavailable).toBe(true);
 	});
 });

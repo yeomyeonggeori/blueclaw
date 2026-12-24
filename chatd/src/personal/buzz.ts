@@ -15,7 +15,8 @@ import { mentionTags } from "../adapters/buzz/user-mentions.ts";
 import { answerTags } from "../adapters/buzz/ask-tags.ts";
 import type { AnsweredChoice } from "../choice.ts";
 import { emojiTagsFor, listCustomEmojiAsUser, normalizedShortcode, shortcodesIn, type CustomEmoji } from "../adapters/buzz/user-emoji.ts";
-import { listActivityAsUser, markEverythingReadAsUser, ReadStateRefused, type ActivityRow } from "../adapters/buzz/personal-read.ts";
+import { listActivityAsUser, markEverythingReadAsUser, type ActivityRow } from "../adapters/buzz/personal-read.ts";
+import { RelayRequestRefused } from "../adapters/buzz/relay-request.ts";
 import { readThroughAsUser } from "../adapters/buzz/read-through.ts";
 import { announceTypingAsUser } from "../adapters/buzz/user-typing.ts";
 import { searchChannelMessagesAsUser } from "../adapters/buzz/user-message-search.ts";
@@ -27,6 +28,8 @@ import {
 	ensureUserDirectMessageChannel,
 	listChannelChangesAsUser,
 	listChannelMessagesAsUser,
+	listThreadAsUser,
+	listThreadRootsAsUser,
 	listUserConversations,
 	pubkeyFromSecret,
 	sendChannelMessageAsUser,
@@ -34,6 +37,7 @@ import {
 	setProfilePictureAsUser,
 	temporaryTags,
 	timeZoneTags,
+	type UserMessagePage,
 } from "../adapters/buzz/user-session.ts";
 import {
 	addChannelMembersAsUser,
@@ -94,6 +98,8 @@ export function createBuzzPersonalGateway(
 }
 
 const messagesReadAtOnce = 50;
+const threadRootsReadAtOnce = 100;
+const threadMessagesReadAtOnce = 200;
 
 
 function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number | undefined {
@@ -115,6 +121,14 @@ function unreadCountOf(activity: ActivityRow): PersonalReadCount {
 	const { ids, hasMore } = activity.unreadMessages;
 	const fewest = activity.isUnread ? 1 : 0;
 	return { status: hasMore ? "at_least" : "exact", value: Math.max(ids.length, fewest) };
+}
+
+function personalPageOf(page: UserMessagePage, readAt: string, agentExternalID?: string): PersonalMessagePage {
+	return {
+		messages: page.messages.map((message) => personalMessageOf(message, agentExternalID)),
+		hasMoreBefore: page.hasMoreBefore,
+		readAt,
+	};
 }
 
 class BuzzPersonalGateway implements PersonalGateway {
@@ -204,7 +218,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			const activity = await listActivityAsUser(this.settings.relayURL, actor.secret);
 			return new Map(activity.filter((row) => !row.threadRootID).map((row) => [row.channelID, row]));
 		} catch (error) {
-			if (error instanceof ReadStateRefused && error.isUnavailable) return new Map();
+			if (error instanceof RelayRequestRefused && error.isUnavailable) return new Map();
 			throw error;
 		}
 	}
@@ -426,11 +440,39 @@ class BuzzPersonalGateway implements PersonalGateway {
 			before,
 			authTagJSON: this.settings.authTagJSON,
 		});
-		return {
-			messages: page.messages.map((message) => personalMessageOf(message, agentExternalID)),
-			hasMoreBefore: page.hasMoreBefore,
-			readAt,
-		};
+		return personalPageOf(page, readAt, agentExternalID);
+	}
+
+	async listThreadRoots(actor: ActorCredential, conversationID: string, agentExternalID?: string): Promise<PersonalMessagePage> {
+		this.require(actor);
+		const readAt = new Date().toISOString();
+		const page = await listThreadRootsAsUser({
+			relayURL: this.settings.relayURL,
+			userSecretHex: actor.secret,
+			channelID: conversationID,
+			limit: threadRootsReadAtOnce,
+			authTagJSON: this.settings.authTagJSON,
+		});
+		return personalPageOf(page, readAt, agentExternalID);
+	}
+
+	async listThread(
+		actor: ActorCredential,
+		conversationID: string,
+		threadRootID: string,
+		agentExternalID?: string,
+	): Promise<PersonalMessagePage> {
+		this.require(actor);
+		const readAt = new Date().toISOString();
+		const page = await listThreadAsUser({
+			relayURL: this.settings.relayURL,
+			userSecretHex: actor.secret,
+			channelID: conversationID,
+			rootID: threadRootID,
+			limit: threadMessagesReadAtOnce,
+			authTagJSON: this.settings.authTagJSON,
+		});
+		return personalPageOf(page, readAt, agentExternalID);
 	}
 
 	async listMessageChanges(

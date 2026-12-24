@@ -291,6 +291,14 @@ class MattermostPersonalGateway implements PersonalGateway {
 		return { messages: kept, hasMoreBefore: hasOlder || page.order.length >= pageSize, readAt };
 	}
 
+	async listThreadRoots(): Promise<PersonalMessagePage> {
+		throw new UnsupportedByPlatform(this.platform, "list the threads of a conversation");
+	}
+
+	async listThread(): Promise<PersonalMessagePage> {
+		throw new UnsupportedByPlatform(this.platform, "read one thread");
+	}
+
 	async listMessageChanges(): Promise<PersonalMessageChanges> {
 		return { messages: [], withdrawnIDs: [], hasMoreSince: true, readAt: new Date().toISOString() };
 	}

@@ -32,6 +32,8 @@ export type PersonRequest = {
 	since?: string;
 	excludeConversationIDs?: string[];
 	unreadOnly?: boolean;
+	threadRootID?: string;
+	threadRootsOnly?: boolean;
 	conversationIDs?: string[];
 	query?: string;
 	name?: string;
@@ -110,6 +112,8 @@ export function parsePersonRequest(value: unknown): PersonRequest {
 		since: optionalText(record, "since"),
 		excludeConversationIDs: optionalStringList(record, "excludeConversationIDs"),
 		unreadOnly: optionalFlag(record, "unreadOnly"),
+		threadRootID: optionalText(record, "threadRootID"),
+		threadRootsOnly: optionalFlag(record, "threadRootsOnly"),
 		conversationIDs: optionalStringList(record, "conversationIDs"),
 		query: optionalText(record, "query"),
 		name: optionalText(record, "name"),
