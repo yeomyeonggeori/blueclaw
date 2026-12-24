@@ -86,7 +86,7 @@ func (sweeper StaleTaskSweeper) shouldNotifyUser(taskRun task.TaskRun) bool {
 
 func staleTaskUserFacingReason(reason string) string {
 	if reason == "waiting_expired" {
-		return "the task asked the requester a question, waited a day for the answer, and has now been closed without one; what it asked about was not done"
+		return "the task asked the requester a question, waited a day for the answer, and has now been closed without one; nothing it was waiting to do after the answer was done"
 	}
 	return "the task stalled with no way to continue on its own and has now been closed after a day without progress"
 }

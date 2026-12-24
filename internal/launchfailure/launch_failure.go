@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/callrecord"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
@@ -51,6 +52,7 @@ func (completer *Completer) CompleteLaunchFailure(responseContext context.Contex
 		StopReason:         reason,
 		SafeFailureSummary: reason,
 		RawError:           reason,
+		CompletedSummary:   callrecord.SucceededChanges(completer.taskRunService.ListTaskEvent(taskRun.TaskRunID)),
 		OriginalRequest:    request.Prompt,
 		ResponseLanguage:   completer.responseLanguage(request),
 		DiagnosticEventID:  agentcontract.DiagnosticEventID(request, taskRun.TaskRunID, phase),
