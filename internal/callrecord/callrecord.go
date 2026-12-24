@@ -71,11 +71,15 @@ func summaryOf(toolResult toolcontract.ToolResult) string {
 	if toolResult.Failure != nil {
 		summary = strings.TrimSpace(toolResult.Failure.Code + ": " + firstNonEmpty(summary, toolResult.Failure.UserSafeSummary))
 	}
-	characters := []rune(summary)
-	if len(characters) <= summaryCharacterLimit {
-		return summary
+	return shortened(summary, summaryCharacterLimit)
+}
+
+func shortened(text string, characterLimit int) string {
+	characters := []rune(strings.TrimSpace(text))
+	if len(characters) <= characterLimit {
+		return string(characters)
 	}
-	return string(characters[:summaryCharacterLimit]) + "…"
+	return string(characters[:characterLimit]) + "…"
 }
 
 func firstNonEmpty(values ...string) string {

@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/callrecord"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
+	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
 func noticeLanguageFor(t *testing.T, requestLanguage string) string {
@@ -62,4 +65,22 @@ func TestAFailureNoticeKeepsTheLanguageItWasAskedIn(t *testing.T) {
 	if language := noticeLanguageFor(t, "en"); language != "en" {
 		t.Fatalf("expected the request's own language, got %q", language)
 	}
+}
+
+func TestAFailureReportCarriesWhatTheRunHadAlreadyDone(t *testing.T) {
+	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
+	taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "플러그인 깔아줘")
+	callrecord.Start(taskRunService, taskRun.TaskRunID, toolcontract.ToolDescriptor{Name: "plugin_add", SideEffectClass: toolcontract.ToolSideEffectWorkspaceWrite}, nil).Finish(toolcontract.ToolSuccess("google-workspace 0.1.0"), nil)
+
+	NewCompleter(taskRunService, nil).CompleteLaunchFailure(context.Background(), agentcontract.AgentTurnRequest{
+		ExistingTaskRunID: taskRun.TaskRunID,
+		Prompt:            taskRun.Prompt,
+	}, "launch", "auto_resume", errors.New("waited a day for the answer"))
+
+	for _, event := range taskRunService.ListTaskEvent(taskRun.TaskRunID) {
+		if event.Name == task.TaskEventLaunchFailureReport && strings.Contains(event.Body, `"completedSummary":"plugin_add succeeded: google-workspace 0.1.0"`) {
+			return
+		}
+	}
+	t.Fatal("the notice was worded without knowing the plugin was installed, so it would say it was not")
 }
