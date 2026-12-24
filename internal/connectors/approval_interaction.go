@@ -1,7 +1,6 @@
 package connectors
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -12,17 +11,26 @@ import (
 
 const approvalInteractionKind = "approval"
 
-func heldCallInteraction(holdID string, choices []holdrecord.Choice, heldToolInput json.RawMessage) *AskInteraction {
-	if strings.TrimSpace(holdID) == "" {
+func heldCallInteraction(hold holdrecord.Hold) *AskInteraction {
+	holdID := strings.TrimSpace(hold.ID)
+	if holdID == "" {
 		return nil
 	}
-	if approvalgate.TakesOwnWords(choices) {
-		return &AskInteraction{InteractionID: strings.TrimSpace(holdID), Kind: agentcontract.AskKindInput, Question: approvalgate.AskedQuestion(heldToolInput), Options: answerOptionsOf(choices), Card: approvalgate.CardOf(heldToolInput)}
+	if approvalgate.TakesOwnWords(hold.Choices) {
+		return &AskInteraction{InteractionID: holdID, Kind: agentcontract.AskKindInput, Question: approvalgate.AskedQuestion(hold.Call.ToolInput), Options: answerOptionsOf(hold.Choices), Card: approvalgate.CardOf(hold.Call.ToolInput)}
 	}
-	if len(choices) > 0 {
+	if len(hold.Choices) > 0 {
 		return nil
 	}
-	return &AskInteraction{InteractionID: strings.TrimSpace(holdID), Kind: approvalInteractionKind, Options: []AskChoiceOption{{Key: approvalgate.ApproveOptionKey}, {Key: approvalgate.RejectOptionKey}}}
+	return &AskInteraction{InteractionID: holdID, Kind: approvalInteractionKind, Options: approvalOptionsOf(hold.Call)}
+}
+
+func approvalOptionsOf(heldCall agentcontract.HeldCall) []AskChoiceOption {
+	decline := AskChoiceOption{Key: approvalgate.RejectOptionKey}
+	if strings.TrimSpace(heldCall.HandoffID) != "" {
+		return []AskChoiceOption{decline}
+	}
+	return []AskChoiceOption{{Key: approvalgate.ApproveOptionKey}, decline}
 }
 
 func answerOptionsOf(choices []holdrecord.Choice) []AskChoiceOption {

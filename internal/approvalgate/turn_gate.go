@@ -42,7 +42,7 @@ func (gate *Gate) TurnGate(turnContext TurnContext) toolcontract.ToolCallGate {
 
 func (turnGate turnToolCallGate) ReviewToolCall(ctx context.Context, toolInvocation toolcontract.ToolInvocation, toolDefinition toolcontract.ToolDefinition) (toolcontract.ToolCallReview, error) {
 	if !callNeedsApproval(toolDefinition, toolInvocation.Input) {
-		return toolcontract.ToolCallReview{MayProceed: true}, nil
+		return turnGate.withoutAsking(ctx, toolInvocation, toolDefinition), nil
 	}
 	if landsInTheConversationBeingAnswered(turnGate.turnContext, toolDefinition, toolInvocation.Input) {
 		return turnGate.approvedByTheConversation(ctx, toolInvocation, toolDefinition), nil
@@ -87,6 +87,17 @@ func (turnGate turnToolCallGate) ReviewToolCall(ctx context.Context, toolInvocat
 		return toolcontract.ToolCallReview{Result: outcome.Deferral}, nil
 	}
 	return toolcontract.ToolCallReview{Result: HeldCallResult(outcome.Notice)}, nil
+}
+
+func (turnGate turnToolCallGate) withoutAsking(ctx context.Context, toolInvocation toolcontract.ToolInvocation, toolDefinition toolcontract.ToolDefinition) toolcontract.ToolCallReview {
+	if turnGate.gate == nil || toolcontract.HoldIDFromContext(ctx) == "" {
+		return toolcontract.ToolCallReview{MayProceed: true}
+	}
+	approvalRequest := mcpserver.ApprovalRequest{ToolName: toolDefinition.Name, ToolInput: toolInvocation.Input}
+	if _, isApproved := turnGate.gate.approvedHold(taskRunIDForCall(ctx), approvalRequest); !isApproved {
+		return toolcontract.ToolCallReview{MayProceed: true}
+	}
+	return toolcontract.ToolCallReview{MayProceed: true, HoldID: turnGate.gate.approvedOutcome(taskRunIDForCall(ctx), approvalRequest).HoldID}
 }
 
 func (turnGate turnToolCallGate) approvedByTheConversation(ctx context.Context, toolInvocation toolcontract.ToolInvocation, toolDefinition toolcontract.ToolDefinition) toolcontract.ToolCallReview {

@@ -50,7 +50,8 @@ func approvedHoldNotYetRun(execution *taskLaunchExecution) (holdrecord.Hold, boo
 
 func (step carryOutApprovedCallLaunchStep) carryOutApprovedHold(ctx context.Context, execution *taskLaunchExecution, approvedHold holdrecord.Hold) agentcontract.CarriedOutCall {
 	approvedCall := approvalgate.ApprovedCall{ToolName: approvedHold.Call.ToolName, ToolInput: approvedHold.Call.ToolInput}
-	result := invokeApprovedCall(toolcontract.WithTaskRunID(ctx, strings.TrimSpace(execution.Request.ExistingTaskRunID)), step.ToolSet, approvedCall)
+	approvedContext := toolcontract.WithHoldID(toolcontract.WithTaskRunID(ctx, strings.TrimSpace(execution.Request.ExistingTaskRunID)), approvedHold.ID)
+	result := invokeApprovedCall(approvedContext, step.ToolSet, approvedCall)
 	return agentcontract.CarriedOutCall{ToolName: approvedCall.ToolName, ToolInput: approvedCall.ToolInput, HoldID: approvedHold.ID, Result: result}
 }
 
