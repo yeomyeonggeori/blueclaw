@@ -10,7 +10,6 @@ type UnavailableSkill struct {
 	Description                 string   `json:"description,omitempty"`
 	Path                        string   `json:"path"`
 	MissingEnvironmentVariables []string `json:"missingEnvironmentVariables"`
-	MissingToolNames            []string `json:"missingToolNames,omitempty"`
 	MissingAnyFilePaths         []string `json:"missingAnyFilePaths,omitempty"`
 	OversizedDocument           string   `json:"oversizedDocument,omitempty"`
 }

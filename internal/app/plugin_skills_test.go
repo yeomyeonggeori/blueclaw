@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
-	"github.com/yeomyeonggeori/blueclaw/internal/capability"
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
 )
 
@@ -33,7 +31,7 @@ func TestPluginSkillsJoinTheBundledSkillsUnderTheirPluginsName(t *testing.T) {
 	runtimeConfiguration := config.RuntimeConfiguration{}
 	runtimeConfiguration.Terminal.WorkspaceRootPath = t.TempDir()
 
-	instructions := loadAgentInstructions(runtimeConfiguration, agentruntime.NewCapabilityRegistry(capability.Client{}, nil))
+	instructions := loadAgentInstructions(runtimeConfiguration)
 
 	names := skillNames(instructions)
 	if !slices.Contains(names, "calendar") || !slices.Contains(names, "scheduling-kit:calendar") {
@@ -52,5 +50,20 @@ func TestPluginSkillsJoinTheBundledSkillsUnderTheirPluginsName(t *testing.T) {
 	}
 	if instructions.UnavailableSkills[0].OversizedDocument != "404 lines, over the 300 line limit" {
 		t.Fatalf("the refusal must say how far over the limit it is, got %q", instructions.UnavailableSkills[0].OversizedDocument)
+	}
+}
+
+func TestTheHostLeavesASkillsToolsForTheSessionToJudge(t *testing.T) {
+	pluginSkillsPath := t.TempDir()
+	writeSkillDocument(t, filepath.Join(pluginSkillsPath, "scheduling-kit", "skills", "meeting"), "---\nname: meeting\ndescription: Books a video meeting.\nmetadata:\n  kim.intern.tool-references: \"calendar__create_event\"\n---\nBody.\n")
+	t.Setenv("BLUECLAW_BUNDLED_SKILLS_PATH", t.TempDir())
+	t.Setenv("BLUECLAW_PLUGIN_SKILLS_PATH", pluginSkillsPath)
+	runtimeConfiguration := config.RuntimeConfiguration{}
+	runtimeConfiguration.Terminal.WorkspaceRootPath = t.TempDir()
+
+	instructions := loadAgentInstructions(runtimeConfiguration)
+
+	if !slices.Contains(skillNames(instructions), "scheduling-kit:meeting") || len(instructions.UnavailableSkills) != 0 {
+		t.Fatalf("a tool only a session carries kept its skill from every session, offered %v and set aside %+v", skillNames(instructions), instructions.UnavailableSkills)
 	}
 }

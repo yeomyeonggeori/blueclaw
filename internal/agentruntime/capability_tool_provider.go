@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate/holdrule"
+	"github.com/yeomyeonggeori/blueclaw/internal/capability"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
@@ -51,6 +52,9 @@ func validateCapabilityToolDescriptor(descriptor CapabilityToolDescriptor) error
 		if strings.TrimSpace(fieldValue) == "" {
 			return errors.New("capability descriptor " + fieldName + " is required")
 		}
+	}
+	if capability.IsExternalToolName(modelNameOf(descriptor)) != (strings.TrimSpace(descriptor.AnsweredBy) == capability.AnsweredByExternal) {
+		return errors.New("capability descriptor " + modelNameOf(descriptor) + " is answered by " + descriptor.AnsweredBy + ", and only a tool an external server answers is named <server>__<tool>")
 	}
 	if capabilityToolIdempotency(descriptor.Idempotency) != toolcontract.ToolIdempotencyNone && strings.TrimSpace(descriptor.Idempotency.Scope) == "" {
 		return errors.New("capability descriptor idempotency.scope is required")

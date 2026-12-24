@@ -9,13 +9,13 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
-func LearningExperienceOf(request TaskLaunchRequest, result TaskLaunchResult, events []agentcontract.TaskEvent, launchError error, isAnsweredByAnExternalServer func(toolName string) bool) (learning.Experience, bool) {
+func LearningExperienceOf(request TaskLaunchRequest, result TaskLaunchResult, events []agentcontract.TaskEvent, launchError error) (learning.Experience, bool) {
 	taskRun := result.TurnResult.TaskRun
 	personID := strings.TrimSpace(request.RequesterPersonID)
 	if strings.TrimSpace(taskRun.TaskRunID) == "" || personID == "" || !hasTaskRunEnded(taskRun.Status) {
 		return learning.Experience{}, false
 	}
-	if callrecord.CalledAny(events, isAnsweredByAnExternalServer) {
+	if callrecord.CalledAnExternalServer(events) {
 		return learning.Experience{}, false
 	}
 	return learning.Experience{

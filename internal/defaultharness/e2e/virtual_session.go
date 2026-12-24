@@ -991,15 +991,15 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 	}
 	var capabilityClient capability.Client
 	var capabilityService *virtualCapabilityService
-	capabilityToolNames := virtualCapabilityToolNames(scenario)
-	if len(capabilityToolNames) > 0 {
+	capabilityDescriptors := virtualCapabilityToolDescriptors(scenario)
+	if len(capabilityDescriptors) > 0 {
 		var capabilityCleanup func()
 		var errorValue error
-		capabilityClient, capabilityService, capabilityCleanup, errorValue = startVirtualCapabilityServer(capabilityToolNames, workspacePath, scenario)
+		capabilityClient, capabilityService, capabilityCleanup, errorValue = startVirtualCapabilityServer(capabilityDescriptors, workspacePath, scenario)
 		if errorValue != nil {
 			return nil, errorValue
 		}
-		runtime.UseCapabilityToolDescriptors(capabilityClient, virtualCapabilityToolDescriptors(scenario))
+		runtime.UseCapabilityToolDescriptors(capabilityClient, capabilityDescriptors)
 		cleanup = closingBoth(capabilityCleanup, cleanup)
 	}
 
@@ -1148,8 +1148,8 @@ func virtualToolCatalogBuilder(
 		}
 		skillRetriever.Refresh(contextValue, instructionBundleLoader().Skills)
 	})
-	if len(scenario.CapabilityToolNames) > 0 || len(scenario.CapabilityToolDescriptors) > 0 {
-		toolCatalogBuilder.UseCapabilityToolDescriptors(capabilityClient, virtualCapabilityToolDescriptors(scenario))
+	if descriptors := virtualCapabilityToolDescriptors(scenario); len(descriptors) > 0 {
+		toolCatalogBuilder.UseCapabilityToolDescriptors(capabilityClient, descriptors)
 	}
 	serveScriptHost(toolCatalogBuilder)
 	if scenario.ConfigureToolCatalog != nil {
@@ -1210,6 +1210,22 @@ func virtualCapabilityToolNames(scenario VirtualSessionScenario) []string {
 	return toolNames
 }
 
+func catalogDescriptorsOfSkills(skillInstructions []agentcontract.SkillInstruction, servedToolNames []string) []agentruntime.CapabilityToolDescriptor {
+	servedToolNames = slices.Concat(servedToolNames, agentruntime.KernelToolNames(), agentruntime.LocalToolNames())
+	descriptors := []agentruntime.CapabilityToolDescriptor{}
+	for _, skillInstruction := range skillInstructions {
+		for _, toolName := range skillInstruction.ToolReferences {
+			descriptor, isInCatalog := virtualCanonicalCapabilityToolDescriptor(toolName)
+			if !isInCatalog || slices.Contains(servedToolNames, toolName) {
+				continue
+			}
+			servedToolNames = append(servedToolNames, toolName)
+			descriptors = append(descriptors, descriptor)
+		}
+	}
+	return descriptors
+}
+
 func virtualCapabilityToolDescriptors(scenario VirtualSessionScenario) []agentruntime.CapabilityToolDescriptor {
 	descriptorByName := map[string]agentruntime.CapabilityToolDescriptor{}
 	for _, descriptor := range scenario.CapabilityToolDescriptors {
@@ -1223,7 +1239,7 @@ func virtualCapabilityToolDescriptors(scenario VirtualSessionScenario) []agentru
 		}
 		descriptors = append(descriptors, descriptor)
 	}
-	return descriptors
+	return append(descriptors, catalogDescriptorsOfSkills(scenario.Skills, virtualCapabilityToolNames(scenario))...)
 }
 
 func virtualCapabilityToolDescriptor(toolName string) agentruntime.CapabilityToolDescriptor {
@@ -1584,7 +1600,7 @@ type virtualCapabilityRecord struct {
 
 type virtualCapabilityService struct {
 	mutex            sync.Mutex
-	toolNameByName   map[string]bool
+	descriptors      []agentruntime.CapabilityToolDescriptor
 	workspacePath    string
 	tasks            []virtualCapabilityRecord
 	events           []virtualCapabilityRecord
@@ -1606,9 +1622,9 @@ func setOfNames(names []string) map[string]bool {
 	return set
 }
 
-func startVirtualCapabilityServer(toolNames []string, workspacePath string, scenario VirtualSessionScenario) (capability.Client, *virtualCapabilityService, func(), error) {
+func startVirtualCapabilityServer(descriptors []agentruntime.CapabilityToolDescriptor, workspacePath string, scenario VirtualSessionScenario) (capability.Client, *virtualCapabilityService, func(), error) {
 	service := &virtualCapabilityService{
-		toolNameByName:   setOfNames(toolNames),
+		descriptors:      descriptors,
 		workspacePath:    workspacePath,
 		adminPersonIDs:   virtualAdminPersonIDs(scenario),
 		taskVocabulary:   newVirtualTaskVocabulary(scenario.InitialTaskBusinesses, scenario.InitialTaskTypes),
@@ -1624,7 +1640,7 @@ func startVirtualCapabilityServer(toolNames []string, workspacePath string, scen
 func (service *virtualCapabilityService) handleRequest(responseWriter http.ResponseWriter, request *http.Request) {
 	responseWriter.Header().Set("Content-Type", "application/json")
 	if request.Method == http.MethodGet && request.URL.Path == "/v1/capabilities" {
-		_, _ = responseWriter.Write([]byte(virtualCapabilityCatalogResponse(service.toolNameByName)))
+		_, _ = responseWriter.Write([]byte(virtualCapabilityCatalogResponse(service.descriptors)))
 		return
 	}
 	if request.Method != http.MethodPost || !strings.HasPrefix(request.URL.Path, "/v1/tools/") {
@@ -1632,7 +1648,7 @@ func (service *virtualCapabilityService) handleRequest(responseWriter http.Respo
 		return
 	}
 	toolName, endpoint, hasEndpoint := strings.Cut(strings.TrimPrefix(request.URL.Path, "/v1/tools/"), "/")
-	if !hasEndpoint || !service.toolNameByName[toolName] {
+	if !hasEndpoint || !service.serves(toolName) {
 		http.Error(responseWriter, "unknown virtual capability tool", http.StatusNotFound)
 		return
 	}
@@ -1645,6 +1661,12 @@ func (service *virtualCapabilityService) handleRequest(responseWriter http.Respo
 	default:
 		http.Error(responseWriter, "unsupported virtual capability endpoint", http.StatusNotFound)
 	}
+}
+
+func (service *virtualCapabilityService) serves(toolName string) bool {
+	return slices.ContainsFunc(service.descriptors, func(descriptor agentruntime.CapabilityToolDescriptor) bool {
+		return descriptor.Name == toolName
+	})
 }
 
 func (service *virtualCapabilityService) targetResolveResponse(toolName string, requestBody []byte) string {
@@ -1682,24 +1704,8 @@ func virtualCapabilityTargetResolved(toolName string, target map[string]any) str
 	return virtualCapabilityJSON(map[string]any{"provider": "virtual", "selectedBackend": "device", "toolName": toolName, "outcome": "succeeded", "status": "resolved", "content": stringValue(target["title"]), "result": target})
 }
 
-func virtualCapabilityCatalogResponse(toolNameByName map[string]bool) string {
-	toolNames := make([]string, 0, len(toolNameByName))
-	for toolName := range toolNameByName {
-		toolNames = append(toolNames, toolName)
-	}
-	sort.Strings(toolNames)
-	descriptors := []string{}
-	for _, toolName := range toolNames {
-		descriptor := virtualCapabilityToolDescriptor(toolName)
-		descriptors = append(
-			descriptors,
-			`{"name":`+quote(descriptor.Name)+
-				`,"description":`+quote(descriptor.Description)+
-				`,"inputSchema":`+string(descriptor.InputSchema)+
-				virtualCapabilityResultContract(toolName)+`}`,
-		)
-	}
-	return `{"deviceCapabilities":[` + strings.Join(descriptors, ",") + `]}`
+func virtualCapabilityCatalogResponse(descriptors []agentruntime.CapabilityToolDescriptor) string {
+	return virtualCapabilityJSON(capability.Registry{DeviceCapabilities: descriptors})
 }
 
 func (service *virtualCapabilityService) response(toolName string, requestBody []byte) string {
@@ -1921,15 +1927,6 @@ func virtualCapabilityInputIntentSchema(toolName string) json.RawMessage {
 		return nil
 	}
 	return descriptor.InputIntentSchema
-}
-
-func virtualCapabilityResultContract(toolName string) string {
-	contract := virtualCapabilityToolResultContract(toolName)
-	if contract == nil {
-		return ""
-	}
-	document, _ := json.Marshal(contract)
-	return `,"resultContract":` + string(document)
 }
 
 func virtualCapabilityToolResultContract(toolName string) *agentruntime.CapabilityToolResultContract {

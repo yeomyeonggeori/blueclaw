@@ -631,6 +631,7 @@ func (step runTurnLaunchStep) Run(ctx context.Context, execution *taskLaunchExec
 		step.MemoryFacts,
 		step.ToolSet,
 		step.ConversationScope,
+		execution.Launcher.skillsForLaunch(execution.Request, execution.NormalizedProfileName),
 	)
 	turnRequest.CarriedOutCalls = step.CarriedOutCalls
 	turnRequest.TaskRunChosen = execution.TaskEvents.follow
@@ -714,7 +715,7 @@ func errorFromStepRecord(record launchStepRecord) error {
 }
 
 func (taskLauncher *TaskLauncher) completeLaunchFailure(ctx context.Context, request TaskLaunchRequest, profileName string, toolNames []string, stepName string, records []launchStepRecord, errorValue error) TaskLaunchResult {
-	turnRequest := taskLauncher.agentTurnRequestForLaunch(request, profileName, nil, nil, ConversationResourceScope{})
+	turnRequest := taskLauncher.agentTurnRequestForLaunch(request, profileName, nil, nil, ConversationResourceScope{}, nil)
 	turnResult := taskLauncher.launchFailureCompleter.CompleteLaunchFailure(ctx, turnRequest, "launch", stepName, errorValue)
 	turnResult.ToolNames = append([]string{}, toolNames...)
 	taskLauncher.appendLaunchStepRecords(turnResult.TaskRun.TaskRunID, records)
@@ -726,7 +727,7 @@ func (taskLauncher *TaskLauncher) completeLaunchFailure(ctx context.Context, req
 	}
 }
 
-func (taskLauncher *TaskLauncher) agentTurnRequestForLaunch(request TaskLaunchRequest, profileName string, memoryFacts []memory.MemoryFact, toolSet *toolcontract.ToolSet, conversationScope ConversationResourceScope) agentcontract.AgentTurnRequest {
+func (taskLauncher *TaskLauncher) agentTurnRequestForLaunch(request TaskLaunchRequest, profileName string, memoryFacts []memory.MemoryFact, toolSet *toolcontract.ToolSet, conversationScope ConversationResourceScope, availableSkills []agentcontract.SkillInstruction) agentcontract.AgentTurnRequest {
 	pinnedToolNames := append([]string{}, request.PinnedToolNames...)
 	if toolSet != nil && toolSet.IsAllowed(contextualMemorySearchToolName) {
 		pinnedToolNames = appendUniqueString(pinnedToolNames, contextualMemorySearchToolName)
@@ -777,7 +778,7 @@ func (taskLauncher *TaskLauncher) agentTurnRequestForLaunch(request TaskLaunchRe
 		AgentIdentity:              taskLauncher.agentIdentity(),
 		Voice:                      request.voice,
 		CheckpointSender:           request.CheckpointSender,
-		AvailableSkills:            taskLauncher.selectableLearnedSkills(request.RequesterPersonID),
+		AvailableSkills:            availableSkills,
 	}
 	turnRequest.HostInstruction = hostInstructionForRequest(turnRequest, taskLauncher.rehearsal != nil)
 	if requesterPersona := persona.RenderUserInstruction(request.requesterPersona); requesterPersona != "" {
@@ -955,7 +956,6 @@ func (taskLauncher *TaskLauncher) toolCallGateFor(turnContext approvalgate.TurnC
 	return taskLauncher.approvalGate.TurnGate(turnContext)
 }
 
-func (taskLauncher *TaskLauncher) selectableLearnedSkills(requesterPersonID string) []agentcontract.SkillInstruction {
-	learnedSkills := taskLauncher.toolCatalogBuilder.learnedSkillsFor(ToolCatalogRequest{RequesterPersonID: requesterPersonID, Rehearsal: taskLauncher.rehearsal})
-	return learnedSkillInstructions(learnedSkills)
+func (taskLauncher *TaskLauncher) skillsForLaunch(request TaskLaunchRequest, profileName string) []agentcontract.SkillInstruction {
+	return taskLauncher.toolCatalogBuilder.skillsFor(taskLauncher.toolCatalogRequestForLaunch(request, profileName))
 }

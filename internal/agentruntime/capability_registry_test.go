@@ -137,16 +137,3 @@ func TestOnlyAToolTheRecordAnswersIsAnsweredByTheRecord(t *testing.T) {
 		}
 	}
 }
-
-func TestOnlyAToolAnExternalServerAnswersIsAnsweredByAnExternalServer(t *testing.T) {
-	registry := NewCapabilityRegistry(capability.Client{}, []CapabilityToolDescriptor{
-		{Name: "gmail__search_threads", ModelName: "gmail__search_threads", AnsweredBy: capability.AnsweredByExternal},
-		{Name: "task_list", ModelName: "task_list", AnsweredBy: capability.AnsweredByRecord},
-	})
-
-	for toolName, isExpected := range map[string]bool{"gmail__search_threads": true, "task_list": false, "nothing_by_this_name": false} {
-		if registry.IsAnsweredByAnExternalServer(toolName) != isExpected {
-			t.Errorf("IsAnsweredByAnExternalServer(%q) = %v, the descriptors say %v", toolName, !isExpected, isExpected)
-		}
-	}
-}

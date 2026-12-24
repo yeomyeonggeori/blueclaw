@@ -14,7 +14,7 @@ func TestLearningExperienceCarriesWhatARehearsalNeedsToAskAgain(t *testing.T) {
 	request := TaskLaunchRequest{Source: TaskLaunchSourceConnector, RequesterPersonID: "person-1", RequesterName: "이샘플", ConversationType: "direct", Prompt: taskRun.Prompt}
 	result := TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: taskRun}}
 
-	experience, isComplete := LearningExperienceOf(request, result, nil, nil, nil)
+	experience, isComplete := LearningExperienceOf(request, result, nil, nil)
 
 	if !isComplete || experience.Audience != "person:person-1" {
 		t.Fatalf("expected a completed person experience, got %+v", experience)
@@ -32,7 +32,7 @@ func TestLearningExperienceIgnoresOpenTask(t *testing.T) {
 	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
 	taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "still working")
 
-	experience, isComplete := LearningExperienceOf(TaskLaunchRequest{RequesterPersonID: "person-1", Prompt: taskRun.Prompt}, TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: taskRun}}, nil, nil, nil)
+	experience, isComplete := LearningExperienceOf(TaskLaunchRequest{RequesterPersonID: "person-1", Prompt: taskRun.Prompt}, TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: taskRun}}, nil, nil)
 
 	if isComplete || experience.TaskID != "" {
 		t.Fatalf("expected an open task to be ignored, got %+v", experience)
@@ -44,9 +44,8 @@ func TestATaskAnExternalServerAnsweredIsNotLearnedFrom(t *testing.T) {
 	taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "summarize my unread mail")
 	taskRun.Status = agentcontract.TaskStatusCompleted
 	events := []agentcontract.TaskEvent{{TaskRunID: taskRun.TaskRunID, Name: agentcontract.ToolTaskEventName("gmail__search_threads", agentcontract.ToolTaskEventRequestedSuffix), Body: "{}"}}
-	isAnsweredByAnExternalServer := func(toolName string) bool { return toolName == "gmail__search_threads" }
 
-	experience, isComplete := LearningExperienceOf(TaskLaunchRequest{RequesterPersonID: "person-1", Prompt: taskRun.Prompt}, TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: taskRun}}, events, nil, isAnsweredByAnExternalServer)
+	experience, isComplete := LearningExperienceOf(TaskLaunchRequest{RequesterPersonID: "person-1", Prompt: taskRun.Prompt}, TaskLaunchResult{TurnResult: agentcontract.AgentTurnResult{TaskRun: taskRun}}, events, nil)
 
 	if isComplete || experience.TaskID != "" {
 		t.Fatalf("a task that read the person's mail became learning evidence: %+v", experience)

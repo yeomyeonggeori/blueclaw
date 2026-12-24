@@ -65,7 +65,7 @@ func TestARunAnExternalServerAnsweredIsNotRememberedOnItsOwn(t *testing.T) {
 		resultOf("gmail__search_threads", map[string]any{"observationID": "observation-1", "summary": "The weekly review is on Monday at 10:00"}),
 	}}
 
-	memory.TaskRunTransitionObserver{Stores: stores, TaskRuns: taskRuns, IsAnsweredByAnExternalServer: answeredByAnExternalServer}.Observe(weeklyReviewRun("run-1"))
+	memory.TaskRunTransitionObserver{Stores: stores, TaskRuns: taskRuns}.Observe(weeklyReviewRun("run-1"))
 
 	waitFor(t, taskRuns, memory.ExtractionSkippedEventName)
 	if count := memorytest.Count(t, stores, memory.PersonScope("person-1")); count != 0 {
@@ -76,7 +76,7 @@ func TestARunAnExternalServerAnsweredIsNotRememberedOnItsOwn(t *testing.T) {
 func remember(t *testing.T, stores *memory.Stores, taskRunID string, events ...agentcontract.TaskEvent) {
 	t.Helper()
 	taskRuns := &recordedRun{events: events}
-	memory.TaskRunTransitionObserver{Stores: stores, TaskRuns: taskRuns, IsAnsweredByTheRecord: answeredByTheRecord, IsAnsweredByAnExternalServer: answeredByAnExternalServer}.Observe(weeklyReviewRun(taskRunID))
+	memory.TaskRunTransitionObserver{Stores: stores, TaskRuns: taskRuns, IsAnsweredByTheRecord: answeredByTheRecord}.Observe(weeklyReviewRun(taskRunID))
 	waitFor(t, taskRuns, "memory.extraction_completed")
 }
 
@@ -109,10 +109,6 @@ func waitFor(t *testing.T, taskRuns *recordedRun, eventName string) {
 
 func answeredByTheRecord(toolName string) bool {
 	return toolName == "calendar_event_list"
-}
-
-func answeredByAnExternalServer(toolName string) bool {
-	return toolName == "gmail__search_threads"
 }
 
 func requestOf(toolName string) agentcontract.TaskEvent {

@@ -33,8 +33,8 @@ type SkillInventoryDocument struct {
 // from. A host that ships a skill root the agent never opens looks healthy
 // everywhere else, so this is the answer to "is the skill there". A skill this
 // host cannot satisfy is listed under unavailableSkills with the environment
-// variable it lacks, because a skill that is simply gone from both lists is a
-// different failure than one deliberately left out.
+// variable or file it lacks, because a skill that is simply gone from both lists
+// is a different failure than one deliberately left out.
 func (handler SkillInventoryHandler) HandleListSkills(responseWriter http.ResponseWriter, _ *http.Request) {
 	document := SkillInventoryDocument{Skills: []SkillInventoryEntry{}, UnavailableSkills: []skill.UnavailableSkill{}}
 	if handler.InventoryLoader != nil {

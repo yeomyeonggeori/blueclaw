@@ -47,10 +47,6 @@ func (registry *CapabilityRegistry) IsAnsweredByTheRecord(toolName string) bool 
 	return registry.answererOf(toolName) == capability.AnsweredByRecord
 }
 
-func (registry *CapabilityRegistry) IsAnsweredByAnExternalServer(toolName string) bool {
-	return registry.answererOf(toolName) == capability.AnsweredByExternal
-}
-
 func (registry *CapabilityRegistry) answererOf(toolName string) string {
 	for _, descriptor := range registry.ToolDescriptors() {
 		if descriptor.ModelName == toolName || descriptor.Name == toolName {

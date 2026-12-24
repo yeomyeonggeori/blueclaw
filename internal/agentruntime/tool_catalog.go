@@ -52,6 +52,7 @@ type ToolCatalogBuilder struct {
 
 	recordCatalog                   CatalogClient
 	recordCatalogDivergenceReporter func(RecordCatalogDivergence)
+	withheldSkillsReporter          func(WithheldSkills)
 	caches                          *toolCatalogCaches
 
 	scriptHost               *ScriptHost

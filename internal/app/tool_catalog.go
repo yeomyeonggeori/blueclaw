@@ -52,6 +52,9 @@ func newToolCatalogBuilder(runtimeConfiguration config.RuntimeConfiguration, ker
 	toolCatalogBuilder.UseRecordCatalogDivergenceReporter(func(divergence agentruntime.RecordCatalogDivergence) {
 		logRecordCatalogDivergence(logger, divergence)
 	})
+	toolCatalogBuilder.UseWithheldSkillsReporter(func(withheldSkills agentruntime.WithheldSkills) {
+		logWithheldSkills(logger, withheldSkills)
+	})
 	warmCapabilityRegistry(kernel.capabilityRegistry)
 	toolCatalogBuilder.UseAllowedToolNamesByProfile(deriveAllowedToolNamesByProfile(runtimeConfiguration), agentruntime.AlwaysAllowedToolNames())
 	toolCatalogBuilder.UseSkillSearch(kernel.skillRetriever, kernel.instructionBundleLoader)
@@ -95,6 +98,16 @@ func logRecordCatalogDivergence(logger *slog.Logger, divergence agentruntime.Rec
 		"discoveredOnly", divergence.DiscoveredOnly,
 		"stampedOnly", divergence.StampedOnly,
 		"discoveryFailed", divergence.DiscoveryFailed,
+	)
+}
+
+func logWithheldSkills(logger *slog.Logger, withheldSkills agentruntime.WithheldSkills) {
+	if logger == nil {
+		return
+	}
+	logger.Warn("skill.tools.missing",
+		"requesterEmail", withheldSkills.RequesterEmail,
+		"missingToolsBySkill", withheldSkills.MissingToolNamesBySkill,
 	)
 }
 

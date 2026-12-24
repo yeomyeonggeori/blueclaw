@@ -36,5 +36,13 @@ func PluginSkillSelectedScenario(artifactDirectoryPath string) VirtualSessionSce
 }
 
 func pluginSkillDocument(skillName string, description string, body string) string {
-	return "---\nname: " + skillName + "\ndescription: " + description + "\n---\n" + body + "\n"
+	return pluginSkillDocumentNaming(nil, skillName, description, body)
+}
+
+func pluginSkillDocumentNaming(toolNames []string, skillName string, description string, body string) string {
+	metadata := ""
+	if len(toolNames) > 0 {
+		metadata = "metadata:\n  kim.intern.tool-references: \"" + strings.Join(toolNames, " ") + "\"\n"
+	}
+	return "---\nname: " + skillName + "\ndescription: " + description + "\n" + metadata + "---\n" + body + "\n"
 }

@@ -11,8 +11,6 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
-const externalToolNameSeparator = "__"
-
 var externalAnswerSchema = json.RawMessage(`{"type":"object","properties":{"content":{"type":"array"},"structuredContent":{},"isError":{"type":"boolean"}},"additionalProperties":false}`)
 
 type ExternalCatalog struct {
@@ -114,7 +112,7 @@ func (provider externalCatalogToolProvider) ListTools(context.Context) ([]toolco
 
 func validateExternalToolDescriptor(catalogName string, descriptor capability.ToolDescriptor) error {
 	toolName := modelNameOf(descriptor)
-	prefix := catalogName + externalToolNameSeparator
+	prefix := capability.ExternalToolNamePrefix(catalogName)
 	if !strings.HasPrefix(toolName, prefix) || len(toolName) == len(prefix) {
 		return errors.New("external tool " + toolName + " is not named " + prefix + "<tool>")
 	}
