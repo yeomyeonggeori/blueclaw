@@ -85,11 +85,11 @@ func TestAPlainApprovalQuestionCarriesApproveAndRejectByKeyForTheRequester(t *te
 	}
 }
 
-func TestAHandOverIsFinishedOnItsPageSoItsCardOffersOnlyDeclining(t *testing.T) {
+func TestAHandOverIsAMessageWithItsLinkAndNoCard(t *testing.T) {
 	interaction := heldCallInteraction(holdrecord.Hold{ID: "hold-1", Call: agentcontract.HeldCall{ToolName: "connection_request", HandoffID: "handoff-1"}})
 
-	if interaction == nil || len(interaction.Options) != 1 || interaction.Options[0].Key != approvalgate.RejectOptionKey {
-		t.Fatalf("the hand-over's card offers %+v, so it can be answered before the page is finished", interaction)
+	if interaction != nil {
+		t.Fatalf("the hand-over carries %+v, and there is nothing to approve or decline in a page that waits to be finished", interaction)
 	}
 }
 

@@ -13,7 +13,7 @@ const approvalInteractionKind = "approval"
 
 func heldCallInteraction(hold holdrecord.Hold) *AskInteraction {
 	holdID := strings.TrimSpace(hold.ID)
-	if holdID == "" {
+	if holdID == "" || strings.TrimSpace(hold.Call.HandoffID) != "" {
 		return nil
 	}
 	if approvalgate.TakesOwnWords(hold.Choices) {
@@ -22,15 +22,7 @@ func heldCallInteraction(hold holdrecord.Hold) *AskInteraction {
 	if len(hold.Choices) > 0 {
 		return nil
 	}
-	return &AskInteraction{InteractionID: holdID, Kind: approvalInteractionKind, Options: approvalOptionsOf(hold.Call)}
-}
-
-func approvalOptionsOf(heldCall agentcontract.HeldCall) []AskChoiceOption {
-	decline := AskChoiceOption{Key: approvalgate.RejectOptionKey}
-	if strings.TrimSpace(heldCall.HandoffID) != "" {
-		return []AskChoiceOption{decline}
-	}
-	return []AskChoiceOption{{Key: approvalgate.ApproveOptionKey}, decline}
+	return &AskInteraction{InteractionID: holdID, Kind: approvalInteractionKind, Options: []AskChoiceOption{{Key: approvalgate.ApproveOptionKey}, {Key: approvalgate.RejectOptionKey}}}
 }
 
 func answerOptionsOf(choices []holdrecord.Choice) []AskChoiceOption {
