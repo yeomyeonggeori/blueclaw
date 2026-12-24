@@ -55,7 +55,11 @@ func AskedQuestion(toolInput json.RawMessage) string {
 	return strings.TrimSpace(asked.Question)
 }
 
-func TakesOwnWords(choices []holdrecord.Choice) bool {
+func TakesOwnWords(hold holdrecord.Hold) bool {
+	return hold.Call.ServerQuestion == nil && OffersAnswers(hold.Choices)
+}
+
+func OffersAnswers(choices []holdrecord.Choice) bool {
 	for _, choice := range choices {
 		if choice.IsAnAnswer() {
 			return true

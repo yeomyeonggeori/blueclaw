@@ -12,6 +12,7 @@ import (
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
+	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
 const (
@@ -68,6 +69,9 @@ func (transport headerCarryingTransport) RoundTrip(request *http.Request) (*http
 	for name, value := range transport.headers {
 		carried.Header.Set(name, value)
 	}
+	if language := toolcontract.ResponseLanguageFromContext(request.Context()); language != "" {
+		carried.Header.Set("Accept-Language", language)
+	}
 	return http.DefaultTransport.RoundTrip(carried)
 }
 
@@ -109,28 +113,28 @@ func (catalog *Catalog) DiscoverTools(ctx context.Context, requesterEmail string
 	return descriptors, nil
 }
 
-func (catalog *Catalog) CallTool(
-	ctx context.Context,
-	requesterEmail string,
-	toolName string,
-	input json.RawMessage,
-) (ToolResult, error) {
+func (catalog *Catalog) CallTool(ctx context.Context, call ToolCall) (ToolResult, error) {
 	session, errorValue := catalog.connected(ctx)
 	if errorValue != nil {
 		return ToolResult{}, errorValue
 	}
-	arguments, errorValue := parseToolArguments(string(input))
+	arguments, errorValue := parseToolArguments(string(call.Input))
 	if errorValue != nil {
 		return ToolResult{}, errorValue
 	}
 	called, errorValue := session.CallTool(ctx, &sdkmcp.CallToolParams{
-		Meta:      callMeta(requesterEmail),
-		Name:      toolName,
-		Arguments: arguments,
+		Meta:           callMeta(call.RequesterEmail),
+		Name:           call.ToolName,
+		Arguments:      arguments,
+		InputResponses: call.Answer.InputResponses,
+		RequestState:   call.Answer.RequestState,
 	})
 	if errorValue != nil {
 		catalog.forget(session)
 		return ToolResult{}, errorValue
+	}
+	if called.NeedsInput() {
+		return askedInsteadOfAnswered(called)
 	}
 	normalized, errorValue := normalizeToolResult(called)
 	if errorValue != nil {
@@ -159,7 +163,10 @@ func (catalog *Catalog) connected(ctx context.Context) (*sdkmcp.ClientSession, e
 	if catalog.httpClient == nil {
 		return nil, errors.New("the catalog was given no address to reach")
 	}
-	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "blueclaw", Version: "1"}, nil)
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "blueclaw", Version: "1"}, &sdkmcp.ClientOptions{
+		Capabilities:   &sdkmcp.ClientCapabilities{Elicitation: &sdkmcp.ElicitationCapabilities{Form: &sdkmcp.FormElicitationCapabilities{}}},
+		MultiRoundTrip: &sdkmcp.MultiRoundTripOptions{Disabled: true},
+	})
 	session, errorValue := client.Connect(ctx, &sdkmcp.StreamableClientTransport{
 		Endpoint:             catalog.endpoint,
 		HTTPClient:           catalog.httpClient,

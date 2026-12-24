@@ -165,17 +165,22 @@ func TestMovingOnClosesThePendingHoldAndTellsTheRunTheCallWasNotRun(t *testing.T
 }
 
 func TestEveryParkedQuestionIsOfferedAsOptionsByKey(t *testing.T) {
-	plain := QuestionOffers(nil)
+	plain := QuestionOffers(holdrecord.Hold{})
 	if len(plain) != 2 || plain[0].ID != ApproveOptionKey || plain[1].ID != RejectOptionKey || !plain[1].IsDeclining {
 		t.Fatalf("an approval is a question whose options are approve and reject, got %+v", plain)
 	}
-	deferring := QuestionOffers([]holdrecord.Choice{{Key: "offHours", StartsAt: laterStartsAt}, {Key: "now"}})
+	deferring := QuestionOffers(holdrecord.Hold{Choices: []holdrecord.Choice{{Key: "offHours", StartsAt: laterStartsAt}, {Key: "now"}}})
 	if len(deferring) != 3 || deferring[0].ID != "offHours" || deferring[2].ID != CancelChoiceKey || !deferring[2].IsDeclining {
 		t.Fatalf("a question with choices offers each choice and cancelling, got %+v", deferring)
 	}
-	answers := QuestionOffers([]holdrecord.Choice{{Key: "1", Label: "회의실 A"}})
+	pickable := []holdrecord.Choice{{Key: "1", Label: "회의실 A"}}
+	answers := QuestionOffers(holdrecord.Hold{Choices: pickable})
 	if answers[len(answers)-1].ID != approvalreply.OwnWordsOptionID {
 		t.Fatalf("a question whose options are answers also takes the requester's own words, got %+v", answers)
+	}
+	serversOwn := QuestionOffers(holdrecord.Hold{Choices: pickable, Call: agentcontract.HeldCall{ServerQuestion: &agentcontract.ServerQuestion{}}})
+	if len(serversOwn) != 2 || serversOwn[0].ID != "1" || serversOwn[1].ID != CancelChoiceKey {
+		t.Fatalf("a server's question is answered only by the options it offered, got %+v", serversOwn)
 	}
 }
 

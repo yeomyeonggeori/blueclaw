@@ -13,6 +13,9 @@ func OffersChoices(toolDefinition toolcontract.ToolDefinition, toolInput json.Ra
 }
 
 func (gate *Gate) questionToAsk(ctx context.Context, approvalRequest mcpserver.ApprovalRequest) (ApprovalTargetResolution, string, bool) {
+	if resolution, question, isAsked := serverQuestion(ctx); isAsked {
+		return resolution, question, true
+	}
 	question := AskedQuestion(approvalRequest.ToolInput)
 	if card := AskedCard(approvalRequest.ToolName, approvalRequest.ToolInput); card != "" {
 		choices, failure := gate.cardChoices(ctx, approvalRequest, card)

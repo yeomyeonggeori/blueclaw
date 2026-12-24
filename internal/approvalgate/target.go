@@ -15,9 +15,10 @@ import (
 type ApprovalTarget = agentcontract.ApprovalTarget
 
 type ApprovalTargetResolution struct {
-	Target  ApprovalTarget
-	Choices []holdrecord.Choice
-	Failure toolcontract.ToolResult
+	Target         ApprovalTarget
+	Choices        []holdrecord.Choice
+	ServerQuestion *agentcontract.ServerQuestion
+	Failure        toolcontract.ToolResult
 }
 
 type ApprovalTargetRequest struct {

@@ -34,10 +34,10 @@ type virtualACPSession struct {
 	close      func()
 }
 
-func openVirtualACPSession(collaborators acpsession.Collaborators, conversationID string, mcpServers []acp.McpServer) (*virtualACPSession, error) {
+func openVirtualACPSession(collaborators acpsession.Collaborators, sessionRoutes *acpsession.SessionRoutes, conversationID string, mcpServers []acp.McpServer) (*virtualACPSession, error) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	agentSide, clientSide := net.Pipe()
-	agent := acpsession.NewAgent(collaborators, acpsession.NewSessionRoutes(logger), logger)
+	agent := acpsession.NewAgent(collaborators, sessionRoutes, logger)
 	agentConnection := acp.NewAgentSideConnection(agent, agentSide, agentSide)
 	agent.UseConnection(agentConnection)
 	client := &virtualACPClient{}

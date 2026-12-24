@@ -6,12 +6,34 @@ import (
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
+type ToolCall struct {
+	RequesterEmail string
+	ToolName       string
+	Input          json.RawMessage
+	Answer         Answer
+}
+
+type Answer struct {
+	InputResponses sdkmcp.InputResponseMap
+	RequestState   string
+}
+
 type ToolResult struct {
-	Content           []json.RawMessage `json:"content"`
-	StructuredContent json.RawMessage   `json:"structuredContent,omitempty"`
-	IsError           bool              `json:"isError"`
+	Content           []json.RawMessage             `json:"content"`
+	StructuredContent json.RawMessage               `json:"structuredContent,omitempty"`
+	IsError           bool                          `json:"isError"`
+	Question          *agentcontract.ServerQuestion `json:"-"`
+}
+
+func askedInsteadOfAnswered(result *sdkmcp.CallToolResult) (ToolResult, error) {
+	inputRequests, errorValue := json.Marshal(result.InputRequests)
+	if errorValue != nil {
+		return ToolResult{}, errorValue
+	}
+	return ToolResult{Question: &agentcontract.ServerQuestion{InputRequests: inputRequests, RequestState: result.RequestState}}, nil
 }
 
 func parseToolArguments(input string) (map[string]any, error) {

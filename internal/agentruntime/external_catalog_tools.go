@@ -32,10 +32,10 @@ func (toolCatalogBuilder *ToolCatalogBuilder) registerExternalCatalogTools(toolR
 		}
 		registrations = append(registrations, toolcontract.ToolProviderRegistration{
 			Provider: externalCatalogToolProvider{
-				catalog:            catalog,
-				request:            request,
-				descriptors:        descriptors,
-				inputUnderApproval: toolCatalogBuilder.inputUnderApproval,
+				catalog:        catalog,
+				request:        request,
+				descriptors:    descriptors,
+				callsUnderHold: toolCatalogBuilder.callsUnderHold(),
 			},
 			Trust: toolcontract.ToolProviderExternal,
 		})
@@ -70,10 +70,10 @@ func (toolCatalogBuilder *ToolCatalogBuilder) discoveredExternalTools(request To
 }
 
 type externalCatalogToolProvider struct {
-	catalog            ExternalCatalog
-	request            ToolCatalogRequest
-	descriptors        []capability.ToolDescriptor
-	inputUnderApproval func(context.Context, json.RawMessage) json.RawMessage
+	catalog     ExternalCatalog
+	request     ToolCatalogRequest
+	descriptors []capability.ToolDescriptor
+	callsUnderHold
 }
 
 func (provider externalCatalogToolProvider) ProviderID() string {
@@ -129,16 +129,17 @@ func answeredAsAnExternalServerAnswers(descriptor capability.ToolDescriptor) cap
 }
 
 func (provider externalCatalogToolProvider) boundTool(descriptor capability.ToolDescriptor) toolcontract.BoundTool {
-	toolName := modelNameOf(descriptor)
-	return catalogBoundTool(descriptor, provider.ProviderID(), provider.request, provider.inputUnderApproval,
-		func(toolContext context.Context, input json.RawMessage) (toolcontract.ToolResult, error) {
-			result, errorValue := provider.catalog.Client.CallTool(toolContext, provider.request.RequesterEmail, toolName, input)
-			if errorValue != nil {
-				return toolcontract.ToolResult{}, errorValue
-			}
+	return catalogTool{
+		descriptor:     descriptor,
+		providerID:     provider.ProviderID(),
+		serverName:     provider.catalog.Name,
+		client:         provider.catalog.Client,
+		request:        provider.request,
+		callsUnderHold: provider.callsUnderHold,
+		read: func(_ context.Context, _ json.RawMessage, result mcp.ToolResult) (toolcontract.ToolResult, error) {
 			return externalCatalogToolResult(result)
 		},
-	)
+	}.bound()
 }
 
 func externalCatalogToolResult(result mcp.ToolResult) (toolcontract.ToolResult, error) {

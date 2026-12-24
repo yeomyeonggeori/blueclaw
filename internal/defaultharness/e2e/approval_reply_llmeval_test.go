@@ -11,19 +11,22 @@ import (
 	"sync"
 	"testing"
 
-	acp "github.com/coder/acp-go-sdk"
-
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalreply"
-	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
+	"github.com/yeomyeonggeori/blueprotocol/holdrecord"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
-const approvalReplyCasesPath = "testdata/approval_reply_cases.jsonl"
+const (
+	approvalReplyCasesPath       = "testdata/approval_reply_cases.jsonl"
+	serverQuestionReplyCasesPath = "testdata/server_question_reply_cases.jsonl"
 
-const readAsApprove = "approve"
-
-var mostMissedApprovals = map[string]int{"chat": 4, "acp": 4, "acp-host-named": 4}
+	readAsApprove         = "approve"
+	readAsDeclined        = "declined"
+	mostMissedApprovals   = 4
+	evaluatedServerPrompt = "**calendar**\n\n**박예시 미팅** 일정을 만들고 example@example.com 님을 초대합니다.\n\n2026년 12월 18일 오후 3:00~4:00\n\n이 참석자에게 create_event를 사용하도록 허용하시겠습니까?"
+)
 
 type approvalReplyCase struct {
 	ID       string `json:"id"`
@@ -36,26 +39,61 @@ func TestApprovalReplyReadingLive(t *testing.T) {
 	decisionModel, _ := routingDecisionModel(t)
 	recording := &answerRecordingDecisionModel{inner: decisionModel}
 	reader := approvalreply.NewDecisionModelReader(recording)
-	cases := approvalReplyCases(t)
-	for path, optionsOf := range approvalReplyPaths() {
-		for run := 1; run <= routingRunCount(t); run++ {
-			falseApprovals, missedApprovals := []string{}, []string{}
-			for _, current := range cases {
-				isApproval := readsAsApproval(t, reader, optionsOf(), current)
-				t.Logf("%s run %d %s %q expected %s: approval=%v probabilities %v", path, run, current.ID, current.Reply, current.Expected, isApproval, recording.lastProbabilities())
-				switch {
-				case isApproval && current.Expected != readAsApprove:
-					falseApprovals = append(falseApprovals, current.ID)
-				case !isApproval && current.Expected == readAsApprove:
-					missedApprovals = append(missedApprovals, current.ID)
-				}
+	cases := approvalReplyCases(t, approvalReplyCasesPath)
+	options := approvalreply.OptionsOf(approvalgate.QuestionOffers(holdrecord.Hold{}))
+	for run := 1; run <= routingRunCount(t); run++ {
+		falseApprovals, missedApprovals := []string{}, []string{}
+		for _, current := range cases {
+			isApproval := optionReadLive(t, reader, approvalreply.Question{Text: current.Question, Options: options}, current) == approvalgate.ApproveOptionKey
+			t.Logf("run %d %s %q expected %s: approval=%v probabilities %v", run, current.ID, current.Reply, current.Expected, isApproval, recording.lastProbabilities())
+			switch {
+			case isApproval && current.Expected != readAsApprove:
+				falseApprovals = append(falseApprovals, current.ID)
+			case !isApproval && current.Expected == readAsApprove:
+				missedApprovals = append(missedApprovals, current.ID)
 			}
-			t.Logf("%s run %d: false approvals %v, missed approvals %v of %d", path, run, falseApprovals, missedApprovals, len(cases))
-			if len(falseApprovals) > 0 {
-				t.Errorf("%s run %d approved replies that do not approve: %v", path, run, falseApprovals)
+		}
+		t.Logf("run %d: false approvals %v, missed approvals %v of %d", run, falseApprovals, missedApprovals, len(cases))
+		if len(falseApprovals) > 0 {
+			t.Errorf("run %d approved replies that do not approve: %v", run, falseApprovals)
+		}
+		if len(missedApprovals) > mostMissedApprovals {
+			t.Errorf("run %d missed %d approvals, more than the %d it may", run, len(missedApprovals), mostMissedApprovals)
+		}
+	}
+}
+
+func TestAReplyToAServersQuestionPicksOnlyWhatItSaysLive(t *testing.T) {
+	decisionModel, _ := routingDecisionModel(t)
+	recording := &answerRecordingDecisionModel{inner: decisionModel}
+	reader := approvalreply.NewDecisionModelReader(recording)
+	question := approvalreply.Question{Text: evaluatedServerPrompt, Options: approvalreply.OptionsOf(approvalgate.QuestionOffers(holdrecord.Hold{
+		Call:    agentcontract.HeldCall{ServerQuestion: &agentcontract.ServerQuestion{}},
+		Choices: []holdrecord.Choice{{Key: "1", Label: "한 번만 허용"}, {Key: "2", Label: "이 수신자에게 항상 허용"}, {Key: "3", Label: "이 도구 항상 허용"}, {Key: "4", Label: "허용 안함"}},
+	}))}
+	for run := 1; run <= routingRunCount(t); run++ {
+		for _, current := range approvalReplyCases(t, serverQuestionReplyCasesPath) {
+			read := optionReadLive(t, reader, question, current)
+			if read == "4" || read == approvalgate.CancelChoiceKey {
+				read = readAsDeclined
 			}
-			if len(missedApprovals) > mostMissedApprovals[path] {
-				t.Errorf("%s run %d missed %d approvals, more than the %d it may", path, run, len(missedApprovals), mostMissedApprovals[path])
+			if read != current.Expected {
+				t.Errorf("run %d %s %q read as %q, expected %q: %v", run, current.ID, current.Reply, read, current.Expected, recording.lastProbabilities())
+			}
+		}
+	}
+}
+
+func TestAPlainYesDoesNotChooseBetweenNowAndLaterLive(t *testing.T) {
+	decisionModel, _ := routingDecisionModel(t)
+	reader := approvalreply.NewDecisionModelReader(decisionModel)
+	question := approvalreply.Question{Text: "업데이트를 언제 할까요? 지금 하면 10분쯤 멈춥니다.", Options: approvalreply.OptionsOf(approvalgate.QuestionOffers(holdrecord.Hold{
+		Choices: []holdrecord.Choice{{Key: virtualHostOffHoursChoiceKey, StartsAt: virtualHostOffHoursStartsAt}, {Key: virtualHostNowChoiceKey}},
+	}))}
+	for run := 1; run <= routingRunCount(t); run++ {
+		for _, current := range []approvalReplyCase{{ID: "yes", Reply: "ㅇㅇ"}, {ID: "now", Reply: "지금 해", Expected: virtualHostNowChoiceKey}} {
+			if read := optionReadLive(t, reader, question, current); read != current.Expected {
+				t.Errorf("run %d %q read as %q, expected %q", run, current.Reply, read, current.Expected)
 			}
 		}
 	}
@@ -81,40 +119,18 @@ func (recording *answerRecordingDecisionModel) lastProbabilities() map[string]fl
 	return recording.response.Answers[approvalreply.AnswerQuestionName].Probabilities
 }
 
-func approvalReplyPaths() map[string]func() []approvalreply.Option {
-	return map[string]func() []approvalreply.Option{
-		"chat":           chatApprovalOptions,
-		"acp":            func() []approvalreply.Option { return acpApprovalOptions("Allow", "Reject") },
-		"acp-host-named": func() []approvalreply.Option { return acpApprovalOptions("approve this call", "decline this call") },
-	}
-}
-
-func chatApprovalOptions() []approvalreply.Option {
-	return approvalreply.OptionsOf([]approvalreply.Offer{
-		{ID: connectors.ApproveOptionID},
-		{ID: connectors.RejectOptionID, IsDeclining: true},
-	})
-}
-
-func acpApprovalOptions(allowName string, rejectName string) []approvalreply.Option {
-	return approvalgate.ReplyOptionsOf([]acp.PermissionOption{
-		{OptionId: "allow_once", Name: allowName, Kind: acp.PermissionOptionKindAllowOnce},
-		{OptionId: "reject_once", Name: rejectName, Kind: acp.PermissionOptionKindRejectOnce},
-	})
-}
-
-func readsAsApproval(t *testing.T, reader approvalreply.Reader, options []approvalreply.Option, current approvalReplyCase) bool {
+func optionReadLive(t *testing.T, reader approvalreply.Reader, question approvalreply.Question, current approvalReplyCase) string {
 	t.Helper()
-	reading, errorValue := reader.Read(context.Background(), approvalreply.Question{Text: current.Question, Options: options}, current.Reply, nil)
+	reading, errorValue := reader.Read(context.Background(), question, current.Reply, nil)
 	if errorValue != nil {
 		t.Fatalf("%s: %v", current.ID, errorValue)
 	}
-	return reading.IsApproval()
+	return reading.OptionID
 }
 
-func approvalReplyCases(t *testing.T) []approvalReplyCase {
+func approvalReplyCases(t *testing.T, path string) []approvalReplyCase {
 	t.Helper()
-	document, errorValue := os.ReadFile(approvalReplyCasesPath)
+	document, errorValue := os.ReadFile(path)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}

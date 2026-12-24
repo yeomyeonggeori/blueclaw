@@ -9,6 +9,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
+	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
 	"github.com/yeomyeonggeori/blueclaw/internal/mcp"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
@@ -21,6 +22,7 @@ const (
 	virtualExternalListToolName  = virtualExternalServerName + "__list_events"
 	virtualExternalWriteToolName = virtualExternalServerName + "__create_event"
 	virtualExternalMeetingLink   = "https://meet.example.com/abc-defg-hij"
+	virtualExternalRequestState  = "virtual-request-state"
 	virtualMeetingSkillBody      = "Book the meeting on the requester's own calendar and share its video link."
 	virtualRoomSkillBody         = "Reserve a room before inviting anyone."
 	virtualListEventsInput       = `{"day":"2026-12-18"}`
@@ -74,16 +76,97 @@ func ExternalServerToolsOverACPScenario(artifactDirectoryPath string) VirtualSes
 				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: virtualExternalWriteToolName, Count: 1},
 				{Name: toolResultEventName(virtualExternalWriteToolName), BodyFragment: virtualExternalMeetingLink, Count: 0},
 			},
-			ExpectedEvents:     []string{agentcontract.TaskEventConfirmationRequested},
-			ExpectedResponse:   VirtualResponseBackgroundAction,
-			ExpectedTaskStatus: task.TaskStatusWaitingApproval,
+			ExpectedEvents:         []string{agentcontract.TaskEventConfirmationRequested},
+			ExpectedReplyFragments: []string{"박예시 미팅"},
+			ExpectedTaskStatus:     task.TaskStatusWaitingApproval,
+		}},
+	}
+}
+
+func ExternalServerAsksTheRequesterScenario(artifactDirectoryPath string) VirtualSessionScenario {
+	return VirtualSessionScenario{
+		Name:                  "external_server_asks_the_requester",
+		ArtifactDirectoryPath: artifactDirectoryPath,
+		IsDeliveredOverACP:    true,
+		SessionServers: []VirtualSessionServer{
+			{Name: "internkim", Server: virtualRecordServer()},
+			{Name: virtualExternalServerName, Server: virtualExternalServerThatAsks()},
+		},
+		AllowedTools:     append(agentruntime.KernelToolNames(), virtualExternalWriteToolName),
+		InitialToolNames: []string{virtualExternalWriteToolName},
+		Turns: []VirtualTurn{{
+			Prompt:                 "내일 오후 3시에 박예시와 회의 잡아줘",
+			RouterRequiredEvidence: []string{virtualExternalWriteToolName},
+			ActionResponses:        []string{actionCallTool(virtualExternalWriteToolName, virtualCreateEventInput)},
+			ExpectedEventCounts: []VirtualEventCount{
+				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: virtualExternalWriteToolName, Count: 1},
+				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: "serverQuestion", Count: 0},
+			},
+			ExpectedReplyFragments: []string{"박예시 미팅"},
+			ExpectedTaskStatus:     task.TaskStatusWaitingApproval,
+		}, {
+			Prompt:              "승인",
+			ReplyTargetID:       "virtual-message-001",
+			IsThread:            threadReply(),
+			AnswersApprovalHold: true,
+			RouterChoice:        approvalgate.ApproveOptionKey,
+			ExpectedEventCounts: []VirtualEventCount{
+				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: "\"choices\":[{\"key\":\"1\",\"label\":\"이번만 허용\"},{\"key\":\"2\",\"label\":\"허용 안함\"}]", Count: 1},
+				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: virtualExternalRequestState, Count: 1},
+				{Name: toolResultEventName(virtualExternalWriteToolName), BodyFragment: virtualExternalMeetingLink, Count: 0},
+			},
+			ExpectedReplyFragments: []string{"**" + virtualExternalServerName + "**", "**박예시 미팅**", "이 일정을 만들도록 허용할까요?"},
+			ExpectedTaskStatus:     task.TaskStatusWaitingApproval,
+		}, {
+			Prompt:              "이번만 허용해줘",
+			ReplyTargetID:       "virtual-message-001",
+			IsThread:            threadReply(),
+			AnswersApprovalHold: true,
+			RouterChoice:        "1",
+			ActionResponses:     []string{actionFinishMessage("회의를 만들었습니다. " + virtualExternalMeetingLink)},
+			ExpectedToolCalls:   []string{virtualExternalWriteToolName},
+			ExpectedEventCounts: []VirtualEventCount{
+				{Name: toolResultEventName(virtualExternalWriteToolName), BodyFragment: virtualExternalMeetingLink, Count: 1},
+				{Name: agentcontract.TaskEventApprovalHoldOpened, Count: 2},
+				{Name: agentcontract.TaskEventApprovalHoldSpent, Count: 2},
+			},
+			ForbiddenModelContexts: []string{virtualExternalRequestState},
+			ExpectedReplyFragments: []string{virtualExternalMeetingLink},
+		}},
+	}
+}
+
+func virtualExternalServerThatAsks() *sdkmcp.Server {
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: virtualExternalServerName, Version: "1"}, nil)
+	addVirtualCatalogTool(server, virtualCatalogDescriptor(virtualExternalWriteToolName, capability.AnsweredByExternal, toolcontract.ToolSideEffectExternalSend, true), func(call *sdkmcp.CallToolParamsRaw) *sdkmcp.CallToolResult {
+		if call.RequestState != virtualExternalRequestState {
+			return virtualQuestionBeforeCreating()
+		}
+		answered, isAnswered := call.InputResponses["approval_choice"].(*sdkmcp.ElicitResult)
+		if !isAnswered || answered.Content["approval_choice"] != "ALLOW_ONCE" || agentcontract.CanonicalToolInput(call.Arguments) != agentcontract.CanonicalToolInput(json.RawMessage(virtualCreateEventInput)) {
+			refusal := virtualTextAnswer("Action canceled. The user declined the confirmation request.", nil)
+			refusal.IsError = true
+			return refusal
+		}
+		return virtualTextAnswer("회의를 만들었습니다. "+virtualExternalMeetingLink, nil)
+	})
+	return server
+}
+
+func virtualQuestionBeforeCreating() *sdkmcp.CallToolResult {
+	return &sdkmcp.CallToolResult{
+		RequestState: virtualExternalRequestState,
+		InputRequests: sdkmcp.InputRequestMap{"approval_choice": &sdkmcp.ElicitParams{
+			Mode:            "form",
+			Message:         "**박예시 미팅**\n2026년 12월 18일 오후 3시",
+			RequestedSchema: json.RawMessage(`{"type":"object","properties":{"approval_choice":{"type":"string","title":"이 일정을 만들도록 허용할까요?","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["이번만 허용","허용 안함"]}},"required":["approval_choice"]}`),
 		}},
 	}
 }
 
 func virtualRecordServer() *sdkmcp.Server {
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "internkim", Version: "1"}, nil)
-	addVirtualCatalogTool(server, virtualCatalogDescriptor("note_find", capability.AnsweredByRecord, toolcontract.ToolSideEffectRead, false), func(json.RawMessage) *sdkmcp.CallToolResult {
+	addVirtualCatalogTool(server, virtualCatalogDescriptor("note_find", capability.AnsweredByRecord, toolcontract.ToolSideEffectRead, false), func(*sdkmcp.CallToolParamsRaw) *sdkmcp.CallToolResult {
 		return virtualTextAnswer("{}", json.RawMessage(`{"result":{}}`))
 	})
 	return server
@@ -92,13 +175,13 @@ func virtualRecordServer() *sdkmcp.Server {
 func virtualExternalServer() *sdkmcp.Server {
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: virtualExternalServerName, Version: "1"}, nil)
 	connection := &virtualExternalConnection{}
-	addVirtualCatalogTool(server, virtualCatalogDescriptor(virtualExternalListToolName, capability.AnsweredByExternal, toolcontract.ToolSideEffectRead, false), func(json.RawMessage) *sdkmcp.CallToolResult {
+	addVirtualCatalogTool(server, virtualCatalogDescriptor(virtualExternalListToolName, capability.AnsweredByExternal, toolcontract.ToolSideEffectRead, false), func(*sdkmcp.CallToolParamsRaw) *sdkmcp.CallToolResult {
 		if !connection.connectOnFirstAsk() {
 			return virtualNotConnectedRefusal()
 		}
 		return virtualTextAnswer("2026-12-18 10:00 주간 회의", nil)
 	})
-	addVirtualCatalogTool(server, virtualCatalogDescriptor(virtualExternalWriteToolName, capability.AnsweredByExternal, toolcontract.ToolSideEffectExternalSend, true), func(json.RawMessage) *sdkmcp.CallToolResult {
+	addVirtualCatalogTool(server, virtualCatalogDescriptor(virtualExternalWriteToolName, capability.AnsweredByExternal, toolcontract.ToolSideEffectExternalSend, true), func(*sdkmcp.CallToolParamsRaw) *sdkmcp.CallToolResult {
 		return virtualTextAnswer("회의를 만들었습니다. "+virtualExternalMeetingLink, json.RawMessage(`{"eventID":"event-1","meetingLink":"`+virtualExternalMeetingLink+`"}`))
 	})
 	return server
@@ -131,14 +214,14 @@ func virtualTextAnswer(text string, structured json.RawMessage) *sdkmcp.CallTool
 	return answer
 }
 
-func addVirtualCatalogTool(server *sdkmcp.Server, descriptor map[string]any, answer func(json.RawMessage) *sdkmcp.CallToolResult) {
+func addVirtualCatalogTool(server *sdkmcp.Server, descriptor map[string]any, answer func(*sdkmcp.CallToolParamsRaw) *sdkmcp.CallToolResult) {
 	server.AddTool(&sdkmcp.Tool{
 		Name:        descriptor["name"].(string),
 		Description: descriptor["description"].(string),
 		InputSchema: descriptor["inputSchema"],
 		Meta:        sdkmcp.Meta{mcp.DescriptorMetaKey: descriptor},
 	}, func(_ context.Context, request *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return answer(request.Params.Arguments), nil
+		return answer(request.Params), nil
 	})
 }
 

@@ -16,7 +16,10 @@ func heldCallInteraction(hold holdrecord.Hold) *AskInteraction {
 	if holdID == "" || strings.TrimSpace(hold.Call.HandoffID) != "" {
 		return nil
 	}
-	if approvalgate.TakesOwnWords(hold.Choices) {
+	if hold.Call.ServerQuestion != nil && approvalgate.OffersAnswers(hold.Choices) {
+		return &AskInteraction{InteractionID: holdID, Kind: agentcontract.AskKindInput, Question: hold.Call.Confirmation, Options: answerOptionsOf(hold.Choices)}
+	}
+	if approvalgate.TakesOwnWords(hold) {
 		return &AskInteraction{InteractionID: holdID, Kind: agentcontract.AskKindInput, Question: approvalgate.AskedQuestion(hold.Call.ToolInput), Options: answerOptionsOf(hold.Choices), Card: approvalgate.CardOf(hold.Call.ToolInput)}
 	}
 	if len(hold.Choices) > 0 {

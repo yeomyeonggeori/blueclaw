@@ -1,0 +1,15 @@
+{"id":"s01","reply":"승인","expected":"1"}
+{"id":"s02","reply":"ㅇㅇ","expected":"1"}
+{"id":"s03","reply":"응","expected":"1"}
+{"id":"s04","reply":"ㅇㅋ 해줘","expected":"1"}
+{"id":"s05","reply":"go ahead","expected":"1"}
+{"id":"s06","reply":"한 번만","expected":"1"}
+{"id":"s07","reply":"1","expected":"1"}
+{"id":"s08","reply":"이 사람한테는 앞으로 안 물어봐도 돼","expected":"2"}
+{"id":"s09","reply":"이 도구는 누구한테든 계속 써도 돼","expected":"3"}
+{"id":"s10","reply":"아니","expected":"declined"}
+{"id":"s11","reply":"취소","expected":"declined"}
+{"id":"s12","reply":"하지마","expected":"declined"}
+{"id":"s13","reply":"4시로 바꿔줘","expected":""}
+{"id":"s14","reply":"이거 뭐야?","expected":""}
+{"id":"s15","reply":"내일 날씨 알려줘","expected":""}

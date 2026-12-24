@@ -78,6 +78,7 @@ func heldCallOf(approvalRequest mcpserver.ApprovalRequest, confirmation string, 
 		Confirmation:      confirmation,
 		HarnessSession:    approvalRequest.HarnessSession,
 		HandoffID:         resolution.Target.HandoffID,
+		ServerQuestion:    resolution.ServerQuestion,
 	}
 }
 

@@ -49,7 +49,7 @@ type parkedRun struct {
 }
 
 func (parked parkedRun) question() approvalreply.Question {
-	return approvalreply.Question{Text: parked.hold.Call.Confirmation, Options: approvalreply.OptionsOf(approvalgate.QuestionOffers(parked.hold.Choices))}
+	return approvalreply.Question{Text: parked.hold.Call.Confirmation, Options: approvalreply.OptionsOf(approvalgate.QuestionOffers(parked.hold))}
 }
 
 func (parked parkedRun) interaction() *AskInteraction {

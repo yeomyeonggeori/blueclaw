@@ -76,6 +76,7 @@ type ToolCatalogRequest struct {
 	RequesterPersonID          string
 	RequesterName              string
 	RequesterEmail             string
+	ResponseLanguage           string
 	RecordCatalog              CatalogClient
 	ExternalCatalogs           []ExternalCatalog
 	RequesterPlatformUserID    string

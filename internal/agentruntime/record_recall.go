@@ -106,7 +106,7 @@ func askRecallSource(ctx context.Context, request ToolCatalogRequest, toolName s
 	if errorValue != nil {
 		return recallSourceResult{}, errorValue
 	}
-	result, errorValue := request.RecordCatalog.CallTool(ctx, request.RequesterEmail, toolName, input)
+	result, errorValue := request.RecordCatalog.CallTool(ctx, mcp.ToolCall{RequesterEmail: request.RequesterEmail, ToolName: toolName, Input: input})
 	if errorValue != nil {
 		return recallSourceResult{}, errorValue
 	}

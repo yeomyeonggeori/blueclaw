@@ -14,7 +14,8 @@ import (
 )
 
 const (
-	recordCatalogProviderID   = "mcp:internkim"
+	recordCatalogName         = "internkim"
+	recordCatalogProviderID   = "mcp:" + recordCatalogName
 	recordCatalogDiscoveryAge = 5 * time.Minute
 	catalogRefreshAfter       = 4 * time.Minute
 	catalogKeptWarmFor        = time.Hour
@@ -23,7 +24,7 @@ const (
 
 type CatalogClient interface {
 	DiscoverTools(context.Context, string) ([]capability.ToolDescriptor, error)
-	CallTool(context.Context, string, string, json.RawMessage) (mcp.ToolResult, error)
+	CallTool(context.Context, mcp.ToolCall) (mcp.ToolResult, error)
 }
 
 type discoveredCatalog struct {
@@ -215,12 +216,12 @@ func modelNameOf(descriptor capability.ToolDescriptor) string {
 }
 
 type recordCatalogToolProvider struct {
-	recordCatalog      CatalogClient
-	request            ToolCatalogRequest
-	descriptors        []capability.ToolDescriptor
-	fileKeeper         answeredFileKeeper
-	answered           func(context.Context, string, json.RawMessage, mcp.ToolResult)
-	inputUnderApproval func(context.Context, json.RawMessage) json.RawMessage
+	recordCatalog CatalogClient
+	request       ToolCatalogRequest
+	descriptors   []capability.ToolDescriptor
+	fileKeeper    answeredFileKeeper
+	answered      func(context.Context, string, json.RawMessage, mcp.ToolResult)
+	callsUnderHold
 }
 
 func (provider recordCatalogToolProvider) ProviderID() string {
@@ -244,47 +245,19 @@ func (provider recordCatalogToolProvider) ListTools(context.Context) ([]toolcont
 func (provider recordCatalogToolProvider) boundTool(descriptor capability.ToolDescriptor) toolcontract.BoundTool {
 	toolName := modelNameOf(descriptor)
 	resultContract := capabilityResultContract(descriptor.ResultContract)
-	return catalogBoundTool(descriptor, provider.ProviderID(), provider.request, provider.inputUnderApproval,
-		func(toolContext context.Context, input json.RawMessage) (toolcontract.ToolResult, error) {
-			result, errorValue := provider.recordCatalog.CallTool(toolContext, provider.request.RequesterEmail, toolName, input)
-			if errorValue != nil {
-				return toolcontract.ToolResult{}, errorValue
-			}
+	return catalogTool{
+		descriptor:     descriptor,
+		providerID:     provider.ProviderID(),
+		serverName:     recordCatalogName,
+		client:         provider.recordCatalog,
+		request:        provider.request,
+		callsUnderHold: provider.callsUnderHold,
+		read: func(toolContext context.Context, input json.RawMessage, result mcp.ToolResult) (toolcontract.ToolResult, error) {
 			result = provider.fileKeeper.withFilesKept(toolContext, toolName, input, result)
 			provider.answered(toolContext, toolName, input, result)
 			return recordCatalogToolResult(result, resultContract)
 		},
-	)
-}
-
-func catalogBoundTool(
-	descriptor capability.ToolDescriptor,
-	providerID string,
-	request ToolCatalogRequest,
-	inputUnderApproval func(context.Context, json.RawMessage) json.RawMessage,
-	call func(context.Context, json.RawMessage) (toolcontract.ToolResult, error),
-) toolcontract.BoundTool {
-	return boundToolFromDescriptor(
-		descriptor,
-		providerID+"/"+strings.TrimSpace(descriptor.CanonicalName),
-		providerID,
-		toolcontract.ToolAvailability{Status: toolcontract.ToolAvailabilityAvailable},
-		func(toolContext context.Context, invocation toolcontract.ToolInvocation) (toolcontract.ToolResult, error) {
-			if !requesterMayCall(request, descriptor) {
-				return toolcontract.ToolFailureResult(
-					toolcontract.FailurePermissionDenied,
-					toolcontract.FailureCodes.AccessDenied,
-					"capability_access",
-					"current account cannot execute this tool",
-				), nil
-			}
-			input, toolFailure := inputToCarryOut(inputUnderApproval(toolContext, invocation.Input))
-			if toolFailure != nil {
-				return *toolFailure, nil
-			}
-			return call(toolContext, input)
-		},
-	)
+	}.bound()
 }
 
 func recordCatalogToolResult(
@@ -341,11 +314,11 @@ func (toolCatalogBuilder *ToolCatalogBuilder) registerRecordCatalogTools(
 	}
 	quarantinedProviders, errorValue := toolRegistry.RegisterProviders(context.Background(), []toolcontract.ToolProviderRegistration{{
 		Provider: recordCatalogToolProvider{
-			recordCatalog:      request.RecordCatalog,
-			request:            request,
-			descriptors:        descriptors,
-			fileKeeper:         toolCatalogBuilder.recordFileKeeper(request),
-			inputUnderApproval: toolCatalogBuilder.inputUnderApproval,
+			recordCatalog:  request.RecordCatalog,
+			request:        request,
+			descriptors:    descriptors,
+			fileKeeper:     toolCatalogBuilder.recordFileKeeper(request),
+			callsUnderHold: toolCatalogBuilder.callsUnderHold(),
 			answered: func(ctx context.Context, toolName string, input json.RawMessage, result mcp.ToolResult) {
 				toolCatalogBuilder.recordAnsweredRecordTool(ctx, request, toolName, input, result)
 			},
@@ -368,7 +341,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) callRecordToolAsRequester(ctx cont
 	if !isDiscovered || !requesterMayCall(request, descriptor) {
 		return mcp.ToolResult{}, errRecordToolUnavailable
 	}
-	result, errorValue := request.RecordCatalog.CallTool(ctx, request.RequesterEmail, toolName, input)
+	result, errorValue := request.RecordCatalog.CallTool(ctx, mcp.ToolCall{RequesterEmail: request.RequesterEmail, ToolName: toolName, Input: input})
 	if errorValue != nil {
 		return mcp.ToolResult{}, errorValue
 	}

@@ -46,17 +46,15 @@ func (standIn *recordCatalogStandIn) DiscoverTools(_ context.Context, requesterE
 
 func (standIn *recordCatalogStandIn) CallTool(
 	_ context.Context,
-	requesterEmail string,
-	toolName string,
-	input json.RawMessage,
+	call mcp.ToolCall,
 ) (mcp.ToolResult, error) {
 	var asked recallSourceInput
-	if json.Unmarshal(input, &asked) == nil && asked.ChangedAfter != "" {
+	if json.Unmarshal(call.Input, &asked) == nil && asked.ChangedAfter != "" {
 		return standIn.answerListing(asked), nil
 	}
-	standIn.calledFor = requesterEmail
-	standIn.calledTool = toolName
-	standIn.calledWith = input
+	standIn.calledFor = call.RequesterEmail
+	standIn.calledTool = call.ToolName
+	standIn.calledWith = call.Input
 	return standIn.answered, nil
 }
 

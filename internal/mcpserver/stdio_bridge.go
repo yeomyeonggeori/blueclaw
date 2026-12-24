@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -54,7 +55,15 @@ func forwardToolCall(upstream *mcp.ClientSession, toolName string) mcp.ToolHandl
 		return upstream.CallTool(ctx, &mcp.CallToolParams{
 			Name:      toolName,
 			Arguments: request.Params.Arguments,
-			Meta:      request.Params.Meta,
+			Meta:      metaOfTheCallItself(request.Params.Meta),
 		})
 	}
+}
+
+func metaOfTheCallItself(meta mcp.Meta) mcp.Meta {
+	carried := maps.Clone(meta)
+	for _, connectionKey := range []string{mcp.MetaKeyProtocolVersion, mcp.MetaKeyClientInfo, mcp.MetaKeyClientCapabilities} {
+		delete(carried, connectionKey)
+	}
+	return carried
 }
