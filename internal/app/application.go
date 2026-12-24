@@ -179,7 +179,7 @@ func newApplicationComponents(runtimeConfiguration config.RuntimeConfiguration, 
 	}
 	components.toolCatalogBuilder.UseToolSelector(components.kernel.toolSelector)
 	components.taskLauncher = newTaskLauncher(runtimeConfiguration, components.foundation, components.directory, components.kernel, components.services, components.toolCatalogBuilder)
-	components.taskLauncher.UseTaskObserver(learningTaskObserver(components.learningCoordinator, components.services.taskRunService, components.kernel.capabilityRegistry.IsAnsweredByAnExternalServer))
+	components.taskLauncher.UseTaskObserver(learningTaskObserver(components.learningCoordinator, components.services.taskRunService))
 	rehearser := useRehearsedLearning(components.learningCoordinator, components.taskLauncher, components.kernel)
 	components.schedulePoller = newSchedulePoller(runtimeConfiguration, components.services, components.directory.identityService, components.taskLauncher, components.taskIntakeController, logger)
 	configureBriefings(components.schedulePoller, runtimeConfiguration, components.directory, components.kernel, logger)

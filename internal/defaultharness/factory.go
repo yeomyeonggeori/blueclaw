@@ -54,14 +54,14 @@ func promptMetaFor(dependencies harnessdriver.Dependencies) func(agentcontract.A
 			promptMeta[acpagent.TaskRunMetaKey] = request.ExistingTaskRunID
 		}
 		if dependencies.InstructionBundleLoader != nil {
-			promptMeta[acpagent.InstructionBundleMetaKey] = bundleWithLearnedSkills(dependencies.InstructionBundleLoader(), request.AvailableSkills)
+			promptMeta[acpagent.InstructionBundleMetaKey] = bundleOffering(dependencies.InstructionBundleLoader(), request.AvailableSkills)
 		}
 		return promptMeta
 	}
 }
 
-func bundleWithLearnedSkills(bundle agentcontract.InstructionBundle, learnedSkills []agentcontract.SkillInstruction) agentcontract.InstructionBundle {
-	bundle.Skills = append(append([]agentcontract.SkillInstruction{}, bundle.Skills...), learnedSkills...)
+func bundleOffering(bundle agentcontract.InstructionBundle, availableSkills []agentcontract.SkillInstruction) agentcontract.InstructionBundle {
+	bundle.Skills = availableSkills
 	return bundle
 }
 

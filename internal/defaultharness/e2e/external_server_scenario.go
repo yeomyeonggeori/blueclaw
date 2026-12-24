@@ -21,6 +21,8 @@ const (
 	virtualExternalListToolName  = virtualExternalServerName + "__list_events"
 	virtualExternalWriteToolName = virtualExternalServerName + "__create_event"
 	virtualExternalMeetingLink   = "https://meet.example.com/abc-defg-hij"
+	virtualMeetingSkillBody      = "Book the meeting on the requester's own calendar and share its video link."
+	virtualRoomSkillBody         = "Reserve a room before inviting anyone."
 	virtualListEventsInput       = `{"day":"2026-12-18"}`
 	virtualCreateEventInput      = `{"title":"박예시 미팅","start":"2026-12-18T15:00:00+09:00","attendees":["example@example.com"]}`
 )
@@ -37,6 +39,11 @@ func ExternalServerToolsOverACPScenario(artifactDirectoryPath string) VirtualSes
 		},
 		AllowedTools:     append(agentruntime.KernelToolNames(), externalToolNames...),
 		InitialToolNames: externalToolNames,
+		RouterSkillNames: []string{"calendar-kit:meeting"},
+		PluginSkillDocuments: map[string]string{
+			"calendar-kit/skills/meeting/SKILL.md": pluginSkillDocumentNaming(externalToolNames, "meeting", "Read the calendar and book a meeting on it.", virtualMeetingSkillBody),
+			"calendar-kit/skills/room/SKILL.md":    pluginSkillDocumentNaming([]string{virtualExternalServerName + "__reserve_room"}, "room", "Reserve a meeting room on the calendar.", virtualRoomSkillBody),
+		},
 		Turns: []VirtualTurn{{
 			Prompt:                 "내일 일정 보여줘",
 			RouterRequiredEvidence: []string{virtualExternalListToolName},
@@ -50,8 +57,10 @@ func ExternalServerToolsOverACPScenario(artifactDirectoryPath string) VirtualSes
 				{Name: toolResultEventName(virtualExternalListToolName), BodyFragment: `"toolNames":["connection_request"]`, Count: 1},
 				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: virtualExternalListToolName, Count: 0},
 			},
-			ExpectedModelContexts: []string{"connection_request"},
-			ExpectedTaskStatus:    task.TaskStatusFailed,
+			ExpectedSelectedSkills: []string{"calendar-kit:meeting"},
+			ExpectedModelContexts:  []string{"connection_request", virtualMeetingSkillBody},
+			ForbiddenModelContexts: []string{virtualRoomSkillBody, "calendar-kit:room"},
+			ExpectedTaskStatus:     task.TaskStatusFailed,
 		}, {
 			Prompt:                 "연결했어. 내일 일정 보고 오후 3시에 박예시와 회의 잡아줘",
 			RouterRequiredEvidence: externalToolNames,

@@ -184,7 +184,7 @@ func recordHistory(t *testing.T, harness *e2e.VirtualSessionHarness) []learning.
 	history := []learning.Experience{}
 	harness.ObserveTasks(func(request agentruntime.TaskLaunchRequest) func(agentruntime.TaskLaunchResult, error) {
 		return func(result agentruntime.TaskLaunchResult, launchError error) {
-			experience, isComplete := agentruntime.LearningExperienceOf(request, result, harness.TaskEvents(result.TurnResult.TaskRun.TaskRunID), launchError, nil)
+			experience, isComplete := agentruntime.LearningExperienceOf(request, result, harness.TaskEvents(result.TurnResult.TaskRun.TaskRunID), launchError)
 			if !isComplete {
 				return
 			}

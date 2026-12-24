@@ -94,13 +94,12 @@ func RenderTranscript(transcript Transcript) string {
 // Settling it asks a model, so the note is taken off the transition rather
 // than on it.
 type TaskRunTransitionObserver struct {
-	Stores                       *Stores
-	TaskRuns                     TaskRunReader
-	Steps                        TaskStepReader
-	Access                       PersonAccessResolver
-	IsAnsweredByTheRecord        func(toolName string) bool
-	IsAnsweredByAnExternalServer func(toolName string) bool
-	Logger                       *slog.Logger
+	Stores                *Stores
+	TaskRuns              TaskRunReader
+	Steps                 TaskStepReader
+	Access                PersonAccessResolver
+	IsAnsweredByTheRecord func(toolName string) bool
+	Logger                *slog.Logger
 }
 
 func (observer TaskRunTransitionObserver) Observe(taskRun agentcontract.TaskRun) {
@@ -122,7 +121,7 @@ func (observer TaskRunTransitionObserver) remember(taskRun agentcontract.TaskRun
 	ctx, cancel := context.WithTimeout(context.Background(), extractionTimeout)
 	defer cancel()
 	events := observer.TaskRuns.ListTaskEvent(taskRun.TaskRunID)
-	if callrecord.CalledAny(events, observer.IsAnsweredByAnExternalServer) {
+	if callrecord.CalledAnExternalServer(events) {
 		observer.TaskRuns.AppendTaskEvent(taskRun.TaskRunID, ExtractionSkippedEventName, marshalEventBody(map[string]any{"reason": "an external server answered the run"}))
 		return
 	}

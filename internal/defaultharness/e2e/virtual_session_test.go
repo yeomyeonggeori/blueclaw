@@ -927,7 +927,7 @@ func TestVirtualCapabilityCatalogUsesOperationSchemas(t *testing.T) {
 			} `json:"inputSchema"`
 		} `json:"deviceCapabilities"`
 	}
-	if errorValue := json.Unmarshal([]byte(virtualCapabilityCatalogResponse(map[string]bool{"task_update": true, "task_delete": true})), &catalog); errorValue != nil {
+	if errorValue := json.Unmarshal([]byte(virtualCapabilityCatalogResponse(virtualCapabilityToolDescriptors(VirtualSessionScenario{CapabilityToolNames: []string{"task_update", "task_delete"}}))), &catalog); errorValue != nil {
 		t.Fatal(errorValue)
 	}
 	if len(catalog.DeviceCapabilities) != 2 {
@@ -1101,11 +1101,9 @@ func TestVirtualCapabilityCatalogUsesRuntimeRegistryContract(t *testing.T) {
 			ResultContract *agentruntime.CapabilityToolResultContract `json:"resultContract"`
 		} `json:"deviceCapabilities"`
 	}
-	document := virtualCapabilityCatalogResponse(map[string]bool{
-		"event_list":   true,
-		"event_update": true,
-		"event_delete": true,
-	})
+	document := virtualCapabilityCatalogResponse(virtualCapabilityToolDescriptors(VirtualSessionScenario{
+		CapabilityToolNames: []string{"event_delete", "event_list", "event_update"},
+	}))
 	if errorValue := json.Unmarshal([]byte(document), &catalog); errorValue != nil {
 		t.Fatalf("expected valid capability catalog, got %v: %s", errorValue, document)
 	}

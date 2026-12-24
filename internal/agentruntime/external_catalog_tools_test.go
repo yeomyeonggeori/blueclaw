@@ -22,7 +22,7 @@ const openObject = `{"type":"object"}`
 
 func anExternalDescriptor(name string) capability.ToolDescriptor {
 	descriptor := aDescriptor(name, capability.AnsweredByExternal)
-	descriptor.Namespace = strings.Split(name, externalToolNameSeparator)[0]
+	descriptor.Namespace = strings.Split(name, "__")[0]
 	descriptor.OutputSchema = json.RawMessage(openObject)
 	descriptor.ResultContract = &capability.ToolResultContract{Schema: json.RawMessage(openObject)}
 	descriptor.SideEffectClass = toolcontract.ToolSideEffectRead

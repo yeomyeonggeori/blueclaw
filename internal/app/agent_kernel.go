@@ -54,7 +54,7 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	logger.Info("application.initializing", "stage", "agent_kernel")
 	capabilityClient := newCapabilityClient(runtimeConfiguration)
 	capabilityRegistry := agentruntime.NewCapabilityRegistry(capabilityClient, capabilityToolDescriptors(runtimeConfiguration.Capabilities.ToolDescriptors))
-	startupInstructions := loadAgentInstructions(runtimeConfiguration, capabilityRegistry)
+	startupInstructions := loadAgentInstructions(runtimeConfiguration)
 	logSkillsThisHostCannotSatisfy(logger, startupInstructions.UnavailableSkills)
 	logRejectedPersonaDocuments(logger, startupInstructions.RejectedDocuments)
 	taskTierLanguageModels, taskModelsError := resolveTaskTierLanguageModelProviders(runtimeConfiguration, logger)
@@ -64,7 +64,7 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	intakeLanguageModel = observedLanguageModel(intakeLanguageModel, recordTasklessCall)
 	kernel := agentKernel{
 		instructionBundleLoader: func() agentcontract.InstructionBundle {
-			return loadAgentInstructionBundle(runtimeConfiguration, capabilityRegistry)
+			return loadAgentInstructionBundle(runtimeConfiguration)
 		},
 		agentIdentityProvider: func() agentcontract.AgentIdentity {
 			return loadAgentIdentity(runtimeConfiguration)

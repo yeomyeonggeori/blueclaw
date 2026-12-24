@@ -15,18 +15,11 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
-// A skill states what it needs: the tools it calls, the environment it is given,
-// the file it opens. One this host cannot satisfy cannot do what it says, and
-// the agent would otherwise find out mid-task, so every reason is said once at
-// start and carried in the skill inventory.
 func logSkillsThisHostCannotSatisfy(logger *slog.Logger, unavailableSkills []skill.UnavailableSkill) {
 	if logger == nil {
 		return
 	}
 	for _, unavailableSkill := range unavailableSkills {
-		if len(unavailableSkill.MissingToolNames) > 0 {
-			logger.Error("skill.tools.missing", "skill", unavailableSkill.Name, "missingTools", strings.Join(unavailableSkill.MissingToolNames, ", "), "path", unavailableSkill.Path)
-		}
 		if len(unavailableSkill.MissingEnvironmentVariables) > 0 {
 			logger.Error("skill.environment.missing", "skill", unavailableSkill.Name, "missingEnvironment", strings.Join(unavailableSkill.MissingEnvironmentVariables, ", "), "path", unavailableSkill.Path)
 		}
@@ -45,42 +38,23 @@ func logRejectedPersonaDocuments(logger *slog.Logger, rejectedDocuments []instru
 	}
 }
 
-func loadAgentInstructionPrompt(runtimeConfiguration config.RuntimeConfiguration, capabilityRegistry *agentruntime.CapabilityRegistry) string {
-	return loadAgentInstructionBundle(runtimeConfiguration, capabilityRegistry).Prompt
-}
-
-// A skill this host cannot satisfy is left out of the bundle: it is in the
-// prompt only where it can run. The inventory carries it separately with what
-// it lacks, so the omission is visible.
 type agentInstructions struct {
 	Bundle            agentcontract.InstructionBundle
 	UnavailableSkills []skill.UnavailableSkill
 	RejectedDocuments []instructionDocument
 }
 
-// What a skill may name: the tools a product's catalog offered this runtime, plus
-// the ones the runtime and the kernel answer themselves.
-func offeredToolNamesOf(capabilityRegistry *agentruntime.CapabilityRegistry) []string {
-	offeredToolNames := append([]string{}, agentruntime.KernelToolNames()...)
-	offeredToolNames = append(offeredToolNames, agentruntime.LocalToolNames()...)
-	for _, toolDescriptor := range capabilityRegistry.ToolDescriptors() {
-		offeredToolNames = append(offeredToolNames, strings.TrimSpace(toolDescriptor.Name))
-	}
-	return offeredToolNames
+func loadAgentInstructionBundle(runtimeConfiguration config.RuntimeConfiguration) agentcontract.InstructionBundle {
+	return loadAgentInstructions(runtimeConfiguration).Bundle
 }
 
-func loadAgentInstructionBundle(runtimeConfiguration config.RuntimeConfiguration, capabilityRegistry *agentruntime.CapabilityRegistry) agentcontract.InstructionBundle {
-	return loadAgentInstructions(runtimeConfiguration, capabilityRegistry).Bundle
-}
-
-func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration, capabilityRegistry *agentruntime.CapabilityRegistry) agentInstructions {
+func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration) agentInstructions {
 	parts := []string{}
 	sources := []agentcontract.InstructionSource{}
 	skillInstructions := []agentcontract.SkillInstruction{}
 	unavailableSkills := []skill.UnavailableSkill{}
 	rejectedDocuments := []instructionDocument{}
 	includedSkillByName := map[string]bool{}
-	offeredToolNames := offeredToolNamesOf(capabilityRegistry)
 	discoveredSkillSets := []discoveredSkills{}
 	for _, rootPath := range instructionRootPaths(runtimeConfiguration) {
 		for _, instructionDocument := range readInstructionDocuments(rootPath) {
@@ -98,9 +72,9 @@ func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration, cap
 			parts = append(parts, instructionDocument)
 			sources = append(sources, instructionSource)
 		}
-		discoveredSkillSets = append(discoveredSkillSets, readSkillInstructions(rootPath, agentruntime.BundledSkillRootPath(rootPath), offeredToolNames))
+		discoveredSkillSets = append(discoveredSkillSets, readSkillInstructions(rootPath, agentruntime.BundledSkillRootPath(rootPath)))
 	}
-	discoveredSkillSets = append(discoveredSkillSets, readPluginSkillInstructions(agentruntime.PluginSkillRootPath(), offeredToolNames))
+	discoveredSkillSets = append(discoveredSkillSets, readPluginSkillInstructions(agentruntime.PluginSkillRootPath()))
 	for _, discovered := range discoveredSkillSets {
 		for _, skillInstruction := range discovered.Selectable {
 			skillName := strings.TrimSpace(skillInstruction.Name)
@@ -247,7 +221,7 @@ type discoveredSkills struct {
 	Unavailable []skill.UnavailableSkill
 }
 
-func readSkillInstructions(rootPath string, bundledSkillsPath string, offeredToolNames []string) discoveredSkills {
+func readSkillInstructions(rootPath string, bundledSkillsPath string) discoveredSkills {
 	discovered := discoveredSkills{Selectable: []agentcontract.SkillInstruction{}, Unavailable: []skill.UnavailableSkill{}}
 	skillRegistry := skill.NewSkillRegistry()
 	for _, skillRoot := range []string{filepath.Join(rootPath, ".agents", "skills"), bundledSkillsPath} {
@@ -255,18 +229,18 @@ func readSkillInstructions(rootPath string, bundledSkillsPath string, offeredToo
 		if errorValue != nil {
 			continue
 		}
-		discovered = discovered.offering(discoveredSkillBundles, offeredToolNames)
+		discovered = discovered.including(discoveredSkillBundles)
 	}
 	return discovered
 }
 
-func readPluginSkillInstructions(pluginSkillsPath string, offeredToolNames []string) discoveredSkills {
+func readPluginSkillInstructions(pluginSkillsPath string) discoveredSkills {
 	pluginSkills := skill.DiscoverPluginSkills(pluginSkillsPath)
 	discovered := discoveredSkills{Selectable: []agentcontract.SkillInstruction{}, Unavailable: pluginSkills.Oversized}
-	return discovered.offering(pluginSkills.Bundles, offeredToolNames)
+	return discovered.including(pluginSkills.Bundles)
 }
 
-func (discovered discoveredSkills) offering(skillBundles []skill.SkillBundle, offeredToolNames []string) discoveredSkills {
+func (discovered discoveredSkills) including(skillBundles []skill.SkillBundle) discoveredSkills {
 	for _, skillBundle := range skillBundles {
 		documentPath := filepath.Join(skillBundle.DirectoryPath, "SKILL.md")
 		document, readError := os.ReadFile(documentPath)
@@ -274,15 +248,13 @@ func (discovered discoveredSkills) offering(skillBundles []skill.SkillBundle, of
 			continue
 		}
 		missingVariableNames := skillBundle.MissingEnvironmentVariables()
-		missingToolNames := skillBundle.MissingToolNames(offeredToolNames)
 		missingAnyFilePaths := skillBundle.MissingAnyFilePaths()
-		if len(missingVariableNames) > 0 || len(missingToolNames) > 0 || len(missingAnyFilePaths) > 0 {
+		if len(missingVariableNames) > 0 || len(missingAnyFilePaths) > 0 {
 			discovered.Unavailable = append(discovered.Unavailable, skill.UnavailableSkill{
 				Name:                        skillBundle.Name,
 				Description:                 skillBundle.Description,
 				Path:                        documentPath,
 				MissingEnvironmentVariables: missingVariableNames,
-				MissingToolNames:            missingToolNames,
 				MissingAnyFilePaths:         missingAnyFilePaths,
 			})
 			continue

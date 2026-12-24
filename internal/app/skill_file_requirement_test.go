@@ -35,7 +35,7 @@ Write the PDF.
 func TestASkillWhoseDeclaredFileIsAbsentIsLeftOutOfThePrompt(t *testing.T) {
 	absentFontPath := filepath.Join(t.TempDir(), "NanumGothic.ttf")
 
-	discovered := readSkillInstructions(t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath}), []string{})
+	discovered := readSkillInstructions(t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath}))
 
 	if len(discovered.Selectable) != 0 {
 		t.Fatalf("a skill that would write the wrong file must not be offered, got %+v", discovered.Selectable)
@@ -57,7 +57,7 @@ func TestASkillWhoseDeclaredFileIsThereStaysSelectable(t *testing.T) {
 	}
 	absentFontPath := filepath.Join(fontDirectory, "NanumGothic.ttf")
 
-	discovered := readSkillInstructions(t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath, presentFontPath}), []string{})
+	discovered := readSkillInstructions(t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath, presentFontPath}))
 
 	if len(discovered.Unavailable) != 0 {
 		t.Fatalf("one of the alternatives being there is enough, got %+v", discovered.Unavailable)
@@ -67,9 +67,6 @@ func TestASkillWhoseDeclaredFileIsThereStaysSelectable(t *testing.T) {
 	}
 }
 
-// A skill left out for a missing tool used to be the only one said out loud.
-// Every other reason reached the inventory and nothing else, so a host that had
-// quietly dropped a skill looked the same as one that never shipped it.
 func TestStartupSaysEveryReasonASkillWasLeftOut(t *testing.T) {
 	logDocument := bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(&logDocument, nil))
@@ -77,13 +74,11 @@ func TestStartupSaysEveryReasonASkillWasLeftOut(t *testing.T) {
 	logSkillsThisHostCannotSatisfy(logger, []skill.UnavailableSkill{
 		{Name: "internkim-api", Path: "/skills/internkim-api/SKILL.md", MissingEnvironmentVariables: []string{"INTERNKIM_TOKEN"}},
 		{Name: "pdf", Path: "/skills/pdf/SKILL.md", MissingAnyFilePaths: []string{"/usr/share/fonts/truetype/nanum/NanumGothic.ttf"}},
-		{Name: "calendar", Path: "/skills/calendar/SKILL.md", MissingToolNames: []string{"event_add"}},
 	})
 
 	for _, expectedText := range []string{
 		`skill.environment.missing`, `missingEnvironment=INTERNKIM_TOKEN`,
 		`skill.file.missing`, `anyOfTheseWouldHaveDone=/usr/share/fonts/truetype/nanum/NanumGothic.ttf`,
-		`skill.tools.missing`, `missingTools=event_add`,
 	} {
 		if !strings.Contains(logDocument.String(), expectedText) {
 			t.Fatalf("startup must say %q; it said:\n%s", expectedText, logDocument.String())
