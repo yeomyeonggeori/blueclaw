@@ -1059,7 +1059,7 @@ func ChangeCheckRecoveryAcceptanceScenario(artifactDirectoryPath string) Virtual
 				"task_update": 1,
 			},
 			ExpectedEventCounts: []VirtualEventCount{
-				{Name: agentcontract.TaskEventCompletionChangeCheck, BodyFragment: `"requestedFields":{"expected0":"endsAt"}}`, Count: 1},
+				{Name: agentcontract.TaskEventCompletionChangeCheck, BodyFragment: `"requestedFields":{"expected0":"endsAt"}`, Count: 1},
 				{Name: agentcontract.TaskEventCompletionChangeCheck, BodyFragment: `"unmet":["분기 결산 누락 확인 업무를 7월 24일 마감으로 추가"]`, Count: 1},
 				{Name: agentcontract.TaskEventCompletionChangeCheck, BodyFragment: `"requesterOnly":{"gap0":0}`, Count: 1},
 				{Name: agentcontract.TaskEventCompletionChangeCheck, BodyFragment: `"carriedOut":{"expected0":0.9}`, Count: 1},
