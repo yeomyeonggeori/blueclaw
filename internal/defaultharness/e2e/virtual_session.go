@@ -1733,12 +1733,13 @@ func (service *virtualCapabilityService) response(toolName string, requestBody [
 		return service.personaProfileResponse(toolName, requestBody)
 	case "image_read":
 		path := stringValue(virtualCapabilityInput(requestBody)["path"])
+		content := virtualImageContent(service.workspacePath, path)
 		result := map[string]any{"attachments": []map[string]any{{
 			"devicePath":    path,
 			"filename":      filepath.Base(path),
 			"contentType":   "image/png",
-			"sizeBytes":     13,
-			"contentBase64": "dmlydHVhbC1pbWFnZQ==",
+			"sizeBytes":     len(content),
+			"contentBase64": base64.StdEncoding.EncodeToString(content),
 		}}, "path": path, "status": "ok"}
 		return virtualCapabilityReadSuccess(toolName, "image loaded", result)
 	case "document_read":
@@ -1943,6 +1944,19 @@ func virtualCapabilityToolResultContract(toolName string) *agentruntime.Capabili
 		panic("generated capability result contract is missing: " + toolName)
 	}
 	return descriptor.ResultContract
+}
+
+func virtualImageContent(workspacePath string, path string) []byte {
+	candidatePaths := []string{path, filepath.Join(workspacePath, "private", "people", "person-1", path)}
+	if localPath, errorValue := virtualWorkspacePathToLocalPath(workspacePath, path); errorValue == nil {
+		candidatePaths = append([]string{localPath}, candidatePaths...)
+	}
+	for _, candidatePath := range candidatePaths {
+		if content, errorValue := os.ReadFile(candidatePath); errorValue == nil {
+			return content
+		}
+	}
+	return []byte("virtual-image")
 }
 
 func virtualDocumentContent(workspacePath string, path string) (string, error) {

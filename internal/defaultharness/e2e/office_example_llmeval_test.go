@@ -27,12 +27,13 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/model"
 	"github.com/yeomyeonggeori/blueprotocol/model/decisions"
 	"github.com/yeomyeonggeori/blueprotocol/model/openaicompatible"
+	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
 const (
 	officeExampleModelEndpoint      = "https://openrouter.ai/api/v1"
 	officeExampleDecisionsEndpoint  = "https://openrouter.ai/api/alpha/decisions"
-	officeExamplePrimaryModel       = "meta/muse-ember"
+	officeExamplePrimaryModel       = "meta/muse-ember-1.1"
 	officeExampleDecisionModel      = "~typesafe/jev-latest"
 	officeExampleVisualReviewModel  = "cloudflare/clef"
 	officeExampleProviderSort       = "throughput"
@@ -305,17 +306,15 @@ func companyInfoAnswer(profile map[string]any, keepsAnsweredFiles bool) (*sdkmcp
 
 func startCompanyRecordCatalog(t *testing.T, company officeExampleCompany) string {
 	t.Helper()
-	descriptor := capabilityCatalogEntry(t, officeExampleCompanyInfoTool)
-	description, _ := descriptor["description"].(string)
 	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "internkim", Version: "1"}, nil)
-	server.AddTool(&sdkmcp.Tool{
-		Name:        officeExampleCompanyInfoTool,
-		Description: description,
-		InputSchema: descriptor["inputSchema"],
-		Meta:        sdkmcp.Meta{mcp.DescriptorMetaKey: descriptor},
-	}, func(_ context.Context, request *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-		return companyInfoAnswer(companyProfileAsked(company, request.Params.Arguments), request.Params.Meta[mcp.AnsweredFilesMetaKey] == "kept")
-	})
+	for _, toolName := range officeExampleRecordToolNames(t) {
+		server.AddTool(officeExampleRecordTool(t, toolName), func(_ context.Context, request *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+			if request.Params.Name != officeExampleCompanyInfoTool {
+				return unavailableRecordAnswer(request.Params.Name), nil
+			}
+			return companyInfoAnswer(companyProfileAsked(company, request.Params.Arguments), request.Params.Meta[mcp.AnsweredFilesMetaKey] == "kept")
+		})
+	}
 	httpServer := httptest.NewServer(sdkmcp.NewStreamableHTTPHandler(
 		func(*http.Request) *sdkmcp.Server { return server },
 		&sdkmcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true},
@@ -382,10 +381,16 @@ func runOfficeExample(t *testing.T, apiKey string, request officeExampleRequest,
 		UseLooseAssertions:    true,
 		IsDeliveredOverACP:    true,
 		RecordCatalogURL:      startCompanyRecordCatalog(t, company),
-		SkillDirectoryPaths:   fileDeliveryRouteSkillDirectories(),
-		AllowedTools:          append(agentruntime.KernelToolNames(), officeExampleCompanyInfoTool),
+		SkillDirectoryPaths:   officeExampleSkillDirectories(),
+		AllowedTools:          append(agentruntime.KernelToolNames(), append(officeExampleRecordToolNames(t), toolcontract.ImageReadToolName)...),
+		CapabilityToolNames:   []string{toolcontract.ImageReadToolName},
 		DecisionModel:         &decisionRecorder{label: "decision", delegate: loopDecisions, directory: outputDirectory},
 		ConfigureToolCatalog: func(builder *agentruntime.ToolCatalogBuilder) {
+			builder.UseWithheldSkillsReporter(func(withheld agentruntime.WithheldSkills) {
+				if missing := withheld.MissingToolNamesBySkill[officeExampleSkillName()]; len(missing) > 0 {
+					t.Errorf("the session withheld the %s skill for want of %v", officeExampleSkillName(), missing)
+				}
+			})
 			builder.UseScriptModels(
 				&decisionRecorder{label: "script", delegate: scriptDecisions, directory: outputDirectory},
 				&decisionRecorder{label: "visual", delegate: visualDecisions, directory: outputDirectory},
