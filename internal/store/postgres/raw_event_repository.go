@@ -230,13 +230,7 @@ ON CONFLICT (platform, conversation_id, external_message_id) DO NOTHING`,
 	return true, result, errorValue
 }
 
-func (rawEventRepository RawEventRepository) ClaimPendingConnectorEvents(limit int, leaseDuration time.Duration) ([]connectors.QueuedConnectorEvent, error) {
-	if limit <= 0 {
-		limit = 1
-	}
-	now := time.Now().UTC()
-	staleStartedAt := now.Add(-leaseDuration)
-	rows, errorValue := rawEventRepository.database.SQL.QueryContext(context.Background(), `
+const claimPendingConnectorEventsQuery = `
 WITH head AS (
   SELECT raw_event_id, platform, conversation_id, connector_event_json->>'senderID' AS sender_id
   FROM raw_event
@@ -274,7 +268,15 @@ WITH head AS (
 )
 SELECT connector_event_json, connector_attempt_count
 FROM claimed
-ORDER BY ingested_at ASC`,
+ORDER BY ingested_at ASC`
+
+func (rawEventRepository RawEventRepository) ClaimPendingConnectorEvents(limit int, leaseDuration time.Duration) ([]connectors.QueuedConnectorEvent, error) {
+	if limit <= 0 {
+		limit = 1
+	}
+	now := time.Now().UTC()
+	staleStartedAt := now.Add(-leaseDuration)
+	rows, errorValue := rawEventRepository.database.SQL.QueryContext(context.Background(), claimPendingConnectorEventsQuery,
 		now,
 		staleStartedAt,
 		limit,
@@ -594,13 +596,7 @@ ON CONFLICT (outbox_id) DO NOTHING`,
 	return rawEventID, nil
 }
 
-func (rawEventRepository RawEventRepository) ClaimPendingConnectorReplies(limit int, leaseDuration time.Duration) ([]connectors.QueuedConnectorReply, error) {
-	if limit <= 0 {
-		limit = 1
-	}
-	now := time.Now().UTC()
-	staleStartedAt := now.Add(-leaseDuration)
-	rows, errorValue := rawEventRepository.database.SQL.QueryContext(context.Background(), `
+const claimPendingConnectorRepliesQuery = `
 WITH claim AS (
   SELECT outbox_id FROM connector_outbox
   WHERE (status = 'pending' AND next_attempt_at <= $1)
@@ -616,7 +612,15 @@ SET status = 'running',
   last_error = '',
   updated_at = $1
 WHERE outbox_id IN (SELECT outbox_id FROM claim)
-RETURNING outbox_id, raw_event_id, platform, reply_target_json, reply_json, attempt_count`,
+RETURNING outbox_id, raw_event_id, platform, reply_target_json, reply_json, attempt_count`
+
+func (rawEventRepository RawEventRepository) ClaimPendingConnectorReplies(limit int, leaseDuration time.Duration) ([]connectors.QueuedConnectorReply, error) {
+	if limit <= 0 {
+		limit = 1
+	}
+	now := time.Now().UTC()
+	staleStartedAt := now.Add(-leaseDuration)
+	rows, errorValue := rawEventRepository.database.SQL.QueryContext(context.Background(), claimPendingConnectorRepliesQuery,
 		now,
 		staleStartedAt,
 		limit,
