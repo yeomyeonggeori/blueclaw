@@ -72,25 +72,31 @@ func ValidateTaskAttemptSchema(ctx context.Context, database Database) error {
 	return validateTaskAttemptTable(ctx, database.SQL)
 }
 
+const countOpenRawEventsQuery = `
+SELECT
+  COUNT(*) FILTER (WHERE connector_status = 'pending'),
+  COUNT(*) FILTER (WHERE connector_status = 'running')
+FROM raw_event
+WHERE connector_event_json != '{}'::jsonb
+  AND connector_status IN ('pending', 'running')`
+
+const countOpenConnectorRepliesQuery = `
+SELECT
+  COUNT(*) FILTER (WHERE status = 'pending'),
+  COUNT(*) FILTER (WHERE status = 'running')
+FROM connector_outbox
+WHERE status IN ('pending', 'running')`
+
 func QueryConnectorDeliveryBacklog(ctx context.Context, database Database) (ConnectorDeliveryBacklog, error) {
 	if database.SQL == nil {
 		return ConnectorDeliveryBacklog{}, errors.New("postgres database is not open")
 	}
 	var backlog ConnectorDeliveryBacklog
-	errorValue := database.SQL.QueryRowContext(ctx, `
-SELECT
-  COUNT(*) FILTER (WHERE connector_status = 'pending'),
-  COUNT(*) FILTER (WHERE connector_status = 'running')
-FROM raw_event
-WHERE connector_event_json != '{}'::jsonb`).Scan(&backlog.RawEventPendingCount, &backlog.RawEventRunningCount)
+	errorValue := database.SQL.QueryRowContext(ctx, countOpenRawEventsQuery).Scan(&backlog.RawEventPendingCount, &backlog.RawEventRunningCount)
 	if errorValue != nil {
 		return ConnectorDeliveryBacklog{}, errorValue
 	}
-	errorValue = database.SQL.QueryRowContext(ctx, `
-SELECT
-  COUNT(*) FILTER (WHERE status = 'pending'),
-  COUNT(*) FILTER (WHERE status = 'running')
-FROM connector_outbox`).Scan(&backlog.OutboxPendingCount, &backlog.OutboxRunningCount)
+	errorValue = database.SQL.QueryRowContext(ctx, countOpenConnectorRepliesQuery).Scan(&backlog.OutboxPendingCount, &backlog.OutboxRunningCount)
 	return backlog, errorValue
 }
 
