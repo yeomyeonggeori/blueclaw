@@ -35,7 +35,7 @@ const (
 	officeExampleDecisionsEndpoint  = "https://openrouter.ai/api/alpha/decisions"
 	officeExamplePrimaryModel       = "meta/muse-ember-1.1"
 	officeExampleDecisionModel      = "~typesafe/jev-latest"
-	officeExampleVisualReviewModel  = "cloudflare/clef"
+	officeExampleVisualReviewModel  = "cloudflare/clef-2"
 	officeExampleProviderSort       = "throughput"
 	officeExampleCompanyInfoTool    = "company_info_get"
 	officeExampleCompanyProfileName = "company-profile.json"

@@ -61,8 +61,25 @@ func deliveryRefusals(checked []checkedDelivery) []string {
 	return refusals
 }
 
-func fileDeliverRefusal(refusals []string) toolcontract.ToolResult {
+func (toolCatalogBuilder *ToolCatalogBuilder) refusalPictures(ctx context.Context, handlerContext toolHandlerContext, checked []checkedDelivery) []toolcontract.FileAttachment {
+	pictures := []toolcontract.FileAttachment{}
+	for _, delivery := range checked {
+		if delivery.metadata.Refusal == "" {
+			continue
+		}
+		for _, path := range delivery.metadata.Pictures {
+			picture, unreadable := toolCatalogBuilder.fileAttachment(ctx, fileAttachFileInput{Path: path}, handlerContext)
+			if unreadable == nil && contentTypeIsImage(picture.ContentType) {
+				pictures = append(pictures, picture)
+			}
+		}
+	}
+	return pictures
+}
+
+func fileDeliverRefusal(refusals []string, pictures []toolcontract.FileAttachment) toolcontract.ToolResult {
 	result := toolcontract.ToolFailureResult(toolcontract.FailureInvalidInput, toolcontract.FailureCodes.InvalidInput, "file_deliver", strings.Join(refusals, "\n"))
+	result.Attachments = pictures
 	result.Failure.Retryable = true
 	result.Failure.SafeRetry = true
 	result.Failure.RetryPolicy = "different_input"
