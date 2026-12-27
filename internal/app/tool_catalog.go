@@ -64,7 +64,7 @@ func newToolCatalogBuilder(runtimeConfiguration config.RuntimeConfiguration, ker
 	toolCatalogBuilder.UseWorkspaceRootPath(runtimeConfiguration.Terminal.WorkspaceRootPath)
 	toolCatalogBuilder.UseSkillChangeHandler(kernel.refreshSkillIndex)
 	toolCatalogBuilder.UseScriptHost(kernel.toolCatalog.scriptHost, scriptHostURL(runtimeConfiguration))
-	toolCatalogBuilder.UseScriptModels(kernel.decisionModel, newConfiguredVisualReviewModel(runtimeConfiguration, logger), kernel.taskTierLanguageModels.Medium)
+	toolCatalogBuilder.UseScriptModels(kernel.decisionModel, kernel.taskTierLanguageModels.Medium)
 	if memoryComponents.stores != nil {
 		toolCatalogBuilder.UseMemoryStores(memoryComponents.stores, directory.identityService)
 	}
