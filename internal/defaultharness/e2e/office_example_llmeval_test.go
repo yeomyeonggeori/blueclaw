@@ -35,7 +35,6 @@ const (
 	officeExampleDecisionsEndpoint  = "https://openrouter.ai/api/alpha/decisions"
 	officeExamplePrimaryModel       = "meta/muse-ember-1.1"
 	officeExampleDecisionModel      = "~typesafe/jev-latest"
-	officeExampleVisualReviewModel  = "cloudflare/clef-2"
 	officeExampleProviderSort       = "throughput"
 	officeExampleCompanyInfoTool    = "company_info_get"
 	officeExampleCompanyProfileName = "company-profile.json"
@@ -50,9 +49,8 @@ type officeExampleRequest struct {
 }
 
 type officeExampleModels struct {
-	Primary      string `json:"primary"`
-	Decision     string `json:"decision"`
-	VisualReview string `json:"visualReview"`
+	Primary  string `json:"primary"`
+	Decision string `json:"decision"`
 }
 
 type recordedDecision struct {
@@ -325,7 +323,7 @@ func startCompanyRecordCatalog(t *testing.T, company officeExampleCompany) strin
 
 func writeOfficeExampleModels(t *testing.T, outputDirectory string) {
 	t.Helper()
-	document, _ := json.MarshalIndent(officeExampleModels{Primary: officeExamplePrimaryModel, Decision: officeExampleDecisionModel, VisualReview: officeExampleVisualReviewModel}, "", "  ")
+	document, _ := json.MarshalIndent(officeExampleModels{Primary: officeExamplePrimaryModel, Decision: officeExampleDecisionModel}, "", "  ")
 	if errorValue := os.WriteFile(filepath.Join(outputDirectory, "models.json"), document, 0o644); errorValue != nil {
 		t.Fatal(errorValue)
 	}
@@ -355,7 +353,6 @@ func runOfficeExample(t *testing.T, apiKey string, request officeExampleRequest,
 	writeOfficeExampleModels(t, outputDirectory)
 	loopDecisions := decisions.Endpoint{URL: officeExampleDecisionsEndpoint, ModelName: officeExampleDecisionModel, APIKey: apiKey}.DecisionModel()
 	scriptDecisions := decisions.Endpoint{URL: officeExampleDecisionsEndpoint, ModelName: officeExampleDecisionModel, APIKey: apiKey}.DecisionModel()
-	visualDecisions := decisions.Endpoint{URL: officeExampleDecisionsEndpoint, ModelName: officeExampleVisualReviewModel, APIKey: apiKey}.DecisionModel()
 	medium := officeExampleTierModel(t, apiKey, "medium")
 	turn := VirtualTurn{
 		Prompt:           request.Text,
@@ -393,7 +390,6 @@ func runOfficeExample(t *testing.T, apiKey string, request officeExampleRequest,
 			})
 			builder.UseScriptModels(
 				&decisionRecorder{label: "script", delegate: scriptDecisions, directory: outputDirectory},
-				&decisionRecorder{label: "visual", delegate: visualDecisions, directory: outputDirectory},
 				languageRecorder{label: "generate", delegate: medium, directory: outputDirectory},
 			)
 		},

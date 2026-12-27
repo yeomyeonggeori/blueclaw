@@ -14,7 +14,7 @@ func languageModelEndpoints(configuration config.LanguageModelConfiguration) []s
 			endpoints = append(endpoints, rung.Endpoint)
 		}
 	}
-	return append(endpoints, configuration.Decision.Endpoint, configuration.Embedding.Endpoint, configuration.VisualReview.Endpoint)
+	return append(endpoints, configuration.Decision.Endpoint, configuration.Embedding.Endpoint)
 }
 
 func companyZoneOf(companyProvider func() agentcontract.CompanyContext) func() string {

@@ -239,17 +239,6 @@ func newConfiguredDecisionModel(runtimeConfiguration config.RuntimeConfiguration
 	return decisionModel
 }
 
-func newConfiguredVisualReviewModel(runtimeConfiguration config.RuntimeConfiguration, logger *slog.Logger) model.DecisionModel {
-	visualReviewModel, errorValue := llm.NewConfiguredVisualReviewModel(runtimeConfiguration)
-	if errorValue != nil {
-		if logger != nil {
-			logger.Error("visual review model configuration failed", "error", errorValue.Error())
-		}
-		return nil
-	}
-	return visualReviewModel
-}
-
 func newToolSelector(newBundledToolSelector BundledToolSelectorFactory, decisionModel model.DecisionModel) agentcontract.ToolSelector {
 	if newBundledToolSelector == nil || decisionModel == nil {
 		return nil

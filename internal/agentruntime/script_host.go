@@ -162,20 +162,12 @@ func handleScriptDecide(ctx context.Context, grant scriptGrant, request *http.Re
 	if len(decision.Questions) == 0 {
 		return nil, answer, scriptRequestError("a decision carries at least one question")
 	}
-	decisionModel := grant.builder.scriptDecisionModelFor(decision)
-	if decisionModel == nil {
+	if grant.builder.scriptDecisionModel == nil {
 		return nil, answer, errScriptHostModelMissing
 	}
-	response, errorValue := decisionModel.Decide(ctx, model.DecisionRequest{State: decision.State, Questions: decision.Questions, Images: decision.Images})
+	response, errorValue := grant.builder.scriptDecisionModel.Decide(ctx, model.DecisionRequest{State: decision.State, Questions: decision.Questions, Images: decision.Images})
 	answer.Model, answer.CostUSD = response.ModelName, response.Usage.CostUSD
 	return response, answer, errorValue
-}
-
-func (toolCatalogBuilder *ToolCatalogBuilder) scriptDecisionModelFor(decision model.DecisionRequest) model.DecisionModel {
-	if len(decision.Images) > 0 {
-		return toolCatalogBuilder.scriptImageDecisionModel
-	}
-	return toolCatalogBuilder.scriptDecisionModel
 }
 
 func handleScriptGenerate(ctx context.Context, grant scriptGrant, request *http.Request) (any, scriptHostAnswer, error) {
@@ -272,9 +264,8 @@ func (toolCatalogBuilder *ToolCatalogBuilder) UseScriptHost(host *ScriptHost, ur
 	toolCatalogBuilder.scriptHostURL = strings.TrimRight(strings.TrimSpace(url), "/")
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) UseScriptModels(decisionModel model.DecisionModel, imageDecisionModel model.DecisionModel, generationModel model.LanguageModelProvider) {
+func (toolCatalogBuilder *ToolCatalogBuilder) UseScriptModels(decisionModel model.DecisionModel, generationModel model.LanguageModelProvider) {
 	toolCatalogBuilder.scriptDecisionModel = decisionModel
-	toolCatalogBuilder.scriptImageDecisionModel = imageDecisionModel
 	toolCatalogBuilder.scriptGenerationModel = generationModel
 }
 

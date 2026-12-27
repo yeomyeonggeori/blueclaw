@@ -53,25 +53,23 @@ func (languageModel *answeringLanguageModel) GenerateStructuredResponse(_ contex
 
 type scriptHostFixture struct {
 	taskFixture
-	decisionModel      *answeringDecisionModel
-	imageDecisionModel *answeringDecisionModel
-	languageModel      *answeringLanguageModel
-	server             *httptest.Server
+	decisionModel *answeringDecisionModel
+	languageModel *answeringLanguageModel
+	server        *httptest.Server
 }
 
 func newScriptHostFixture(t *testing.T) scriptHostFixture {
 	t.Helper()
 	fixture := scriptHostFixture{
-		taskFixture:        newTaskFixture(t, companyInfoGetDescriptor()),
-		decisionModel:      &answeringDecisionModel{name: "jev"},
-		imageDecisionModel: &answeringDecisionModel{name: "clef"},
-		languageModel:      &answeringLanguageModel{},
+		taskFixture:   newTaskFixture(t, companyInfoGetDescriptor()),
+		decisionModel: &answeringDecisionModel{name: "jev"},
+		languageModel: &answeringLanguageModel{},
 	}
 	host := NewScriptHost()
 	fixture.server = httptest.NewServer(host.Handler())
 	t.Cleanup(fixture.server.Close)
 	fixture.builder.UseScriptHost(host, fixture.server.URL)
-	fixture.builder.UseScriptModels(fixture.decisionModel, fixture.imageDecisionModel, fixture.languageModel)
+	fixture.builder.UseScriptModels(fixture.decisionModel, fixture.languageModel)
 	return fixture
 }
 
@@ -96,8 +94,8 @@ func TestACommandAsksTheDecisionModelThroughTheHost(t *testing.T) {
 	if response.Answers["claim0"].Choice != "source" || response.ModelName != "jev" {
 		t.Fatalf("the host answered %+v", response)
 	}
-	if len(fixture.decisionModel.requests) != 1 || len(fixture.imageDecisionModel.requests) != 0 {
-		t.Fatalf("the decision model was asked %d times and the image model %d", len(fixture.decisionModel.requests), len(fixture.imageDecisionModel.requests))
+	if len(fixture.decisionModel.requests) != 1 {
+		t.Fatalf("the decision model was asked %d times", len(fixture.decisionModel.requests))
 	}
 	asked := fixture.decisionModel.requests[0].Questions["claim0"]
 	if asked.Type != model.DecisionQuestionTypeChoice || asked.Instructions != "Which kind is claim0?" {
@@ -105,18 +103,21 @@ func TestACommandAsksTheDecisionModelThroughTheHost(t *testing.T) {
 	}
 }
 
-func TestAQuestionAboutAnImageGoesToTheImageModel(t *testing.T) {
+func TestANamedImageAndTheQuestionWhereReachTheDecisionModel(t *testing.T) {
 	fixture := newScriptHostFixture(t)
-	body := `{"state":{"slide":1},"questions":{"visual_defect":{"type":"choice","instructions":"Which defect?","criteria":{"none":"clean","crowded":"too full"}}},"images":[{"mediaType":"image/png","data":"UE5H"}]}`
+	body := `{"state":{"slide":1},"questions":{"cut_text.place":{"type":"box","instructions":"the cut text in page"}},"images":[{"name":"page","mediaType":"image/png","data":"UE5H"}]}`
 
 	fixture.askTheHost(t, "decide", body)
 
-	if len(fixture.imageDecisionModel.requests) != 1 || len(fixture.decisionModel.requests) != 0 {
-		t.Fatalf("the image model was asked %d times and the decision model %d", len(fixture.imageDecisionModel.requests), len(fixture.decisionModel.requests))
+	if len(fixture.decisionModel.requests) != 1 {
+		t.Fatalf("the decision model was asked %d times", len(fixture.decisionModel.requests))
 	}
-	image := fixture.imageDecisionModel.requests[0].Images[0]
-	if image.MediaType != "image/png" || string(image.Data) != "PNG" {
-		t.Fatalf("the image reached the model as %s %q", image.MediaType, image.Data)
+	asked := fixture.decisionModel.requests[0]
+	if question := asked.Questions["cut_text.place"]; question.Type != model.DecisionQuestionTypeBox || question.Instructions != "the cut text in page" {
+		t.Fatalf("the question reached the model as %+v", question)
+	}
+	if image := asked.Images[0]; image.Name != "page" || image.MediaType != "image/png" || string(image.Data) != "PNG" {
+		t.Fatalf("the image reached the model as %s %s %q", image.Name, image.MediaType, image.Data)
 	}
 }
 

@@ -55,11 +55,10 @@ type ToolCatalogBuilder struct {
 	withheldSkillsReporter          func(WithheldSkills)
 	caches                          *toolCatalogCaches
 
-	scriptHost               *ScriptHost
-	scriptHostURL            string
-	scriptDecisionModel      model.DecisionModel
-	scriptImageDecisionModel model.DecisionModel
-	scriptGenerationModel    model.LanguageModelProvider
+	scriptHost            *ScriptHost
+	scriptHostURL         string
+	scriptDecisionModel   model.DecisionModel
+	scriptGenerationModel model.LanguageModelProvider
 }
 
 type toolHandlerContext struct {
