@@ -83,6 +83,23 @@ esac
 	}
 }
 
+func TestARefusedDeliveryShowsTheModelThePicturesTheCheckDrew(t *testing.T) {
+	fixture := newTaskFixture(t)
+	fixture.installCheckingSkill(t, `printf '\211PNG\r\n\032\n' > "$2.page-3.png"
+printf '{"refusal":"deck.pptx was not delivered: picture 1 is page 3","pictures":["%s.page-3.png","%s"]}' "$2" "$2" > "$2.meta.json"
+`)
+	fixture.writeDocument(t, "deck.pptx")
+
+	result := fixture.invoke(t, "file_deliver", map[string]string{"path": "documents/deck.pptx"})
+
+	if !result.Failed() || len(result.Attachments) != 1 {
+		t.Fatalf("expected a refusal with its picture alone, got %+v", result.Attachments)
+	}
+	if picture := result.Attachments[0]; picture.ContentType != "image/png" || picture.ContentBase64 == "" {
+		t.Fatalf("the picture came without its content: %+v", picture)
+	}
+}
+
 func TestAFailedDeliveryCheckStillDeliversAndTellsTheReplyWhy(t *testing.T) {
 	fixture := newTaskFixture(t)
 	fixture.installCheckingSkill(t, "echo 'the judge did not answer' >&2\nexit 3\n")

@@ -1411,7 +1411,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) attachFileTool(toolContext context
 	}
 	checked := toolCatalogBuilder.checkDeliveries(toolContext, handlerContext, attachmentInputs)
 	if refusals := deliveryRefusals(checked); len(refusals) > 0 {
-		return fileDeliverRefusal(refusals), nil
+		return fileDeliverRefusal(refusals, toolCatalogBuilder.refusalPictures(toolContext, handlerContext, checked)), nil
 	}
 	attachments := []toolcontract.FileAttachment{}
 	deliveredPaths := []string{}

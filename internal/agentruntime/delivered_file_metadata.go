@@ -15,9 +15,10 @@ const (
 )
 
 type deliveredFileMetadata struct {
-	Holds   json.RawMessage `json:"holds"`
-	Notes   []string        `json:"notes"`
-	Refusal string          `json:"refusal"`
+	Holds    json.RawMessage `json:"holds"`
+	Notes    []string        `json:"notes"`
+	Refusal  string          `json:"refusal"`
+	Pictures []string        `json:"pictures"`
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) deliveredMetadata(ctx context.Context, request ToolCatalogRequest, concretePath string) deliveredFileMetadata {
@@ -64,5 +65,5 @@ func (metadata deliveredFileMetadata) bounded() deliveredFileMetadata {
 			notes = append(notes, trimmed)
 		}
 	}
-	return deliveredFileMetadata{Holds: holds, Notes: notes, Refusal: strings.TrimSpace(metadata.Refusal)}
+	return deliveredFileMetadata{Holds: holds, Notes: notes, Refusal: strings.TrimSpace(metadata.Refusal), Pictures: metadata.Pictures}
 }
