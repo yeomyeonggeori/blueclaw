@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -125,23 +126,20 @@ func (session *virtualACPSession) prompt(ctx context.Context, event connectors.P
 
 func (harness *VirtualSessionHarness) runTurnOverACP(ctx context.Context, event connectors.PlatformInboundEvent, observedTurnResult func() VirtualTurnResult) (VirtualTurnResult, error) {
 	updatedBefore := time.Now()
-	reply, files, errorValue := harness.acpSession.prompt(ctx, event)
-	if errorValue != nil {
-		return VirtualTurnResult{}, errorValue
-	}
+	reply, files, promptError := harness.acpSession.prompt(ctx, event)
 	turnResult := observedTurnResult()
 	turnResult.Handled = true
 	taskRun, isFound := harness.latestTaskRunUpdatedSince(updatedBefore)
 	if !isFound {
-		return VirtualTurnResult{}, errors.New("the acp turn touched no task run")
+		return VirtualTurnResult{}, cmp.Or(promptError, errors.New("the acp turn touched no task run"))
 	}
 	turnResult.TaskRunID = taskRun.TaskRunID
 	turnResult.TaskStatus = taskRun.Status
 	turnResult.FailureReason = taskRun.FailureReason
 	turnResult.Events = harness.taskEventService.ListTaskEvent(taskRun.TaskRunID)
 	turnResult.Attachments = files
-	if strings.TrimSpace(reply) == "" {
-		return turnResult, nil
+	if promptError != nil || strings.TrimSpace(reply) == "" {
+		return turnResult, promptError
 	}
 	turnResult.DidReply = true
 	turnResult.FinishMessage = reply
