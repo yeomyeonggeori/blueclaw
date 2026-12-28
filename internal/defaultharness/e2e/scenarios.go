@@ -316,7 +316,7 @@ func FileAttachmentChangeCheckScenario(artifactDirectoryPath string) VirtualSess
 				actionFinalReplyWithAttachment("JSON 메모 파일을 첨부했습니다.", "work/customer-support/faq-revision.json"),
 			},
 			ExpectedChangesResponses: []string{`{"expectedChanges":["FAQ 개편 JSON 메모 파일 생성","FAQ 개편 JSON 메모 파일을 이 DM에 첨부"]}`},
-			ChangeCheckAnswers:       []map[string]any{{"expected0": 0.9, "expected1": 0.1}, {"field0": "none"}, {"gap1": "work_left"}, {"expected0": 0.9, "expected1": 0.9}, {"field0": "none", "field1": "none"}},
+			ChangeCheckAnswers:       []map[string]any{{"expected0": 0.9, "expected1": 0.1}, {"gap1": "work_left"}, {"expected0": 0.9, "expected1": 0.9}},
 			ExpectedToolCallCounts:   map[string]int{"write": 1, "file_deliver": 1},
 			ExpectedAttachmentFiles:  []VirtualAttachmentFileExpectation{{Suffix: ".json", ContainsFragments: []string{"FAQ 개편"}}},
 			ExpectedEventCounts: []VirtualEventCount{
