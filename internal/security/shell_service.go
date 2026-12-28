@@ -1,25 +1,19 @@
 package security
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/computer"
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
-
-	"github.com/creack/pty"
 )
 
 const (
@@ -52,13 +46,13 @@ type ShellSessionStatus struct {
 
 type TerminalSession struct {
 	SessionID           string
-	command             *exec.Cmd
+	command             *computer.Command
 	standardInputWriter interface {
 		Write([]byte) (int, error)
 		Close() error
 	}
 	cancelFunction       context.CancelFunc
-	ptyFile              *os.File
+	terminal             io.ReadWriteCloser
 	standardOutputBuffer *outputRingBuffer
 	standardErrorBuffer  *outputRingBuffer
 	mutex                sync.RWMutex
@@ -86,15 +80,15 @@ func (shellService *ShellService) RunCommand(ctx context.Context, commandRequest
 	if errorValue != nil {
 		return CommandResult{ExitCode: -1, Stderr: errorValue.Error()}, errorValue
 	}
-	if errorValue := shellService.prepareWorkingDirectory(commandPlan.WorkingDirectoryPath); errorValue != nil {
+	if errorValue := computer.CheckDirectory(commandPlan.WorkingDirectoryPath); errorValue != nil {
 		return CommandResult{Stderr: errorValue.Error()}, errorValue
 	}
 
 	ctx, cancelFunction := context.WithTimeout(ctx, commandPlan.Timeout)
 	defer cancelFunction()
 
-	command := exec.CommandContext(ctx, commandPlan.ExecutablePath, commandPlan.Arguments...)
-	configureCommandGroupKill(command)
+	command := computer.CommandContext(ctx, commandPlan.ExecutablePath, commandPlan.Arguments...)
+	computer.KillGroupOnCancel(command)
 	command.Dir = commandPlan.WorkingDirectoryPath
 	scopeMarker := nextTerminalCommandScopeMarker()
 	command.Env = append(mapEnvironmentVariables(commandPlan.EnvironmentVariables), scopeMarker)
@@ -128,7 +122,7 @@ func (shellService *ShellService) RunCommand(ctx context.Context, commandRequest
 	if command.ProcessState != nil {
 		exitCode = command.ProcessState.ExitCode()
 	}
-	killingSignal := killingSignalName(command.ProcessState)
+	killingSignal := computer.KillingSignalName(command)
 
 	if ctx.Err() == context.DeadlineExceeded {
 		sweepEscapedCommandProcesses(scopeMarker)
@@ -165,33 +159,14 @@ func (shellService *ShellService) RunCommand(ctx context.Context, commandRequest
 	}, nil
 }
 
-// The kernel taking a process away and the process deciding to fail are different
-// answers, and an exit code alone cannot tell them apart: a shell reports both as a
-// number, and a command that traps its signal exits 0 after being cut short.
-func killingSignalName(processState *os.ProcessState) string {
-	if processState == nil {
-		return ""
-	}
-	waitStatus, isWaitStatus := processState.Sys().(syscall.WaitStatus)
-	if !isWaitStatus || !waitStatus.Signaled() {
-		return ""
-	}
-	return waitStatus.Signal().String()
-}
-
 func terminalOutputWasTrimmed(standardOutputBuffer *outputRingBuffer, standardErrorBuffer *outputRingBuffer) bool {
 	return standardOutputBuffer.IsTrimmed() || standardErrorBuffer.IsTrimmed()
 }
 
-func configureCommandGroupKill(command *exec.Cmd) {
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	command.Cancel = func() error {
-		if command.Process == nil {
-			return os.ErrProcessDone
-		}
-		return syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+func sweepEscapedCommandProcesses(scopeMarker string) {
+	if killedCount := computer.KillMarkedProcesses(scopeMarker); killedCount > 0 {
+		slog.Warn("shell killed escaped command processes", "count", killedCount, "scope", scopeMarker)
 	}
-	command.WaitDelay = 2 * time.Second
 }
 
 func awaitCommandCompletion(ctx context.Context, runResult <-chan error, abandonGrace time.Duration) (errorValue error, abandoned bool) {
@@ -215,7 +190,7 @@ func awaitCommandCompletion(ctx context.Context, runResult <-chan error, abandon
 	}
 }
 
-func (shellService *ShellService) abandonUnreapableProcessGroup(command *exec.Cmd, runResult <-chan error, scopeMarker string) {
+func (shellService *ShellService) abandonUnreapableProcessGroup(command *computer.Command, runResult <-chan error, scopeMarker string) {
 	if command.Process == nil {
 		return
 	}
@@ -233,7 +208,7 @@ func (shellService *ShellService) abandonUnreapableProcessGroup(command *exec.Cm
 				sweepEscapedCommandProcesses(scopeMarker)
 				return
 			case <-ticker.C:
-				_ = syscall.Kill(-processGroupID, syscall.SIGKILL)
+				_ = computer.KillGroup(processGroupID)
 				sweepEscapedCommandProcesses(scopeMarker)
 			}
 		}
@@ -246,54 +221,6 @@ func nextTerminalCommandScopeMarker() string {
 	return fmt.Sprintf("BLUECLAW_TERMINAL_SCOPE=%d-%d", os.Getpid(), terminalCommandScopeCounter.Add(1))
 }
 
-func sweepEscapedCommandProcesses(scopeMarker string) {
-	processIDs := processIDsWithEnvironmentMarker("/proc", scopeMarker)
-	killedCount := 0
-	for _, processID := range processIDs {
-		if syscall.Kill(-processID, syscall.SIGKILL) == nil || syscall.Kill(processID, syscall.SIGKILL) == nil {
-			killedCount++
-		}
-	}
-	if killedCount > 0 {
-		slog.Warn("shell killed escaped command processes", "count", killedCount, "scope", scopeMarker)
-	}
-}
-
-func processIDsWithEnvironmentMarker(procRootPath string, scopeMarker string) []int {
-	entries, errorValue := os.ReadDir(procRootPath)
-	if errorValue != nil {
-		return nil
-	}
-	markerRecord := append([]byte(scopeMarker), 0)
-	ownProcessID := os.Getpid()
-	var processIDs []int
-	for _, entry := range entries {
-		processID, errorValue := strconv.Atoi(entry.Name())
-		if errorValue != nil || processID == ownProcessID {
-			continue
-		}
-		environ, errorValue := os.ReadFile(filepath.Join(procRootPath, entry.Name(), "environ"))
-		if errorValue != nil {
-			continue
-		}
-		if bytes.Contains(environ, markerRecord) {
-			processIDs = append(processIDs, processID)
-		}
-	}
-	return processIDs
-}
-
-func (shellService *ShellService) prepareWorkingDirectory(workingDirectoryPath string) error {
-	fileInformation, errorValue := os.Stat(workingDirectoryPath)
-	if errorValue != nil {
-		return errorValue
-	}
-	if !fileInformation.IsDir() {
-		return errors.New("working directory is not a directory")
-	}
-	return nil
-}
-
 func (shellService *ShellService) StartInteractiveSession(commandRequest CommandRequest) (string, error) {
 	commandRequest.IsInteractive = true
 	commandPlan, errorValue := shellService.commandGuardrailService.BuildCommandPlan(commandRequest)
@@ -303,12 +230,12 @@ func (shellService *ShellService) StartInteractiveSession(commandRequest Command
 	if shellService.sessionCount() >= shellService.sessionMaxCount() {
 		return "", errors.New("terminal session limit reached")
 	}
-	if errorValue := shellService.prepareWorkingDirectory(commandPlan.WorkingDirectoryPath); errorValue != nil {
+	if errorValue := computer.CheckDirectory(commandPlan.WorkingDirectoryPath); errorValue != nil {
 		return "", errorValue
 	}
 
 	ctx, cancelFunction := context.WithTimeout(context.Background(), maxDuration(commandPlan.Timeout, 30*time.Minute))
-	command := exec.CommandContext(ctx, commandPlan.ExecutablePath, commandPlan.Arguments...)
+	command := computer.CommandContext(ctx, commandPlan.ExecutablePath, commandPlan.Arguments...)
 	command.Dir = commandPlan.WorkingDirectoryPath
 	command.Env = mapEnvironmentVariables(commandPlan.EnvironmentVariables)
 
@@ -419,8 +346,8 @@ func (shellService *ShellService) takeSession(sessionID string) (*TerminalSessio
 
 func (terminalSession *TerminalSession) closeAndAwaitExit() error {
 	_ = terminalSession.standardInputWriter.Close()
-	if terminalSession.ptyFile != nil {
-		_ = terminalSession.ptyFile.Close()
+	if terminalSession.terminal != nil {
+		_ = terminalSession.terminal.Close()
 	}
 	if terminalSession.cancelFunction != nil {
 		terminalSession.cancelFunction()
@@ -437,14 +364,9 @@ func (terminalSession *TerminalSession) closeAndAwaitExit() error {
 // Read while the shell is alive, because a group cannot be found from a process that
 // has already gone and the children it left behind are exactly what has to be found.
 func (terminalSession *TerminalSession) rememberProcessGroup() {
-	if terminalSession.command.Process == nil {
-		return
+	if processGroupID, isOwn := computer.GroupOf(terminalSession.command); isOwn {
+		terminalSession.processGroupID = processGroupID
 	}
-	processGroupID, errorValue := syscall.Getpgid(terminalSession.command.Process.Pid)
-	if errorValue != nil || processGroupID == syscall.Getpgrp() {
-		return
-	}
-	terminalSession.processGroupID = processGroupID
 }
 
 // Killing the shell leaves whatever the shell started, and a shell that ended on its
@@ -452,7 +374,7 @@ func (terminalSession *TerminalSession) rememberProcessGroup() {
 // in it is a no-op.
 func (terminalSession *TerminalSession) killWhatItStarted() {
 	if terminalSession.processGroupID != 0 {
-		_ = syscall.Kill(-terminalSession.processGroupID, syscall.SIGKILL)
+		_ = computer.KillGroup(terminalSession.processGroupID)
 		return
 	}
 	if terminalSession.command.Process != nil {
@@ -470,7 +392,7 @@ func (terminalSession *TerminalSession) awaitExit(grace time.Duration) bool {
 }
 
 func (terminalSession *TerminalSession) startPipe(commandPlan CommandPlan) error {
-	terminalSession.command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	computer.StartInOwnGroup(terminalSession.command)
 	standardInputWriter, errorValue := terminalSession.command.StdinPipe()
 	if errorValue != nil {
 		return errorValue
@@ -493,13 +415,13 @@ func (terminalSession *TerminalSession) startPipe(commandPlan CommandPlan) error
 }
 
 func (terminalSession *TerminalSession) startPTY(commandPlan CommandPlan) error {
-	ptyFile, errorValue := pty.Start(terminalSession.command)
+	terminal, errorValue := computer.StartOnTerminal(terminalSession.command)
 	if errorValue != nil {
 		return errorValue
 	}
-	terminalSession.ptyFile = ptyFile
-	terminalSession.standardInputWriter = ptyFile
-	go copyBuffer(terminalSession.standardOutputBuffer, ptyFile)
+	terminalSession.terminal = terminal
+	terminalSession.standardInputWriter = terminal
+	go copyBuffer(terminalSession.standardOutputBuffer, terminal)
 	_ = commandPlan
 	return nil
 }

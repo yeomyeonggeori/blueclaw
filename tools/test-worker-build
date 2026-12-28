@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/blueclaw
+
+exec env -i \
+	HOME="$HOME" \
+	PATH="$(go env GOROOT)/lib/wasm:$PATH" \
+	GOOS=js \
+	GOARCH=wasm \
+	BLUECLAW_TEST_POSTGRES_URL="${BLUECLAW_TEST_POSTGRES_URL:-}" \
+	go test ./internal/computer ./internal/store/postgres

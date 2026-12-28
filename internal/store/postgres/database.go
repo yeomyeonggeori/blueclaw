@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 type Database struct {
@@ -27,7 +25,7 @@ func OpenDatabase(ctx context.Context, connectionString string, maxOpenConnectio
 	if strings.TrimSpace(connectionString) == "" {
 		return Database{}, errors.New("postgres connection string is required")
 	}
-	sqlDatabase, errorValue := sql.Open("pgx", connectionString)
+	sqlDatabase, errorValue := openPool(connectionString)
 	if errorValue != nil {
 		return Database{}, errorValue
 	}

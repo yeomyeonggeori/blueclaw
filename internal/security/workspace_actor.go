@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/computer"
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
 )
@@ -168,7 +168,7 @@ func ensureHelperSupportsExecAndFS(ctx context.Context, helperPath string, actor
 func probeHelperSupportsExecAndFS(ctx context.Context, helperPath string, actorUser string) error {
 	executionContext, cancelFunction := context.WithTimeout(ctx, 15*time.Second)
 	defer cancelFunction()
-	command := exec.CommandContext(executionContext, helperPath, "capabilities")
+	command := computer.CommandContext(executionContext, helperPath, "capabilities")
 	output, errorValue := command.CombinedOutput()
 	if executionContext.Err() == context.DeadlineExceeded {
 		return WorkspaceActorError{Operation: "requester", Stage: "capabilities", ActorUser: actorUser, Code: ActorErrorCodeRuntimeUnavailable, Detail: helperFailureDetail(helperPath, "capabilities", "posix helper capabilities timed out", nil)}
@@ -288,7 +288,7 @@ func (actor POSIXHelperWorkspaceActor) runFSHelper(ctx context.Context, operatio
 	if errorValue != nil {
 		return actorError(operation, "resolve_identity", actor.executionIdentity, path, ActorErrorCodeIdentityMissing, errorValue.Error())
 	}
-	command := exec.CommandContext(ctx, actor.terminalConfiguration.POSIXHelperPath, fsHelperArguments(operation, resolvedIdentity, request)...)
+	command := computer.CommandContext(ctx, actor.terminalConfiguration.POSIXHelperPath, fsHelperArguments(operation, resolvedIdentity, request)...)
 	if stdin != nil {
 		command.Stdin = stdin
 	}
@@ -419,7 +419,7 @@ func helperAdvertises(ctx context.Context, helperPath string, capability string)
 	}
 	executionContext, cancelFunction := context.WithTimeout(ctx, 15*time.Second)
 	defer cancelFunction()
-	output, errorValue := exec.CommandContext(executionContext, helperPath, "capabilities").CombinedOutput()
+	output, errorValue := computer.CommandContext(executionContext, helperPath, "capabilities").CombinedOutput()
 	if errorValue != nil {
 		return false
 	}
