@@ -2743,6 +2743,7 @@ func (harness *VirtualSessionHarness) RunTurns(ctx context.Context) (VirtualSess
 		turnResults, errorValue := harness.runTurnBurst(ctx, messageIndex, virtualTurn)
 		messageIndex += 1 + len(virtualTurn.BeforeReplyMessages)
 		if errorValue != nil {
+			result.TurnResults = append(result.TurnResults, turnResults...)
 			return result, errorValue
 		}
 		for resultIndex, turnResult := range turnResults {
