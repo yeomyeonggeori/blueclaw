@@ -149,7 +149,7 @@ INSERT INTO raw_event (
   content_ciphertext, encryption_key_version, content_sha256, occurred_at, ingested_at, expires_at,
   reply_target_id, visible_context_ciphertext, visible_context_sha256, has_more_before, history_cursor
 ) VALUES ($1,$2,$3,$4,'message',$5,1,$6,$7,$7,$8,$9,$10,$11,$12,$13)
-ON CONFLICT (platform, conversation_id, external_message_id) DO NOTHING`,
+ON CONFLICT ON CONSTRAINT raw_event_platform_conversation_id_external_message_id_key DO NOTHING`,
 		rawEventID,
 		event.Platform,
 		conversationID,
@@ -202,7 +202,7 @@ INSERT INTO raw_event (
   reply_target_id, visible_context_ciphertext, visible_context_sha256, has_more_before, history_cursor,
   connector_event_json, connector_status, connector_next_attempt_at
 ) VALUES ($1,$2,$3,$4,'message',$5,1,$6,$7,$7,$8,$9,$10,$11,$12,$13,$14,'pending',$7)
-ON CONFLICT (platform, conversation_id, external_message_id) DO NOTHING`,
+ON CONFLICT ON CONSTRAINT raw_event_platform_conversation_id_external_message_id_key DO NOTHING`,
 		rawEventID,
 		event.Platform,
 		conversationID,
