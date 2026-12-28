@@ -12,6 +12,7 @@ import (
 	runtimelogging "github.com/yeomyeonggeori/blueclaw/internal/runtime"
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/postgres"
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 )
 
 func openRuntimeDatabase(runtimeConfiguration config.RuntimeConfiguration, logger *slog.Logger) (postgres.Database, error) {
@@ -21,7 +22,11 @@ func openRuntimeDatabase(runtimeConfiguration config.RuntimeConfiguration, logge
 	ctx, cancel := context.WithTimeout(context.Background(), databaseInitializationTimeout)
 	defer cancel()
 	logger.Info("application.open_database.phase", "phase", "connect")
-	database, errorValue := postgres.OpenDatabase(ctx, runtimeConfiguration.Database.ConnectionString, runtimeConfiguration.Database.MaxOpenConnections)
+	contentKey, errorValue := sealing.KeyFromText(strings.TrimSpace(runtimeConfiguration.Database.ContentKey))
+	if errorValue != nil {
+		return postgres.Database{}, errorValue
+	}
+	database, errorValue := postgres.OpenSealedDatabase(ctx, runtimeConfiguration.Database.ConnectionString, runtimeConfiguration.Database.MaxOpenConnections, contentKey)
 	if errorValue != nil {
 		return postgres.Database{}, errorValue
 	}

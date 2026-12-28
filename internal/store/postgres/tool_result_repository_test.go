@@ -78,11 +78,7 @@ func (fixture toolResultFixture) eventNamesOf(taskRunID string) []string {
 }
 
 func (fixture toolResultFixture) partsHolding(text string) int {
-	var count int
-	if errorValue := fixture.database.SQL.QueryRowContext(context.Background(), `SELECT count(*) FROM ledger_part WHERE strpos(body, $1) > 0`, text).Scan(&count); errorValue != nil {
-		fixture.t.Fatal(errorValue)
-	}
-	return count
+	return partsHolding(fixture.t, fixture.database, text)
 }
 
 func TestForgettingAServersResultsLeavesOtherPeopleAndOtherServersAlone(t *testing.T) {

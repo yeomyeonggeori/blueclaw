@@ -21,7 +21,7 @@ func openLLMCallTestDatabase(t *testing.T) Database {
 	if connectionString == "" {
 		t.Skip("set BLUECLAW_TEST_POSTGRES_URL to run the disposable PostgreSQL regression")
 	}
-	database, errorValue := OpenDatabase(context.Background(), connectionString, 0)
+	database, errorValue := openTestDatabase(context.Background(), connectionString, 0)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
@@ -60,6 +60,26 @@ func llmCallTestRecord(lastMessage string) agentcontract.LLMCallRecord {
 
 func llmCallTestEvent(taskRunID string, llmCallID string) task.TaskEvent {
 	return task.TaskEvent{TaskEventID: llmCallID, TaskRunID: taskRunID, Name: agentcontract.TaskEventLLMCall, Body: `{"kind":"chat","costUSD":0.01}`, CreatedAt: time.Now()}
+}
+
+func partsHolding(t *testing.T, database Database, text string) int {
+	t.Helper()
+	rows, errorValue := database.SQL.QueryContext(context.Background(), `SELECT body FROM ledger_part`)
+	if errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var body string
+		if errorValue := rows.Scan(&body); errorValue != nil {
+			t.Fatal(errorValue)
+		}
+		if strings.Contains(body, text) {
+			count++
+		}
+	}
+	return count
 }
 
 func countExchangeParts(t *testing.T, database Database) int {
@@ -129,9 +149,7 @@ func TestTasklessLLMCallsAgeOutWithTheirParts(t *testing.T) {
 	if _, isFound, errorValue := repository.FindLLMCallExchange(fixturePrefix + "-kept"); errorValue != nil || !isFound {
 		t.Fatalf("expected the task's call to keep the parts it shares, found=%v error=%v", isFound, errorValue)
 	}
-	var agedPartCount int
-	database.SQL.QueryRowContext(context.Background(), `SELECT count(*) FROM ledger_part WHERE body LIKE '%aged out%'`).Scan(&agedPartCount)
-	if agedPartCount != 0 {
+	if agedPartCount := partsHolding(t, database, "aged out"); agedPartCount != 0 {
 		t.Fatalf("expected the pruned call's own parts gone, %d remain", agedPartCount)
 	}
 }
@@ -145,8 +163,10 @@ func TestInboundDiagnosticsCarryTheUnclaimedDecision(t *testing.T) {
 	if _, _, errorValue := NewRawEventRepository(database).TryEnqueueConnectorEvent(event); errorValue != nil {
 		t.Fatal(errorValue)
 	}
+	decision := llmCallTestRecord("decide")
+	decision.Kind = "decision"
 	decisionEvent := task.TaskEvent{TaskEventID: fixturePrefix + "-decision", Name: agentcontract.TaskEventLLMCall, Body: `{"kind":"decision","decisionDraws":{"m1.reaction":0.81}}`, CreatedAt: time.Now()}
-	if errorValue := NewLLMCallRepository(database).InsertTasklessLLMCall(decisionEvent, []string{"another-message", event.MessageID}, llmCallTestRecord("decide")); errorValue != nil {
+	if errorValue := NewLLMCallRepository(database).InsertTasklessLLMCall(decisionEvent, []string{"another-message", event.MessageID}, decision); errorValue != nil {
 		t.Fatal(errorValue)
 	}
 

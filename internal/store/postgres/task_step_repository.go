@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 )
 
@@ -26,9 +27,9 @@ ON CONFLICT (task_step_id) DO UPDATE SET
 		taskStep.TaskRunID,
 		emptyStringAsNil(taskStep.ParentTaskStepID),
 		taskStep.AssignedAgentProfileName,
-		taskStep.Instruction,
+		sealing.Text(taskStep.Instruction),
 		string(taskStep.Status),
-		taskStep.Output,
+		sealing.Text(taskStep.Output),
 	)
 	return errorValue
 }

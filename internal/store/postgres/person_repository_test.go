@@ -72,7 +72,7 @@ func TestAPersonWithoutCirclesIsProjected(t *testing.T) {
 	if connectionString == "" {
 		t.Skip("set BLUECLAW_TEST_POSTGRES_URL to run the disposable PostgreSQL regression")
 	}
-	database, errorValue := OpenDatabase(context.Background(), connectionString, 0)
+	database, errorValue := openTestDatabase(context.Background(), connectionString, 0)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}

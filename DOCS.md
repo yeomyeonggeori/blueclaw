@@ -581,6 +581,16 @@ Migrations are the numbered files in `migrations/`, embedded in the binary and a
 
 With `database.maxOpenConnections` unset or 0, the daemon asks Postgres for `max_connections` minus `superuser_reserved_connections` and fails if that is below 1. Idle connections match the open limit, idle time is 10 minutes and a connection's lifetime 30 minutes. Health reports pool exhaustion (in use, allowed, waiters) when it cannot get a connection.
 
+### Sealed content
+
+`database.contentKey`, at least 32 bytes in base64, keeps what people say unreadable to anyone who holds the database without the key. Message text, prompts, answers, tool input and results, model exchanges, schedule names and prompts, and error text are stored under AES-256-GCM. `internal/store/sealing` holds the cipher, and a repository marks a value as content by its type, `sealing.Text` or `sealing.Document`. Reading needs no mark.
+
+Without the key everything is stored as written, which suits a database on the company's own disk. A database started without the key keeps its old rows readable after the key is set.
+
+Identifiers, times, states, tool names, and the names and addresses of people stay readable, because queries sort and join on them. `internal/store/postgres/testdata/columns-kept-readable.txt` lists each such column, and a test fails when a column appears that is neither sealed nor listed. A reply's outbox ID ends in eight bytes of an unkeyed digest over the reply, so a holder of the database can check a guess at a reply's exact words.
+
+Losing the key loses the content.
+
 ## HTTP surface
 
 The HTTP surface is every route the daemon serves, defined in `internal/httpserver/router.go`.

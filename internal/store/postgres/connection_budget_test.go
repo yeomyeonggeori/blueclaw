@@ -32,7 +32,7 @@ func TestAnUnconfiguredPoolTakesWhatTheServerAllows(t *testing.T) {
 		t.Skip("set BLUECLAW_TEST_POSTGRES_URL to run the disposable PostgreSQL regression")
 	}
 	ctx := context.Background()
-	database, errorValue := OpenDatabase(ctx, connectionString, 0)
+	database, errorValue := openTestDatabase(ctx, connectionString, 0)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
@@ -52,7 +52,7 @@ func TestAConfiguredPoolTakesTheShareItWasGiven(t *testing.T) {
 	if connectionString == "" {
 		t.Skip("set BLUECLAW_TEST_POSTGRES_URL to run the disposable PostgreSQL regression")
 	}
-	database, errorValue := OpenDatabase(context.Background(), connectionString, 4)
+	database, errorValue := openTestDatabase(context.Background(), connectionString, 4)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}

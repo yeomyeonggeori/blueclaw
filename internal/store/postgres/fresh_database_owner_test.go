@@ -41,7 +41,7 @@ func administratorDatabase(t *testing.T, ctx context.Context) Database {
 		t.Fatal(errorValue)
 	}
 	parsedURL.Path = "/postgres"
-	administrator, errorValue := OpenDatabase(ctx, parsedURL.String(), 0)
+	administrator, errorValue := openTestDatabase(ctx, parsedURL.String(), 0)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
@@ -77,7 +77,7 @@ func databaseUnderAnOrdinaryOwner(t *testing.T, ctx context.Context, administrat
 	}
 	databaseURL.User = url.UserPassword(ownerName, password)
 	databaseURL.Path = "/" + ownerName
-	database, errorValue := OpenDatabase(ctx, databaseURL.String(), 0)
+	database, errorValue := openTestDatabase(ctx, databaseURL.String(), 0)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}

@@ -11,4 +11,5 @@ exec env -i \
 	GOOS=js \
 	GOARCH=wasm \
 	BLUECLAW_TEST_POSTGRES_URL="${BLUECLAW_TEST_POSTGRES_URL:-}" \
-	go test ./internal/computer ./internal/store/postgres
+	BLUECLAW_TEST_CONTENT_KEY="a content key only the tests use, long enough" \
+	go test ./internal/computer ./internal/store/...
