@@ -10,6 +10,7 @@ exec env -i \
 	PATH="$(go env GOROOT)/lib/wasm:$PATH" \
 	GOOS=js \
 	GOARCH=wasm \
-	BLUECLAW_TEST_POSTGRES_URL="${BLUECLAW_TEST_POSTGRES_URL:-}" \
+	BLUECLAW_TEST_POSTGRES_URL="${BLUECLAW_TEST_POSTGRES_URL:+$BLUECLAW_TEST_POSTGRES_URL&default_query_exec_mode=cache_describe}" \
 	BLUECLAW_TEST_CONTENT_KEY="a content key only the tests use, long enough" \
+	BLUECLAW_TEST_LOGIN="header.payload.signature" \
 	go test ./internal/computer ./internal/store/...
