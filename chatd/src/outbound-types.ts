@@ -196,6 +196,18 @@ export interface MessageDeleteRequest {
 	readAsRequester?: boolean;
 }
 
+export interface MessageRepliesRequest {
+	replyTargetID: string;
+	messageIDs: string[];
+	requesterPubkeyHex?: string;
+	readAsRequester?: boolean;
+}
+
+export interface MessageRepliesResponse {
+	replies: { messageID: string; rootMessageID: string; authorPubkeyHex: string; authoredByAssistant: boolean }[];
+	isWhole: boolean;
+}
+
 export interface MessageSearchRequest {
 	replyTargetID?: string;
 	channelID?: string;

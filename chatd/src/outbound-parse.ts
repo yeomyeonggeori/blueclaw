@@ -17,6 +17,7 @@ import type {
 	MessageDeleteRequest,
 	MessageEditRequest,
 	MessagePostRequest,
+	MessageRepliesRequest,
 	MessageSearchRequest,
 	ProgressRequest,
 	ReactionRequest,
@@ -209,6 +210,18 @@ export function parseMessageDeleteRequest(value: unknown): MessageDeleteRequest 
 	return {
 		replyTargetID: optionalString(record, "replyTargetID") ?? "",
 		messageID: requireString(record, "messageID"),
+		requesterPubkeyHex: optionalString(record, "requesterPubkeyHex"),
+		readAsRequester: record.readAsRequester === true,
+	};
+}
+
+export function parseMessageRepliesRequest(value: unknown): MessageRepliesRequest {
+	const record = requireRecord(value, "message.replies request");
+	const messageIDs = textsIn(record, "messageIDs");
+	if (messageIDs.length === 0) throw new MalformedRequest("message.replies names no message in messageIDs");
+	return {
+		replyTargetID: optionalString(record, "replyTargetID") ?? "",
+		messageIDs,
 		requesterPubkeyHex: optionalString(record, "requesterPubkeyHex"),
 		readAsRequester: record.readAsRequester === true,
 	};
