@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"time"
@@ -52,21 +51,18 @@ func (application *Application) Start() error {
 	application.runtimeLogger.Logger.Info("application.starting", "stage", "stale_tasks")
 	application.startStaleTaskSweeper()
 	application.runtimeLogger.Logger.Info("application.starting", "stage", "listen")
-	listener, errorValue := net.Listen("tcp", application.httpServer.Addr)
-	if errorValue != nil {
-		return errorValue
-	}
-	application.runtimeLogger.Logger.Info(
-		"application.started",
-		"listenAddress",
-		application.httpServer.Addr,
-		"languageModelConfigured",
-		application.languageModelConfigured,
-		"logDirectoryPath",
-		application.runtimeLogger.DirectoryPath(),
-	)
-	application.startInterruptedTaskAutoResume()
-	return application.httpServer.Serve(listener)
+	return serve(application.httpServer, func() {
+		application.runtimeLogger.Logger.Info(
+			"application.started",
+			"listenAddress",
+			application.httpServer.Addr,
+			"languageModelConfigured",
+			application.languageModelConfigured,
+			"logDirectoryPath",
+			application.runtimeLogger.DirectoryPath(),
+		)
+		application.startInterruptedTaskAutoResume()
+	})
 }
 
 // A contract this build does not share would have the agent call tool names
@@ -74,16 +70,13 @@ func (application *Application) Start() error {
 // the supervisor restarting every few seconds, which also takes down the one
 // endpoint where the disagreement is visible to the host.
 func (application *Application) serveWithoutStartingWork() error {
-	listener, errorValue := net.Listen("tcp", application.httpServer.Addr)
-	if errorValue != nil {
-		return errorValue
-	}
-	application.runtimeLogger.Logger.Info(
-		"application.serving_health_only",
-		"listenAddress",
-		application.httpServer.Addr,
-	)
-	return application.httpServer.Serve(listener)
+	return serve(application.httpServer, func() {
+		application.runtimeLogger.Logger.Info(
+			"application.serving_health_only",
+			"listenAddress",
+			application.httpServer.Addr,
+		)
+	})
 }
 
 // Handler exposes the built HTTP surface so a caller can exercise the runtime

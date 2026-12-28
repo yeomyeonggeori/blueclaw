@@ -9,7 +9,13 @@ async function exitCodeOf(child) {
 	return code ?? 128 + constants.signals[signal];
 }
 
+let answering;
+
 return {
+	serve(handler) {
+		answering = handler;
+	},
+	ask: (request) => answering(request),
 	connect(address) {
 		const separator = address.lastIndexOf(':');
 		const socket = connect({ host: address.slice(0, separator), port: Number(address.slice(separator + 1)) });

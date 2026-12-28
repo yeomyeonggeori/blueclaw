@@ -169,13 +169,14 @@ bluecollar and blueprotocol are separate repositories pinned as submodules and p
 
 ### The Worker build
 
-`GOOS=js GOARCH=wasm go build ./cmd/blueclaw` makes the daemon as a WebAssembly module for a Cloudflare Worker, from the same source. Two packages differ between the builds. `internal/computer` starts every program the daemon runs, with `os/exec` on a machine and by asking the Worker in this build, so the agent works on a computer in both and the Worker decides which one. `internal/store/postgres` opens its connections through the Worker's sockets.
+`GOOS=js GOARCH=wasm go build ./cmd/blueclaw` makes the daemon as a WebAssembly module for a Cloudflare Worker, from the same source. Three packages differ between the builds. `internal/computer` starts every program the daemon runs, with `os/exec` on a machine and by asking the Worker in this build, so the agent works on a computer in both and the Worker decides which one. `internal/store/postgres` opens its connections through the Worker's sockets. `internal/app` listens on a port on a machine, and here it takes each request from the Worker, so the whole HTTP surface is reachable without a port.
 
 The Worker sets `globalThis.blueclawWorker` before it starts the module. `internal/workerhost` is the only package that reads it.
 
 | Member | Answers |
 |---|---|
 | `connect(address)` | a socket with the shape of [`connect()` in `cloudflare:sockets`](https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/) |
+| `serve(handler)` | nothing. The daemon calls it once it is ready, and the Worker keeps `handler`, which takes a [`Request`](https://developer.mozilla.org/docs/Web/API/Request) and answers a promise of a `Response` whose body streams |
 | `start(commandLine, options)` | a promise of a process with the shape of [`exec()` on a container](https://developers.cloudflare.com/durable-objects/api/container/), once the computer it runs on is awake |
 
 The Worker also registers a `database/sql` driver named `sqlite` for the memory store. Until one is registered, opening a person's memory fails with an unknown driver.
