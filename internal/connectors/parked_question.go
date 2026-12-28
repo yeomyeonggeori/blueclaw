@@ -184,10 +184,22 @@ func (parked parkedRun) isAnsweredFrom(platform string, placement MessagePlaceme
 	return parked.postedQuestion().IsAnsweredBy(placement)
 }
 
+func (connectorRuntime *ConnectorRuntime) CallAwaitingReply(personID string, platform string, placement MessagePlacement) (approvalgate.AwaitedCall, bool) {
+	parked, isParked := connectorRuntime.parkedRunAwaitingReplyAt(personID, platform, placement)
+	if !isParked {
+		return approvalgate.AwaitedCall{}, false
+	}
+	return approvalgate.AwaitedCallOf(parked.taskEvents, parked.hold), true
+}
+
 func (connectorRuntime *ConnectorRuntime) parkedRunAwaiting(personID string, event PlatformInboundEvent) (parkedRun, bool) {
+	return connectorRuntime.parkedRunAwaitingReplyAt(personID, event.Platform, placementOf(event))
+}
+
+func (connectorRuntime *ConnectorRuntime) parkedRunAwaitingReplyAt(personID string, platform string, placement MessagePlacement) (parkedRun, bool) {
 	selected, isSelected := parkedRun{}, false
 	for _, parked := range connectorRuntime.parkedRunsOf(personID) {
-		if !parked.isAnsweredFrom(event.Platform, placementOf(event)) {
+		if !parked.isAnsweredFrom(platform, placement) {
 			continue
 		}
 		if isSelected && !parked.taskRun.UpdatedAt.After(selected.taskRun.UpdatedAt) {

@@ -91,6 +91,7 @@ func (gate *Gate) recordHeldCall(taskRunID string, approvalRequest mcpserver.App
 		"reasonDetail":      "approval gate for " + approvalRequest.ToolName,
 		"responseLanguage":  approvalRequest.ResponseLanguage,
 		"source":            "tool_catalog",
+		"holdID":            hold.ID,
 	}))
 	gate.taskRunService.AppendTaskEvent(taskRunID, agentcontract.TaskEventAskRequested, marshalEventBody(askRecord(approvalRequest, heldCall.Confirmation)))
 	return hold

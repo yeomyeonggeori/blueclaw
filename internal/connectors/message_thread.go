@@ -26,10 +26,14 @@ func (question PostedQuestion) IsAnsweredBy(reply MessagePlacement) bool {
 	if question.isInThread() {
 		return agentcontract.IsReplyInThread(question.ConversationID, question.ReplyTargetID, reply)
 	}
-	if !reply.IsThread {
+	if isOnTheConversationItself(reply) {
 		return reply.ConversationID == question.ConversationID
 	}
 	return agentcontract.IsReplyInThread(question.ConversationID, question.threadRootedAtQuestion(), reply)
+}
+
+func isOnTheConversationItself(reply MessagePlacement) bool {
+	return !reply.IsThread || reply.ReplyTargetID == reply.ConversationID
 }
 
 func (question PostedQuestion) isInThread() bool {
