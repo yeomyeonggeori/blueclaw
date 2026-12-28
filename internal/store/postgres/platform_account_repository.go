@@ -24,7 +24,7 @@ INSERT INTO platform_account (
   platform_account_id, platform, external_user_id, email, display_name, person_id,
   is_approved_internal, last_seen_at, created_at, updated_at
 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$8)
-ON CONFLICT (platform, external_user_id) DO UPDATE SET
+ON CONFLICT ON CONSTRAINT platform_account_platform_external_user_id_key DO UPDATE SET
   email = EXCLUDED.email,
   display_name = EXCLUDED.display_name,
   person_id = EXCLUDED.person_id,

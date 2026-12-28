@@ -190,7 +190,7 @@ func upsertPersonEmail(ctx context.Context, executor personStatementExecutor, pe
 	_, errorValue := executor.ExecContext(ctx, `
 INSERT INTO person_email (person_email_id, person_id, email, is_primary, created_at)
 VALUES ($1,$2,$3,$4,$5)
-ON CONFLICT (email) DO UPDATE SET
+ON CONFLICT ON CONSTRAINT person_email_email_key DO UPDATE SET
   person_id = EXCLUDED.person_id,
   is_primary = EXCLUDED.is_primary`,
 		personEmailID,
