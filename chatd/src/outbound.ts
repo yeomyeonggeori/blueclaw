@@ -6,6 +6,7 @@ import type { AttachmentAlreadyKept } from "./outgoing-attachment.ts";
 import { fetchAttachmentForDirectory, supportsAttachmentFetching } from "./outbound-attachments.ts";
 import { supportsChannelProvisioning } from "./channels.ts";
 import {
+	deletionsTo,
 	ensureUserDirectMessageChannel,
 	listUserConversations,
 	pubkeyFromSecret,
@@ -31,6 +32,7 @@ import {
 	parseMessageDeleteRequest,
 	parseMessageEditRequest,
 	parseMessagePostRequest,
+	parseMessageRepliesRequest,
 	parseMessageSearchRequest,
 	parseProgressRequest,
 	parseReactionRequest,
@@ -45,9 +47,9 @@ import {
 	signingKeyring,
 } from "./message-ownership.ts";
 import { withRelayAs } from "./adapters/buzz/relay-pool.ts";
-import { firstTagValue, type BuzzEvent } from "./adapters/buzz/types.ts";
+import { firstTagValue, threadTagsOf, type BuzzEvent } from "./adapters/buzz/types.ts";
 import { seenByBoth, type QueryingRelay } from "./adapters/buzz/deletions.ts";
-import { ThreadPartlyDeleted, deleteThread } from "./adapters/buzz/thread-deletion.ts";
+import { ThreadPartlyDeleted, deleteThread, repliesUnder } from "./adapters/buzz/thread-deletion.ts";
 import { RelayLoginRefused, RelayQueryIncomplete } from "./adapters/buzz/relay-connection.ts";
 import { personCapabilities, type PersonCapability } from "./personal/capabilities.ts";
 import { requesterCapabilityNamed } from "./personal/as-the-requester.ts";
@@ -85,6 +87,7 @@ import type {
 	InputAttachmentDocument,
 	MessagePostRequest,
 	MessagePostResponse,
+	MessageRepliesResponse,
 	MessageSearchCandidateDocument,
 	MessageSearchRequest,
 	MessageSearchResponse,
@@ -126,6 +129,7 @@ const capabilityHandlers: Record<string, CapabilityHandler> = {
 	"message.post": handleMessagePost,
 	"message.search": handleMessageSearch,
 	"message_delete": handleMessageDelete,
+	"message.replies": handleMessageReplies,
 	"interaction.resolve": handleInteractionResolve,
 	"card.compile": handleCardCompile,
 };
@@ -702,6 +706,38 @@ async function handleMessageDelete(
 	});
 }
 
+async function handleMessageReplies(
+	adapter: PlatformChatAdapter,
+	configuration: ChatdConfiguration,
+	requestBody: unknown,
+): Promise<MessageRepliesResponse> {
+	const requestDocument = parseMessageRepliesRequest(requestBody);
+	if (!(adapter instanceof BuzzAdapter)) {
+		throw new MalformedRequest(`platform ${adapter.name} does not serve message.replies`);
+	}
+	return await throughTheRelayAChangeReads(adapter, configuration, requestDocument, async (relay) => {
+		const messages = await relay.query({ ids: requestDocument.messageIDs });
+		const threads = await Promise.all(
+			messages.map(async (message) =>
+				repliesUnder(relay, await channelHolding(adapter, message, requestDocument.replyTargetID), message.id),
+			),
+		);
+		const replies = threads.flatMap((thread) => thread.replies);
+		const takenBack = await deletionsTo(relay, replies.map((reply) => reply.id));
+		return {
+			replies: replies
+				.filter((reply) => !takenBack.has(reply.id))
+				.map((reply) => ({
+					messageID: reply.id,
+					rootMessageID: threadTagsOf(reply).rootEventId ?? "",
+					authorPubkeyHex: reply.pubkey,
+					authoredByAssistant: reply.pubkey === adapter.botPubkey,
+				})),
+			isWhole: threads.every((thread) => thread.wholeThread),
+		};
+	});
+}
+
 type ChangingRelay = QueryingRelay & {
 	queryComplete: (filter: object) => Promise<{ events: BuzzEvent[]; complete: boolean }>;
 };
@@ -721,24 +757,20 @@ type MessageChangeRequest = {
 	readAsRequester?: boolean;
 };
 
-// A change is made to the message its reader can read: the agent's own relay
-// shows the agent's rooms, and a person's own call reads with their key, which
-// is the only one that opens a conversation the agent is not in.
 async function withTheMessageToChange<Result>(
 	adapter: BuzzAdapter,
 	configuration: ChatdConfiguration,
 	request: MessageChangeRequest,
 	change: (target: MessageToChange) => Promise<Result>,
 ): Promise<Result> {
-	const changingThrough = async (relay: ChangingRelay): Promise<Result> => {
+	return await throughTheRelayAChangeReads(adapter, configuration, request, async (relay) => {
 		const [event] = await relay.query({ ids: [request.messageID], limit: 1 });
 		if (!event) {
 			throw new MessageChangeRefused(
 				`message ${request.messageID} cannot be read from this relay, so it cannot be changed`,
 			);
 		}
-		const channelID =
-			firstTagValue(event, "h") ?? (await adapter.channelOwningMessage(request.replyTargetID, event.id));
+		const channelID = await channelHolding(adapter, event, request.replyTargetID);
 		return await change({
 			event,
 			channelID,
@@ -751,9 +783,24 @@ async function withTheMessageToChange<Result>(
 				configuration.admindBaseURL,
 			),
 		});
-	};
+	});
+}
+
+async function channelHolding(adapter: BuzzAdapter, event: BuzzEvent, replyTargetID: string): Promise<string> {
+	return firstTagValue(event, "h") ?? (await adapter.channelOwningMessage(replyTargetID, event.id));
+}
+
+// A change is made to the message its reader can read: the agent's own relay
+// shows the agent's rooms, and a person's own call reads with their key, which
+// is the only one that opens a conversation the agent is not in.
+async function throughTheRelayAChangeReads<Result>(
+	adapter: BuzzAdapter,
+	configuration: ChatdConfiguration,
+	request: { requesterPubkeyHex?: string; readAsRequester?: boolean },
+	work: (relay: ChangingRelay) => Promise<Result>,
+): Promise<Result> {
 	if (!request.readAsRequester) {
-		return await changingThrough({
+		return await work({
 			query: (filter) => adapter.reader.query(filter),
 			queryComplete: (filter) => adapter.queryComplete(filter),
 		});
@@ -767,7 +814,7 @@ async function withTheMessageToChange<Result>(
 		requireBuzzRelayURL(configuration),
 		requesterSecretHex,
 		configuration.buzz?.authTagJSON,
-		changingThrough,
+		work,
 	);
 }
 
