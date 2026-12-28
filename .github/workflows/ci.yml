@@ -45,6 +45,34 @@ jobs:
         env:
           BLUECLAW_TEST_POSTGRES_URL: postgres://blueclaw:blueclaw@127.0.0.1:5432/blueclaw?sslmode=disable
 
+  worker-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: blueclaw
+          POSTGRES_PASSWORD: blueclaw
+          POSTGRES_DB: blueclaw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U blueclaw"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.SUBMODULE_READ_TOKEN || secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: tools/test-worker-build
+        env:
+          BLUECLAW_TEST_POSTGRES_URL: postgres://blueclaw:blueclaw@127.0.0.1:5432/blueclaw?sslmode=disable
+
   no-bundled-harness:
     runs-on: ubuntu-latest
     services:

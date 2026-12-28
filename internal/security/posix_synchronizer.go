@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/computer"
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
 )
@@ -91,7 +91,7 @@ func (synchronizer POSIXSynchronizer) SynchronizeRequester(ctx context.Context, 
 
 func (synchronizer POSIXSynchronizer) runSynchronizeCommand(ctx context.Context, statePath string, workspaceRootPath string) error {
 	helperPath := strings.TrimSpace(synchronizer.terminalConfiguration.POSIXHelperPath)
-	command := exec.CommandContext(ctx, helperPath, "sync", "--state", statePath, "--workspace", workspaceRootPath)
+	command := computer.CommandContext(ctx, helperPath, "sync", "--state", statePath, "--workspace", workspaceRootPath)
 	output, errorValue := command.CombinedOutput()
 	if errorValue != nil {
 		return formatPOSIXCommandError("synchronization", helperPath, errorValue, output)
@@ -222,7 +222,7 @@ func (synchronizer POSIXSynchronizer) ReconcileHome(ctx context.Context, personI
 	if rootPath == "" {
 		rootPath = "/workspace"
 	}
-	command := exec.CommandContext(ctx, helperPath, "reconcile-home", "--person-id", strings.TrimSpace(personID), "--workspace", rootPath)
+	command := computer.CommandContext(ctx, helperPath, "reconcile-home", "--person-id", strings.TrimSpace(personID), "--workspace", rootPath)
 	output, errorValue := command.CombinedOutput()
 	if errorValue != nil {
 		return formatPOSIXCommandError("home reconciliation", helperPath, errorValue, output)

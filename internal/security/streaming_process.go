@@ -3,7 +3,8 @@ package security
 import (
 	"context"
 	"io"
-	"os/exec"
+
+	"github.com/yeomyeonggeori/blueclaw/internal/computer"
 )
 
 type StreamingProcess struct {
@@ -21,12 +22,12 @@ func (shellService *ShellService) StartStreamingCommand(ctx context.Context, com
 	if errorValue != nil {
 		return StreamingProcess{}, errorValue
 	}
-	if errorValue := shellService.prepareWorkingDirectory(commandPlan.WorkingDirectoryPath); errorValue != nil {
+	if errorValue := computer.CheckDirectory(commandPlan.WorkingDirectoryPath); errorValue != nil {
 		return StreamingProcess{}, errorValue
 	}
 
-	command := exec.CommandContext(ctx, commandPlan.ExecutablePath, commandPlan.Arguments...)
-	configureCommandGroupKill(command)
+	command := computer.CommandContext(ctx, commandPlan.ExecutablePath, commandPlan.Arguments...)
+	computer.KillGroupOnCancel(command)
 	command.Dir = commandPlan.WorkingDirectoryPath
 	command.Env = mapEnvironmentVariables(commandPlan.EnvironmentVariables)
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/computer"
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
 )
 
@@ -167,19 +168,7 @@ func (commandGuardrailService CommandGuardrailService) resolveExecutablePath(exe
 		return "", errors.New("executableName is required")
 	}
 
-	if filepath.IsAbs(executableName) {
-		return filepath.EvalSymlinks(executableName)
-	}
-
-	for _, searchPath := range filepath.SplitList(RuntimePATH()) {
-		candidatePath := filepath.Join(searchPath, executableName)
-		information, errorValue := os.Stat(candidatePath)
-		if errorValue == nil && !information.IsDir() {
-			return filepath.EvalSymlinks(candidatePath)
-		}
-	}
-
-	return "", errors.New("executable was not found in the runtime PATH")
+	return computer.FindExecutable(executableName, filepath.SplitList(RuntimePATH()))
 }
 
 func joinCommandInput(command string, stdin string) string {
