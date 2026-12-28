@@ -25,7 +25,7 @@ const (
 func sealedDatabase(t *testing.T, ctx context.Context) (Database, string) {
 	t.Helper()
 	unsealed, _ := isolatedIntegrationDatabase(t, ctx)
-	database, errorValue := OpenSealedDatabase(ctx, unsealed.ConnectionString, 4, contentKeyForTest(t, testContentKey))
+	database, errorValue := OpenProtectedDatabase(ctx, unsealed.ConnectionString, 4, Protection{ContentKey: contentKeyForTest(t, testContentKey)})
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
@@ -156,7 +156,7 @@ func TestAnotherKeyOpensNothing(t *testing.T) {
 	ctx := context.Background()
 	database, connectionString := sealedDatabase(t, ctx)
 	spokenEverywhere(t, database)
-	stranger, errorValue := OpenSealedDatabase(ctx, connectionString, 1, contentKeyForTest(t, strings.ToUpper(testContentKey)))
+	stranger, errorValue := OpenProtectedDatabase(ctx, connectionString, 1, Protection{ContentKey: contentKeyForTest(t, strings.ToUpper(testContentKey))})
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}

@@ -591,6 +591,14 @@ Identifiers, times, states, tool names, and the names and addresses of people st
 
 Losing the key loses the content.
 
+### A login on every query
+
+`database.loginPath` names a file holding a signed token, the login the company's computer already signs in to the record with. Each query then runs in a transaction that sets `agent_store.login` to that token and to nothing afterwards, so a database can hold several companies, decide by row level security whose rows a query reaches, and let connections pass from one company to another. The file is read for every transaction: replacing it is how a login is renewed. A missing or malformed token stops the query before it is sent.
+
+The daemon does not check the token. The database does, against the logins it has accepted. Behind a transaction pooler the connection string also needs `default_query_exec_mode=cache_describe`, because a prepared statement belongs to one server connection.
+
+A query outside a transaction costs two more round trips, one to begin and one to commit.
+
 ## HTTP surface
 
 The HTTP surface is every route the daemon serves, defined in `internal/httpserver/router.go`.

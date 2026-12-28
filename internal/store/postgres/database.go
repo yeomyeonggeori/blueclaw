@@ -7,10 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
-
-	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 )
 
 type Database struct {
@@ -24,14 +23,14 @@ const (
 )
 
 func OpenDatabase(ctx context.Context, connectionString string, maxOpenConnections int) (Database, error) {
-	return OpenSealedDatabase(ctx, connectionString, maxOpenConnections, sealing.Key{})
+	return OpenProtectedDatabase(ctx, connectionString, maxOpenConnections, Protection{})
 }
 
-func OpenSealedDatabase(ctx context.Context, connectionString string, maxOpenConnections int, key sealing.Key) (Database, error) {
+func OpenProtectedDatabase(ctx context.Context, connectionString string, maxOpenConnections int, protection Protection) (Database, error) {
 	if strings.TrimSpace(connectionString) == "" {
 		return Database{}, errors.New("postgres connection string is required")
 	}
-	sqlDatabase, errorValue := openPool(connectionString, key)
+	sqlDatabase, errorValue := openPool(connectionString, protection)
 	if errorValue != nil {
 		return Database{}, errorValue
 	}
@@ -100,6 +99,10 @@ func (migrationRunner MigrationRunner) ApplyMigrations(ctx context.Context, data
 	if database.SQL == nil {
 		return errors.New("postgres database is not open")
 	}
+	isCurrent, errorValue := migrationRunner.isCurrent(ctx, database)
+	if errorValue != nil || isCurrent {
+		return errorValue
+	}
 	lockConnection, errorValue := database.SQL.Conn(ctx)
 	if errorValue != nil {
 		return fmt.Errorf("hold a connection for the migration lock: %w", errorValue)
@@ -110,6 +113,23 @@ func (migrationRunner MigrationRunner) ApplyMigrations(ctx context.Context, data
 	}
 	defer releaseMigrationLock(lockConnection)
 	return migrationRunner.applyHostMigrations(ctx, database)
+}
+
+func (migrationRunner MigrationRunner) isCurrent(ctx context.Context, database Database) (bool, error) {
+	hasHistory, errorValue := database.hasMigrationHistory(ctx)
+	if errorValue != nil || !hasHistory {
+		return false, errorValue
+	}
+	migrationPaths, errorValue := migrationRunner.ListMigrationPath()
+	if errorValue != nil {
+		return false, errorValue
+	}
+	applied, errorValue := database.appliedMigrationFileNames(ctx)
+	if errorValue != nil {
+		return false, errorValue
+	}
+	isPending := func(path string) bool { return !applied[filepath.Base(path)] }
+	return !slices.ContainsFunc(migrationPaths, isPending), nil
 }
 
 func releaseMigrationLock(lockConnection *sql.Conn) {
@@ -174,18 +194,21 @@ func (migrationRunner MigrationRunner) applyHostMigrations(ctx context.Context, 
 }
 
 func (database Database) ensureMigrationHistory(ctx context.Context) error {
-	var hasHistory bool
-	if errorValue := database.SQL.QueryRowContext(ctx, "SELECT to_regclass('schema_migration') IS NOT NULL").Scan(&hasHistory); errorValue != nil {
+	hasHistory, errorValue := database.hasMigrationHistory(ctx)
+	if errorValue != nil || hasHistory {
 		return errorValue
-	}
-	if hasHistory {
-		return nil
 	}
 	return database.Exec(ctx, `
 CREATE TABLE IF NOT EXISTS schema_migration (
   file_name text PRIMARY KEY,
   applied_at timestamptz NOT NULL DEFAULT now()
 )`)
+}
+
+func (database Database) hasMigrationHistory(ctx context.Context) (bool, error) {
+	var hasHistory bool
+	errorValue := database.SQL.QueryRowContext(ctx, "SELECT to_regclass('schema_migration') IS NOT NULL").Scan(&hasHistory)
+	return hasHistory, errorValue
 }
 
 func (database Database) appliedMigrationFileNames(ctx context.Context) (map[string]bool, error) {

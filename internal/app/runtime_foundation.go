@@ -11,6 +11,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
 	runtimelogging "github.com/yeomyeonggeori/blueclaw/internal/runtime"
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
+	"github.com/yeomyeonggeori/blueclaw/internal/store/login"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/postgres"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 )
@@ -26,7 +27,10 @@ func openRuntimeDatabase(runtimeConfiguration config.RuntimeConfiguration, logge
 	if errorValue != nil {
 		return postgres.Database{}, errorValue
 	}
-	database, errorValue := postgres.OpenSealedDatabase(ctx, runtimeConfiguration.Database.ConnectionString, runtimeConfiguration.Database.MaxOpenConnections, contentKey)
+	database, errorValue := postgres.OpenProtectedDatabase(ctx, runtimeConfiguration.Database.ConnectionString, runtimeConfiguration.Database.MaxOpenConnections, postgres.Protection{
+		ContentKey: contentKey,
+		Login:      login.FromFile(runtimeConfiguration.Database.LoginPath),
+	})
 	if errorValue != nil {
 		return postgres.Database{}, errorValue
 	}

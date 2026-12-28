@@ -150,7 +150,7 @@ func isolatedIntegrationDatabase(t *testing.T, ctx context.Context) (Database, f
 	}
 	adminURL := *parsedURL
 	adminURL.Path = "/postgres"
-	adminDatabase, errorValue := openTestDatabase(ctx, adminURL.String(), 0)
+	adminDatabase, errorValue := OpenDatabase(ctx, adminURL.String(), 0)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}

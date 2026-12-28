@@ -41,7 +41,7 @@ func administratorDatabase(t *testing.T, ctx context.Context) Database {
 		t.Fatal(errorValue)
 	}
 	parsedURL.Path = "/postgres"
-	administrator, errorValue := openTestDatabase(ctx, parsedURL.String(), 0)
+	administrator, errorValue := OpenDatabase(ctx, parsedURL.String(), 0)
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
