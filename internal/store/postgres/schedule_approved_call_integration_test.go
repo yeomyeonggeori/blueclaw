@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ VALUES ($1, '이샘플', $2, $2)`, schedule.CreatorPersonID, referenceTime); err
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	if len(listed.Schedules) != 1 || !listed.Schedules[0].CarriesAnApprovedCall() || string(listed.Schedules[0].ApprovedCall.ToolInput) != `{"targetVersion": "v2026.10.02.090000"}` {
+	if len(listed.Schedules) != 1 || !listed.Schedules[0].CarriesAnApprovedCall() || strings.ReplaceAll(string(listed.Schedules[0].ApprovedCall.ToolInput), " ", "") != `{"targetVersion":"v2026.10.02.090000"}` {
 		t.Fatalf("the stored schedule reads back as %+v", listed.Schedules)
 	}
 	_, errorValue = database.SQL.ExecContext(ctx, "UPDATE schedule SET schedule_kind = 'cron', run_at = NULL, cron_expression = '0 3 * * *' WHERE schedule_id = $1", schedule.ScheduleID)

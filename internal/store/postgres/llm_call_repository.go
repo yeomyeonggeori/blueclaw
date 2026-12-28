@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/llmexchange"
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
@@ -17,7 +18,7 @@ type LLMCallRepository struct {
 }
 
 type splitDocuments struct {
-	roots []sql.NullString
+	roots []any
 	parts []llmexchange.Part
 }
 
@@ -46,7 +47,8 @@ func (repository LLMCallRepository) insert(taskEvent task.TaskEvent, taskRunID s
 INSERT INTO llm_call (llm_call_id, task_run_id, subjects, record, request_part, response_part, input_part, part_hashes, created_at)
 VALUES ($1,$2,coalesce($3::text[], '{}'),$4,$5,$6,$7,$8,$9)
 ON CONFLICT (llm_call_id) DO NOTHING`,
-			taskEvent.TaskEventID, taskRunID, subjects, taskEvent.Body, split.roots[0], split.roots[1], split.roots[2], partHashes(split.parts), taskEvent.CreatedAt)
+			taskEvent.TaskEventID, taskRunID, subjects, sealing.Document{Content: []byte(taskEvent.Body), Kind: record.Kind},
+			split.roots[0], split.roots[1], split.roots[2], sealing.PartHashes(partHashes(split.parts)), taskEvent.CreatedAt)
 		return errorValue
 	})
 }
@@ -64,14 +66,14 @@ func splitEach(documents ...string) (splitDocuments, error) {
 	split := splitDocuments{}
 	for _, document := range documents {
 		if document == "" {
-			split.roots = append(split.roots, sql.NullString{})
+			split.roots = append(split.roots, nil)
 			continue
 		}
 		rootHash, parts, errorValue := llmexchange.Split(document)
 		if errorValue != nil {
 			return splitDocuments{}, errorValue
 		}
-		split.roots = append(split.roots, sql.NullString{String: rootHash, Valid: true})
+		split.roots = append(split.roots, sealing.Text(rootHash))
 		split.parts = append(split.parts, parts...)
 	}
 	return split, nil
@@ -90,11 +92,11 @@ func withTransaction(database Database, work func(*sql.Tx) error) error {
 }
 
 func insertLedgerParts(transaction *sql.Tx, parts []llmexchange.Part) error {
-	hashes := make([]string, 0, len(parts))
-	bodies := make([]string, 0, len(parts))
+	hashes := make([]sealing.PartHash, 0, len(parts))
+	bodies := make([]sealing.Text, 0, len(parts))
 	for _, part := range parts {
-		hashes = append(hashes, part.Hash)
-		bodies = append(bodies, part.Body)
+		hashes = append(hashes, sealing.PartHash(part.Hash))
+		bodies = append(bodies, sealing.Text(part.Body))
 	}
 	_, errorValue := transaction.Exec(`
 INSERT INTO ledger_part (part_hash, body)
@@ -151,18 +153,21 @@ func joinEach(lookup llmexchange.PartLookup, roots ...sql.NullString) ([]string,
 func lookupLedgerParts(database Database) llmexchange.PartLookup {
 	return func(hashes []string) (map[string]string, error) {
 		rows, errorValue := database.SQL.QueryContext(context.Background(),
-			`SELECT part_hash, body FROM ledger_part WHERE part_hash = ANY($1::text[])`, hashes)
+			`SELECT wanted.position, part.body
+FROM unnest($1::text[]) WITH ORDINALITY AS wanted(part_hash, position)
+JOIN ledger_part part USING (part_hash)`, sealing.PartHashes(hashes))
 		if errorValue != nil {
 			return nil, errorValue
 		}
 		defer rows.Close()
 		bodies := map[string]string{}
 		for rows.Next() {
-			var hash, body string
-			if errorValue := rows.Scan(&hash, &body); errorValue != nil {
+			var position int
+			var body string
+			if errorValue := rows.Scan(&position, &body); errorValue != nil {
 				return nil, errorValue
 			}
-			bodies[hash] = body
+			bodies[hashes[position-1]] = body
 		}
 		return bodies, rows.Err()
 	}

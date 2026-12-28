@@ -110,7 +110,7 @@ func validateRawEventConnectorColumns(ctx context.Context, database *sql.DB) err
 	rows, errorValue := database.QueryContext(ctx, `
 SELECT column_name
 FROM information_schema.columns
-WHERE table_schema = 'public'
+WHERE table_schema = current_schema()
   AND table_name = 'raw_event'
   AND column_name IN (
     'connector_event_json',
@@ -148,7 +148,7 @@ WHERE table_schema = 'public'
 
 func validateConnectorOutboxTable(ctx context.Context, database *sql.DB) error {
 	var tableName sql.NullString
-	errorValue := database.QueryRowContext(ctx, "SELECT to_regclass('public.connector_outbox')::text").Scan(&tableName)
+	errorValue := database.QueryRowContext(ctx, "SELECT to_regclass('connector_outbox')::text").Scan(&tableName)
 	if errorValue != nil {
 		return errorValue
 	}
@@ -163,7 +163,7 @@ func validateTaskRunAttemptColumns(ctx context.Context, database *sql.DB) error 
 	rows, errorValue := database.QueryContext(ctx, `
 SELECT column_name
 FROM information_schema.columns
-WHERE table_schema = 'public'
+WHERE table_schema = current_schema()
   AND table_name = 'task_run'
   AND column_name IN ('current_attempt_id')`)
 	if errorValue != nil {
@@ -196,7 +196,7 @@ WHERE table_schema = 'public'
 
 func validateTaskAttemptTable(ctx context.Context, database *sql.DB) error {
 	var tableName sql.NullString
-	errorValue := database.QueryRowContext(ctx, "SELECT to_regclass('public.task_attempt')::text").Scan(&tableName)
+	errorValue := database.QueryRowContext(ctx, "SELECT to_regclass('task_attempt')::text").Scan(&tableName)
 	if errorValue != nil {
 		return errorValue
 	}

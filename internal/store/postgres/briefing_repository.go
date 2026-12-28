@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 )
 
@@ -93,7 +94,7 @@ SET name = $1, prompt = $2, execution_mode = $3, agent_profile_name = $4,
     platform = $8, delivery_conversation_id = $9, reply_target_id = $10,
     time_zone = $11, expires_at = CASE WHEN $7::timestamptz IS NULL THEN expires_at ELSE NULL END, updated_at = $12
 WHERE schedule_id = $13`,
-		desired.Name, desired.Prompt, normalizedScheduleExecutionMode(desired.ExecutionMode), desired.AgentProfileName,
+		sealing.Text(desired.Name), sealing.Text(desired.Prompt), normalizedScheduleExecutionMode(desired.ExecutionMode), desired.AgentProfileName,
 		string(desired.Kind), emptyStringAsNil(desired.CronExpression), nextRunAt,
 		desired.Platform, desired.ConversationID, desired.ReplyTargetID, desired.TimeZone, referenceTime,
 		desired.ScheduleID)
@@ -123,7 +124,7 @@ SET expires_at = NULL, next_run_at = $1, lease_owner = '', leased_until = NULL,
     failure_count = 0, last_error = $2, next_attempt_at = $3, updated_at = $3
 WHERE schedule_id = $4
   AND EXISTS (SELECT 1 FROM briefing_schedule WHERE schedule_id = $4)`,
-		schedule.NextRunAt, errorMessage, referenceTime, schedule.ScheduleID)
+		schedule.NextRunAt, sealing.Text(errorMessage), referenceTime, schedule.ScheduleID)
 	if errorValue != nil {
 		return errorValue
 	}
@@ -183,7 +184,7 @@ INSERT INTO schedule (
   platform, delivery_conversation_id, reply_target_id, time_zone, next_attempt_at
 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$12,$13,$14,$10)
 ON CONFLICT (schedule_id) DO NOTHING`,
-		schedule.ScheduleID, schedule.CreatorPersonID, schedule.Name, schedule.Prompt,
+		schedule.ScheduleID, schedule.CreatorPersonID, sealing.Text(schedule.Name), sealing.Text(schedule.Prompt),
 		normalizedScheduleExecutionMode(schedule.ExecutionMode), schedule.AgentProfileName,
 		string(schedule.Kind), emptyStringAsNil(schedule.CronExpression), schedule.NextRunAt,
 		schedule.CreatedAt, schedule.Platform, schedule.ConversationID, schedule.ReplyTargetID, schedule.TimeZone)

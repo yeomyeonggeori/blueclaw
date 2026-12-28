@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 )
 
@@ -24,8 +25,8 @@ ON CONFLICT (task_artifact_id) DO UPDATE SET
   body = EXCLUDED.body`,
 		taskArtifact.TaskArtifactID,
 		taskArtifact.TaskRunID,
-		taskArtifact.Name,
-		taskArtifact.Body,
+		sealing.Text(taskArtifact.Name),
+		sealing.Text(taskArtifact.Body),
 	)
 	return errorValue
 }

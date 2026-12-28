@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 )
 
@@ -80,8 +80,8 @@ WHERE NOT EXISTS (
 )`,
 		schedule.ScheduleID,
 		emptyStringAsNil(schedule.CreatorPersonID),
-		schedule.Name,
-		schedule.Prompt,
+		sealing.Text(schedule.Name),
+		sealing.Text(schedule.Prompt),
 		normalizedScheduleExecutionMode(schedule.ExecutionMode),
 		schedule.AgentProfileName,
 		string(schedule.Kind),
@@ -101,7 +101,7 @@ WHERE NOT EXISTS (
 		schedule.LeaseOwner,
 		schedule.LeasedUntil,
 		schedule.FailureCount,
-		schedule.LastError,
+		sealing.Text(schedule.LastError),
 		firstNonNilScheduleTime(schedule.NextAttemptAt, schedule.CreatedAt),
 		zeroAsNil(schedule.MaxRunCount),
 		schedule.CompletedRunCount,
@@ -324,7 +324,6 @@ func enqueueScheduledConnectorReplyWithTransaction(transaction *sql.Tx, schedule
 	if errorValue != nil {
 		return errorValue
 	}
-	contentHash := sha256.Sum256([]byte(schedule.Prompt))
 	_, errorValue = transaction.ExecContext(context.Background(), `
 INSERT INTO raw_event (
   raw_event_id, platform, conversation_id, external_message_id, event_type,
@@ -335,12 +334,12 @@ ON CONFLICT (raw_event_id) DO NOTHING`,
 		deliveryDeduplicationKey,
 		schedule.Platform,
 		conversationID,
-		[]byte(schedule.Prompt),
-		contentHash[:],
+		sealing.Bytes(schedule.Prompt),
+		sealing.DigestOf([]byte(schedule.Prompt)),
 		now,
 		now.AddDate(0, 0, 60),
 		schedule.ReplyTargetID,
-		mustJSON(connectors.VisibleContext{}),
+		sealing.Bytes(mustJSON(connectors.VisibleContext{})),
 		hashJSON(connectors.VisibleContext{}),
 	)
 	if errorValue != nil {
@@ -355,7 +354,7 @@ ON CONFLICT (outbox_id) DO NOTHING`,
 		schedule.Platform,
 		schedule.ReplyTargetID,
 		replyTargetDocument,
-		replyDocument,
+		sealing.Document{Content: replyDocument},
 	)
 	return errorValue
 }
@@ -421,8 +420,8 @@ SET name = $2,
   completed_run_count = $25
 WHERE schedule_id = $1`,
 		schedule.ScheduleID,
-		schedule.Name,
-		schedule.Prompt,
+		sealing.Text(schedule.Name),
+		sealing.Text(schedule.Prompt),
 		normalizedScheduleExecutionMode(schedule.ExecutionMode),
 		schedule.AgentProfileName,
 		string(schedule.Kind),
@@ -441,7 +440,7 @@ WHERE schedule_id = $1`,
 		schedule.LeaseOwner,
 		schedule.LeasedUntil,
 		schedule.FailureCount,
-		schedule.LastError,
+		sealing.Text(schedule.LastError),
 		firstNonNilScheduleTime(schedule.NextAttemptAt, schedule.UpdatedAt),
 		zeroAsNil(schedule.MaxRunCount),
 		schedule.CompletedRunCount,
@@ -465,7 +464,7 @@ SET lease_owner = '',
 
 WHERE schedule_id = $4`
 	arguments := []any{
-		errorMessage,
+		sealing.Text(errorMessage),
 		nextAttemptAt,
 		referenceTime,
 		schedule.ScheduleID,
@@ -504,7 +503,7 @@ SET expires_at = $1,
   updated_at = $1
 WHERE schedule_id = $3`,
 		referenceTime,
-		errorMessage,
+		sealing.Text(errorMessage),
 		schedule.ScheduleID,
 	)
 	return errorValue
@@ -879,15 +878,15 @@ func scheduleReturningColumns() string {
   max_run_count, completed_run_count, approved_call`
 }
 
-func approvedCallDocument(approvedCall *task.ScheduleApprovedCall) any {
+func approvedCallDocument(approvedCall *task.ScheduleApprovedCall) sealing.Document {
 	if approvedCall == nil {
-		return nil
+		return sealing.Document{}
 	}
 	document, errorValue := json.Marshal(approvedCall)
 	if errorValue != nil {
-		return nil
+		return sealing.Document{}
 	}
-	return string(document)
+	return sealing.Document{Content: document}
 }
 
 func scannedApprovedCall(document []byte) *task.ScheduleApprovedCall {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 )
 
@@ -47,8 +48,7 @@ func (rawEventRepository RawEventRepository) ListConnectorEventDiagnostics(ctx c
 SELECT raw_event_id, platform, conversation_id, external_message_id, connector_status,
   connector_attempt_count, connector_error, connector_result_json, ingested_at,
   connector_started_at, connector_completed_at,
-  coalesce(connector_event_json->'event'->'context'->'sender'->>'name', ''),
-  left(coalesce(connector_event_json->'event'->>'prompt', ''), `+strconv.Itoa(promptPreviewCharacters)+`),
+  connector_event_json,
   coalesce(decision.llm_call_id, ''), coalesce(decision.record, '')
 FROM raw_event
 LEFT JOIN LATERAL (
@@ -81,6 +81,7 @@ func scanConnectorEventDiagnostic(rows *sql.Rows) (connectors.EventDiagnostic, e
 	var diagnostic connectors.EventDiagnostic
 	var connectorError sql.NullString
 	var result []byte
+	var eventDocument []byte
 	var decision string
 	var startedAt sql.NullTime
 	var completedAt sql.NullTime
@@ -96,14 +97,19 @@ func scanConnectorEventDiagnostic(rows *sql.Rows) (connectors.EventDiagnostic, e
 		&diagnostic.IngestedAt,
 		&startedAt,
 		&completedAt,
-		&diagnostic.SenderName,
-		&diagnostic.PromptPreview,
+		&eventDocument,
 		&diagnostic.DecisionCallID,
 		&decision,
 	)
 	if errorValue != nil {
 		return connectors.EventDiagnostic{}, errorValue
 	}
+	event, errorValue := unmarshalConnectorEvent(eventDocument)
+	if errorValue != nil {
+		return connectors.EventDiagnostic{}, errorValue
+	}
+	diagnostic.SenderName = event.Context.Sender.Name
+	diagnostic.PromptPreview = firstCharacters(event.Prompt, promptPreviewCharacters)
 	diagnostic.ConnectorError = strings.TrimSpace(connectorError.String)
 	diagnostic.Result = json.RawMessage(result)
 	if decision != "" {
@@ -116,6 +122,11 @@ func scanConnectorEventDiagnostic(rows *sql.Rows) (connectors.EventDiagnostic, e
 		diagnostic.CompletedAt = &completedAt.Time
 	}
 	return diagnostic, nil
+}
+
+func firstCharacters(text string, count int) string {
+	characters := []rune(text)
+	return string(characters[:min(count, len(characters))])
 }
 
 func (rawEventRepository RawEventRepository) InsertRawEvent(rawEventID string) error {
@@ -131,7 +142,6 @@ func (rawEventRepository RawEventRepository) TryInsertConnectorEvent(event conne
 	}
 
 	result := connectors.ConnectorRuntimeResult{}
-	contentHash := sha256.Sum256([]byte(event.Prompt))
 	rawEventID := event.DedupeKey()
 	execResult, errorValue := rawEventRepository.database.SQL.ExecContext(context.Background(), `
 INSERT INTO raw_event (
@@ -144,12 +154,12 @@ ON CONFLICT (platform, conversation_id, external_message_id) DO NOTHING`,
 		event.Platform,
 		conversationID,
 		event.ExternalEventID(),
-		[]byte(event.Prompt),
-		contentHash[:],
+		sealing.Bytes(event.Prompt),
+		sealing.DigestOf([]byte(event.Prompt)),
 		time.Now().UTC(),
 		time.Now().UTC().AddDate(0, 0, 60),
 		event.ReplyTargetID,
-		mustJSON(event.Context),
+		sealing.Bytes(mustJSON(event.Context)),
 		hashJSON(event.Context),
 		event.Context.HasMoreBefore,
 		emptyStringAsNil(event.Context.HistoryCursor),
@@ -179,7 +189,6 @@ func (rawEventRepository RawEventRepository) TryEnqueueConnectorEvent(event conn
 	if errorValue != nil {
 		return false, connectors.ConnectorRuntimeResult{}, errorValue
 	}
-	contentHash := sha256.Sum256([]byte(event.Prompt))
 	rawEventID := event.DedupeKey()
 	transaction, errorValue := rawEventRepository.database.SQL.BeginTx(context.Background(), nil)
 	if errorValue != nil {
@@ -198,16 +207,16 @@ ON CONFLICT (platform, conversation_id, external_message_id) DO NOTHING`,
 		event.Platform,
 		conversationID,
 		event.ExternalEventID(),
-		[]byte(event.Prompt),
-		contentHash[:],
+		sealing.Bytes(event.Prompt),
+		sealing.DigestOf([]byte(event.Prompt)),
 		time.Now().UTC(),
 		time.Now().UTC().AddDate(0, 0, 60),
 		event.ReplyTargetID,
-		mustJSON(event.Context),
+		sealing.Bytes(mustJSON(event.Context)),
 		hashJSON(event.Context),
 		event.Context.HasMoreBefore,
 		emptyStringAsNil(event.Context.HistoryCursor),
-		eventDocument,
+		sealing.Document{Content: eventDocument},
 	)
 	if errorValue != nil {
 		return false, connectors.ConnectorRuntimeResult{}, errorValue
@@ -341,7 +350,7 @@ WHERE raw_event_id = $5
 		status,
 		nextAttemptAt,
 		time.Now().UTC(),
-		errorValue.Error(),
+		sealing.Text(errorValue.Error()),
 		queuedEvent.Event.DedupeKey(),
 		connectors.SupersededRequestReason,
 	)
@@ -468,7 +477,7 @@ ON CONFLICT (outbox_id) DO NOTHING`,
 		event.Platform,
 		replyTarget.ReplyTargetID,
 		replyTargetDocument,
-		replyDocument,
+		sealing.Document{Content: replyDocument},
 	)
 	if errorValue != nil {
 		return "", errorValue
@@ -484,7 +493,6 @@ func ensureSyntheticRawEvent(transaction *sql.Tx, event connectors.PlatformInbou
 	if externalMessageID == "" {
 		externalMessageID = rawEventID
 	}
-	contentHash := sha256.Sum256([]byte(event.Prompt))
 	now := time.Now().UTC()
 	_, errorValue := transaction.ExecContext(context.Background(), `
 INSERT INTO raw_event (
@@ -497,12 +505,12 @@ ON CONFLICT (raw_event_id) DO NOTHING`,
 		event.Platform,
 		conversationID,
 		externalMessageID,
-		[]byte(event.Prompt),
-		contentHash[:],
+		sealing.Bytes(event.Prompt),
+		sealing.DigestOf([]byte(event.Prompt)),
 		now,
 		now.AddDate(0, 0, 60),
 		event.ReplyTargetID,
-		mustJSON(event.Context),
+		sealing.Bytes(mustJSON(event.Context)),
 		hashJSON(event.Context),
 		event.Context.HasMoreBefore,
 		emptyStringAsNil(event.Context.HistoryCursor),
@@ -549,7 +557,6 @@ func (rawEventRepository RawEventRepository) EnqueueScheduledConnectorReply(sche
 		return "", errorValue
 	}
 	now := time.Now().UTC()
-	contentHash := sha256.Sum256([]byte(schedule.Prompt))
 	transaction, errorValue := rawEventRepository.database.SQL.BeginTx(context.Background(), nil)
 	if errorValue != nil {
 		return "", errorValue
@@ -565,12 +572,12 @@ ON CONFLICT (raw_event_id) DO NOTHING`,
 		rawEventID,
 		schedule.Platform,
 		conversationID,
-		[]byte(schedule.Prompt),
-		contentHash[:],
+		sealing.Bytes(schedule.Prompt),
+		sealing.DigestOf([]byte(schedule.Prompt)),
 		now,
 		now.AddDate(0, 0, 60),
 		schedule.ReplyTargetID,
-		mustJSON(connectors.VisibleContext{}),
+		sealing.Bytes(mustJSON(connectors.VisibleContext{})),
 		hashJSON(connectors.VisibleContext{}),
 	)
 	if errorValue != nil {
@@ -585,7 +592,7 @@ ON CONFLICT (outbox_id) DO NOTHING`,
 		schedule.Platform,
 		schedule.ReplyTargetID,
 		replyTargetDocument,
-		replyDocument,
+		sealing.Document{Content: replyDocument},
 	)
 	if errorValue != nil {
 		return "", errorValue
@@ -666,7 +673,7 @@ WHERE outbox_id = $5`,
 		status,
 		nextAttemptAt,
 		time.Now().UTC(),
-		errorValue.Error(),
+		sealing.Text(errorValue.Error()),
 		queuedReply.OutboxID,
 	)
 	return updateError
@@ -677,9 +684,8 @@ func mustJSON(value any) []byte {
 	return document
 }
 
-func hashJSON(value any) []byte {
-	sum := sha256.Sum256(mustJSON(value))
-	return sum[:]
+func hashJSON(value any) sealing.Digest {
+	return sealing.DigestOf(mustJSON(value))
 }
 
 func connectorResultReason(status string) string {

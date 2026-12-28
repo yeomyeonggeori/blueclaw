@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/llmexchange"
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
@@ -28,7 +29,7 @@ ON CONFLICT (task_event_id) DO NOTHING`,
 		taskEvent.TaskEventID,
 		taskEvent.TaskRunID,
 		taskEvent.Name,
-		taskEvent.Body,
+		sealing.Text(taskEvent.Body),
 		taskEvent.CreatedAt,
 	)
 	return errorValue
@@ -47,7 +48,7 @@ func (taskEventRepository TaskEventRepository) InsertPartedTaskEvent(taskEvent t
 INSERT INTO task_event (task_event_id, task_run_id, name, body, part_hashes, created_at)
 VALUES ($1,$2,$3,$4,$5,$6)
 ON CONFLICT (task_event_id) DO NOTHING`,
-			taskEvent.TaskEventID, taskEvent.TaskRunID, taskEvent.Name, llmexchange.Reference(rootHash), partHashes(parts), taskEvent.CreatedAt)
+			taskEvent.TaskEventID, taskEvent.TaskRunID, taskEvent.Name, sealing.Text(llmexchange.Reference(rootHash)), sealing.PartHashes(partHashes(parts)), taskEvent.CreatedAt)
 		return errorValue
 	})
 }

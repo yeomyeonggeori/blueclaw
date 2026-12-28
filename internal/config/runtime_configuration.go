@@ -135,6 +135,7 @@ type DatabaseConfiguration struct {
 	ConnectionString       string `json:"connectionString"`
 	MigrationDirectoryPath string `json:"migrationDirectoryPath"`
 	MaxOpenConnections     int    `json:"maxOpenConnections"`
+	ContentKey             string `json:"contentKey,omitempty"`
 }
 
 type MemoryConfiguration struct {

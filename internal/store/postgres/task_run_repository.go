@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 )
 
@@ -43,9 +44,9 @@ ON CONFLICT (task_run_id) DO UPDATE SET
 		emptyStringAsNil(taskRun.CurrentAttemptID),
 		taskRun.CurrentAgentProfileName,
 		string(taskRun.Status),
-		taskRun.Prompt,
-		taskRun.Result,
-		taskRun.FailureReason,
+		sealing.Text(taskRun.Prompt),
+		sealing.Text(taskRun.Result),
+		sealing.Text(taskRun.FailureReason),
 		taskRun.CreatedAt,
 		taskRun.UpdatedAt,
 	)
@@ -290,8 +291,8 @@ WHERE task_run_id = $1`,
 		emptyStringAsNil(taskRun.CurrentAttemptID),
 		taskRun.CurrentAgentProfileName,
 		string(taskRun.Status),
-		taskRun.Result,
-		taskRun.FailureReason,
+		sealing.Text(taskRun.Result),
+		sealing.Text(taskRun.FailureReason),
 		taskRun.UpdatedAt,
 	)
 	return errorValue
@@ -318,9 +319,9 @@ ON CONFLICT (task_run_id) DO UPDATE SET
 		emptyStringAsNil(taskRun.CurrentAttemptID),
 		taskRun.CurrentAgentProfileName,
 		string(taskRun.Status),
-		taskRun.Prompt,
-		taskRun.Result,
-		taskRun.FailureReason,
+		sealing.Text(taskRun.Prompt),
+		sealing.Text(taskRun.Result),
+		sealing.Text(taskRun.FailureReason),
 		taskRun.CreatedAt,
 		taskRun.UpdatedAt,
 	)
@@ -378,7 +379,7 @@ ON CONFLICT (task_attempt_id) DO UPDATE SET
 		string(taskAttempt.Status),
 		taskAttempt.StartedAt,
 		taskAttempt.FinishedAt,
-		emptyStringAsNil(taskAttempt.FailureReason),
+		emptyTextAsNil(sealing.Text(taskAttempt.FailureReason)),
 	)
 	return errorValue
 }
@@ -391,7 +392,7 @@ ON CONFLICT (task_event_id) DO NOTHING`,
 		taskEvent.TaskEventID,
 		taskEvent.TaskRunID,
 		taskEvent.Name,
-		taskEvent.Body,
+		sealing.Text(taskEvent.Body),
 		taskEvent.CreatedAt,
 	)
 	return errorValue

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/yeomyeonggeori/blueclaw/internal/store/sealing"
 )
 
 type Database struct {
@@ -22,10 +24,14 @@ const (
 )
 
 func OpenDatabase(ctx context.Context, connectionString string, maxOpenConnections int) (Database, error) {
+	return OpenSealedDatabase(ctx, connectionString, maxOpenConnections, sealing.Key{})
+}
+
+func OpenSealedDatabase(ctx context.Context, connectionString string, maxOpenConnections int, key sealing.Key) (Database, error) {
 	if strings.TrimSpace(connectionString) == "" {
 		return Database{}, errors.New("postgres connection string is required")
 	}
-	sqlDatabase, errorValue := openPool(connectionString)
+	sqlDatabase, errorValue := openPool(connectionString, key)
 	if errorValue != nil {
 		return Database{}, errorValue
 	}
@@ -168,6 +174,13 @@ func (migrationRunner MigrationRunner) applyHostMigrations(ctx context.Context, 
 }
 
 func (database Database) ensureMigrationHistory(ctx context.Context) error {
+	var hasHistory bool
+	if errorValue := database.SQL.QueryRowContext(ctx, "SELECT to_regclass('schema_migration') IS NOT NULL").Scan(&hasHistory); errorValue != nil {
+		return errorValue
+	}
+	if hasHistory {
+		return nil
+	}
 	return database.Exec(ctx, `
 CREATE TABLE IF NOT EXISTS schema_migration (
   file_name text PRIMARY KEY,
@@ -197,12 +210,12 @@ FROM schema_migration`)
 func (database Database) hasCurrentSchema(ctx context.Context) (bool, error) {
 	row := database.SQL.QueryRowContext(ctx, `
 SELECT
-  to_regclass('public.person') IS NOT NULL
-  AND to_regclass('public.raw_event') IS NOT NULL
-  AND to_regclass('public.connector_outbox') IS NOT NULL
-  AND to_regclass('public.task_attempt') IS NOT NULL
-  AND to_regclass('public.schedule') IS NOT NULL
-  AND to_regclass('public.graphiti_episode') IS NULL`)
+  to_regclass('person') IS NOT NULL
+  AND to_regclass('raw_event') IS NOT NULL
+  AND to_regclass('connector_outbox') IS NOT NULL
+  AND to_regclass('task_attempt') IS NOT NULL
+  AND to_regclass('schedule') IS NOT NULL
+  AND to_regclass('graphiti_episode') IS NULL`)
 	var hasCurrentSchema bool
 	errorValue := row.Scan(&hasCurrentSchema)
 	return hasCurrentSchema, errorValue
