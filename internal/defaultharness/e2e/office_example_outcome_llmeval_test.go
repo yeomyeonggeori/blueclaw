@@ -26,6 +26,10 @@ func TestOfficeExampleShortfallRefusesATaskThatDidNotDeliverTheFile(t *testing.T
 		"completed with another format": officeExampleResult(task.TaskStatusCompleted, "deck.pdf"),
 		"asking instead of delivering":  officeExampleResult(task.TaskStatusWaitingUserInput),
 		"no turn at all":                {},
+		"a change that came back without the file": {TurnResults: append(
+			officeExampleResult(task.TaskStatusCompleted, "deck.pptx").TurnResults,
+			officeExampleResult(task.TaskStatusCompleted).TurnResults...,
+		)},
 	}
 	for name, result := range cases {
 		if shortfall := officeExampleShortfall(request, result); shortfall == "" {

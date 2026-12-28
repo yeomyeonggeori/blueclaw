@@ -43,6 +43,7 @@ const (
 type officeExampleRequest struct {
 	Name           string   `json:"name"`
 	Text           string   `json:"text"`
+	FollowUps      []string `json:"followUps"`
 	Attachments    []string `json:"attachments"`
 	Deliverable    string   `json:"deliverable"`
 	TimeoutSeconds int      `json:"timeoutSeconds"`
@@ -205,8 +206,15 @@ func officeExampleShortfall(request officeExampleRequest, result VirtualSessionR
 	if len(result.TurnResults) == 0 {
 		return "the session ran no turn"
 	}
-	turn := result.TurnResults[len(result.TurnResults)-1]
-	extension := deliverableExtension(request)
+	for index, turn := range result.TurnResults {
+		if shortfall := officeExampleTurnShortfall(deliverableExtension(request), turn); shortfall != "" {
+			return fmt.Sprintf("turn %d: %s", index+1, shortfall)
+		}
+	}
+	return ""
+}
+
+func officeExampleTurnShortfall(extension string, turn VirtualTurnResult) string {
 	if turn.TaskStatus != task.TaskStatusCompleted {
 		return fmt.Sprintf("the task ended %s (%s) instead of completing with a %s file", turn.TaskStatus, turn.FailureReason, extension)
 	}
@@ -345,6 +353,27 @@ func TestOfficeExampleLive(t *testing.T) {
 	}
 }
 
+func officeExampleTurns(t *testing.T, requestDirectory string, request officeExampleRequest) []VirtualTurn {
+	t.Helper()
+	turns := []VirtualTurn{officeExampleTurn(request.Text, officeExampleAttachments(t, requestDirectory, request.Attachments))}
+	for _, followUp := range request.FollowUps {
+		turns = append(turns, officeExampleTurn(followUp, nil))
+	}
+	return turns
+}
+
+func officeExampleTurn(prompt string, attachments []connectors.InputAttachment) VirtualTurn {
+	return VirtualTurn{
+		Prompt:           prompt,
+		ConversationType: "direct",
+		RouterTaskShape:  agentcontract.TaskShapeMaintenanceTask,
+		InputAttachments: attachments,
+		AllowedTaskStatuses: []task.TaskStatus{
+			task.TaskStatusCompleted, task.TaskStatusWaitingApproval, task.TaskStatusWaitingUserInput, task.TaskStatusFailed, task.TaskStatusBlocked,
+		},
+	}
+}
+
 func runOfficeExample(t *testing.T, apiKey string, request officeExampleRequest, requestDirectory string, outputDirectory string, company officeExampleCompany) VirtualSessionResult {
 	t.Helper()
 	if errorValue := os.MkdirAll(filepath.Join(outputDirectory, "decision-images"), 0o755); errorValue != nil {
@@ -354,15 +383,6 @@ func runOfficeExample(t *testing.T, apiKey string, request officeExampleRequest,
 	loopDecisions := decisions.Endpoint{URL: officeExampleDecisionsEndpoint, ModelName: officeExampleDecisionModel, APIKey: apiKey}.DecisionModel()
 	scriptDecisions := decisions.Endpoint{URL: officeExampleDecisionsEndpoint, ModelName: officeExampleDecisionModel, APIKey: apiKey}.DecisionModel()
 	medium := officeExampleTierModel(t, apiKey, "medium")
-	turn := VirtualTurn{
-		Prompt:           request.Text,
-		ConversationType: "direct",
-		RouterTaskShape:  agentcontract.TaskShapeMaintenanceTask,
-		InputAttachments: officeExampleAttachments(t, requestDirectory, request.Attachments),
-		AllowedTaskStatuses: []task.TaskStatus{
-			task.TaskStatusCompleted, task.TaskStatusWaitingApproval, task.TaskStatusWaitingUserInput, task.TaskStatusFailed, task.TaskStatusBlocked,
-		},
-	}
 	scenario := VirtualSessionScenario{
 		Name:                  "office_example_" + request.Name,
 		ArtifactDirectoryPath: outputDirectory,
@@ -393,7 +413,7 @@ func runOfficeExample(t *testing.T, apiKey string, request officeExampleRequest,
 				languageRecorder{label: "generate", delegate: medium, directory: outputDirectory},
 			)
 		},
-		Turns: []VirtualTurn{turn},
+		Turns: officeExampleTurns(t, requestDirectory, request),
 	}
 	timeout := time.Duration(request.TimeoutSeconds) * time.Second
 	if timeout <= 0 {
