@@ -1,5 +1,5 @@
 {
-  "aggregateHash": "8cd306cb1fbea7b1ab64e1e79429cbc62143a57d78c90ae9b0911072c7843c48",
+  "aggregateHash": "6bfce7660b549c5db6787ea051030728f6cbb0fe474df0b635e11d266051756c",
   "protocolVersion": "0.4.0",
   "schemas": [
     {
@@ -79,7 +79,7 @@
     },
     {
       "fileName": "task-event-name.schema.json",
-      "hash": "f99790ca29d9c739d2525d092916539bd5a8a93d4f1203c1db6ca2a5504d6226",
+      "hash": "3fc5955ec0bdd44b8bdb427cf25f9412dce417b52ab96fb30cb305a38a0b7dee",
       "name": "task-event-name"
     },
     {

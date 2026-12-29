@@ -22,6 +22,11 @@ type taskServices struct {
 	repositories        taskRepositories
 }
 
+type toolResultRepository interface {
+	adminapi.ToolResultForgetter
+	scheduler.EndedRunForgetter
+}
+
 type taskRepositories struct {
 	person                       postgres.PersonRepository
 	personReferenceCanonicalizer adminapi.PersonReferenceCanonicalizer
@@ -31,7 +36,7 @@ type taskRepositories struct {
 	scheduleCreatorRepair        adminapi.ScheduleCreatorRepairRepository
 	connectorEventDiagnostic     adminapi.ConnectorEventDiagnosticRepository
 	conversationReset            adminapi.ConversationResetRepository
-	toolResults                  adminapi.ToolResultForgetter
+	toolResults                  toolResultRepository
 	taskWaitToken                task.TaskWaitTokenRepository
 	scheduledDelivery            scheduler.ScheduleDeliveryRepository
 	llmCall                      *postgres.LLMCallRepository
