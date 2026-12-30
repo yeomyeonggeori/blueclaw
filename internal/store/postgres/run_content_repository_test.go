@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,9 +17,7 @@ func tablesHoldingSpokenWords(t *testing.T, ctx context.Context, database Databa
 	t.Helper()
 	holding := []string{}
 	for _, table := range tablesWithRows(t, ctx, database) {
-		var isHolding bool
-		failOnError(t, database.SQL.QueryRowContext(ctx, "SELECT coalesce(bool_or(position($1 IN kept::text) > 0 OR position(encode($1::bytea, 'hex') IN kept::text) > 0), false) FROM "+table+" AS kept", spokenWords).Scan(&isHolding))
-		if isHolding {
+		if strings.Contains(everythingIn(t, database, "SELECT * FROM "+table), spokenWords) {
 			holding = append(holding, table)
 		}
 	}

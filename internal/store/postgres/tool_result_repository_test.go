@@ -123,22 +123,23 @@ WHERE table_schema = current_schema() AND column_name = 'task_run_id' ORDER BY t
 func (fixture toolResultFixture) tablesHolding(taskRunID string, text string) []string {
 	holding := []string{}
 	for _, table := range fixture.tablesOfARun() {
-		if strings.Contains(fixture.everythingIn(table, taskRunID), text) {
+		if strings.Contains(everythingIn(fixture.t, fixture.database, `SELECT * FROM `+table+` WHERE task_run_id = $1`, taskRunID), text) {
 			holding = append(holding, table)
 		}
 	}
 	return holding
 }
 
-func (fixture toolResultFixture) everythingIn(table string, taskRunID string) string {
-	rows, errorValue := fixture.database.SQL.QueryContext(context.Background(), `SELECT * FROM `+table+` WHERE task_run_id = $1`, taskRunID)
+func everythingIn(t *testing.T, database Database, query string, arguments ...any) string {
+	t.Helper()
+	rows, errorValue := database.SQL.QueryContext(context.Background(), query, arguments...)
 	if errorValue != nil {
-		fixture.t.Fatal(errorValue)
+		t.Fatal(errorValue)
 	}
 	defer rows.Close()
 	columns, errorValue := rows.Columns()
 	if errorValue != nil {
-		fixture.t.Fatal(errorValue)
+		t.Fatal(errorValue)
 	}
 	var everything strings.Builder
 	for rows.Next() {
@@ -147,7 +148,7 @@ func (fixture toolResultFixture) everythingIn(table string, taskRunID string) st
 			targets[index] = &values[index]
 		}
 		if errorValue := rows.Scan(targets...); errorValue != nil {
-			fixture.t.Fatal(errorValue)
+			t.Fatal(errorValue)
 		}
 		for _, value := range values {
 			everything.WriteString(value.String + "\n")
