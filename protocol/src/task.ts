@@ -243,6 +243,7 @@ export enum HostTaskEventName {
   BlueclawLaunchOrigin = 'blueclaw.launch.origin',
   BlueclawSteerPrompted = 'blueclaw.steer.prompted',
   BlueclawTaskExecutionDuration = 'blueclaw.task.execution_duration',
+  BlueclawRunContentExpired = 'blueclaw.run_content.expired',
   BlueclawToolResultsForgotten = 'blueclaw.tool_results.forgotten',
   TaskRetryRequested = 'task.retry_requested',
   TaskRetrySource = 'task.retry_source',

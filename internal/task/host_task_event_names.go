@@ -21,6 +21,7 @@ const (
 	TaskEventRetrySource    = "task.retry_source"
 
 	TaskEventToolResultsForgotten = "blueclaw.tool_results.forgotten"
+	TaskEventRunContentExpired    = "blueclaw.run_content.expired"
 
 	TaskEventConnectorFilesUndelivered     = "blueclaw.connector.files_undelivered"
 	TaskEventConnectorStopOutboxSuppressed = "blueclaw.connector.stop_outbox_suppressed"

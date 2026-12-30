@@ -254,7 +254,7 @@ Loopback is open to every process on the machine, including commands run as a re
 
 ### Durability
 
-Inbound events persist in `raw_event` with a `pending`, `running`, `succeeded` or `failed` status, and replies enqueue into `connector_outbox`. Background workers claim stale rows with retry and backoff, and a duplicate inbound event returns the stored result instead of running again.
+Inbound events persist in `raw_event` with a `pending`, `running`, `succeeded` or `failed` status, and replies enqueue into `connector_outbox`. Background workers claim stale rows with retry and backoff, and a duplicate inbound event returns the stored result instead of running again. Two weeks after a message arrived (`expires_at`), the retention job empties its row and its replies of everything that was said and leaves the ID, so the same message is still recognised. A message still waiting to be handled or answered is left alone until it is.
 
 ## Task run
 
@@ -263,6 +263,8 @@ A task run is the durable record of one unit of work, from intake to its final r
 A run has one of nine statuses: `planned`, `running`, `waiting_user_input`, `waiting_approval`, `blocked`, `interrupted`, `completed`, `failed`, `cancelled` (declared in bluecollar's `agentcontract/task_run.go`). Every transition goes through `TransitionTaskRun`, which records a transition event.
 
 Restarts are explicit. Runs left in flight by a restart or a crash are interrupted at boot, and interrupted runs are claimed for auto-resume exactly once. A stale-task sweeper and a retention job run under `internal/scheduler`.
+
+What a run read and wrote goes before the run does. Three days after a run completes, the retention job reduces it to its summary (`internal/runsummary`): the request, the answer, which tools ran and how each ended, the files they named, and what each model call cost. Tool inputs and results, turn inputs and model exchanges are deleted, and the run is marked `blueclaw.run_content.expired`. A run that failed, was cancelled or has not ended keeps everything. The run itself goes after 14 days, and so does a model call that belongs to no run.
 
 `POST /admin/api/tool-results/forget` takes a `requesterPersonID` and a `toolNamePrefix`. In every run of that person that called a tool whose name starts with the prefix, it deletes those calls with their inputs and results, the run's turn inputs, the long tool answers stored beside it and its recorded model exchanges, then every stored part nothing refers to any more. A run that has ended is then left with the events `EventsAForgottenRunKeeps` (`internal/task/forgotten_run.go`) names: where it came from, what the person wrote, what the agent said and how it ended. Every other event goes, so a new kind of event is forgotten without anyone listing it. A run still under way keeps the rest of its record, which it needs to go on, and the retention job forgets it on its next pass after the run ends. The endpoint answers how many runs, calls and model exchanges it forgot. The host calls it when a person disconnects an external server, whose tools share the server's name as their prefix.
 

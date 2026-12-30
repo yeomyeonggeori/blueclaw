@@ -66,6 +66,8 @@ func newTaskRetentionSweeper(runtimeConfiguration config.RuntimeConfiguration, s
 		TaskStepService:              services.taskStepService,
 		TaskArtifactService:          services.taskArtifactService,
 		EndedRunForgetter:            services.repositories.toolResults,
+		CompletedRunSummarizer:       services.repositories.runContent,
+		ExpiredMessageForgetter:      services.repositories.receivedMessage,
 		Logger:                       logger,
 		RetentionDays:                runtimeConfiguration.Scheduler.TaskRetentionDays,
 		TasklessLLMCallRetentionDays: runtimeConfiguration.Scheduler.TasklessLLMCallRetentionDays,

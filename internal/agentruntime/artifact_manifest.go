@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/artifactpath"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/taskstate"
 )
@@ -129,7 +130,7 @@ func artifactManifestToolNameFromEvent(name string) string {
 }
 
 func artifactManifestCandidatesFromToolBody(taskRunID string, body string, toolName string, producingSkill string) []artifactManifestCandidate {
-	paths := artifactManifestPathsFromBody(body)
+	paths := artifactpath.InBody(body)
 	candidates := []artifactManifestCandidate{}
 	for _, path := range paths {
 		candidates = append(candidates, artifactManifestCandidate{
@@ -140,79 +141,6 @@ func artifactManifestCandidatesFromToolBody(taskRunID string, body string, toolN
 		})
 	}
 	return candidates
-}
-
-func artifactManifestPathsFromBody(body string) []string {
-	var document any
-	if json.Unmarshal([]byte(strings.TrimSpace(body)), &document) != nil {
-		return artifactManifestPathsFromText(body)
-	}
-	paths := artifactManifestPathsFromValue(document)
-	return append(paths, artifactManifestPathsFromText(body)...)
-}
-
-func artifactManifestPathsFromValue(value any) []string {
-	switch typedValue := value.(type) {
-	case map[string]any:
-		return artifactManifestPathsFromMap(typedValue)
-	case []any:
-		paths := []string{}
-		for _, item := range typedValue {
-			paths = append(paths, artifactManifestPathsFromValue(item)...)
-		}
-		return paths
-	case string:
-		if isArtifactManifestPath(typedValue) {
-			return []string{typedValue}
-		}
-		return artifactManifestPathsFromText(typedValue)
-	default:
-		return nil
-	}
-}
-
-func artifactManifestPathsFromMap(document map[string]any) []string {
-	paths := []string{}
-	for key, value := range document {
-		if artifactManifestPathKey(key) {
-			if path, isString := value.(string); isString && isArtifactManifestPath(path) {
-				paths = append(paths, path)
-				continue
-			}
-		}
-		paths = append(paths, artifactManifestPathsFromValue(value)...)
-	}
-	return paths
-}
-
-func artifactManifestPathKey(key string) bool {
-	switch strings.TrimSpace(key) {
-	case "path", "devicePath", "relativePath":
-		return true
-	default:
-		return false
-	}
-}
-
-func artifactManifestPathsFromText(text string) []string {
-	replacer := strings.NewReplacer("\"", " ", "'", " ", "`", " ", ",", " ", "}", " ", "]", " ", "\n", " ", "\t", " ")
-	paths := []string{}
-	for _, token := range strings.Fields(replacer.Replace(text)) {
-		trimmedToken := strings.TrimSpace(token)
-		if isArtifactManifestPath(trimmedToken) {
-			paths = append(paths, trimmedToken)
-		}
-	}
-	return paths
-}
-
-func isArtifactManifestPath(path string) bool {
-	normalizedPath := strings.TrimSpace(filepath.ToSlash(path))
-	if normalizedPath == "" {
-		return false
-	}
-	return strings.HasPrefix(normalizedPath, "artifacts/") ||
-		strings.Contains(normalizedPath, "/artifacts/")
 }
 
 func boundedArtifactManifestEntries(request agentcontract.AgentTurnRequest, candidates []artifactManifestCandidate) []agentcontract.ArtifactManifestEntry {
