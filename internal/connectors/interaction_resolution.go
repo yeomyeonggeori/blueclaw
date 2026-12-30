@@ -43,11 +43,17 @@ func (connectorRuntime *ConnectorRuntime) closeHandoffLeftUnfinished(ctx context
 
 func (connectorRuntime *ConnectorRuntime) publishQuestionResolution(ctx context.Context, parked parkedRun, optionKey string) {
 	connectorRuntime.closeHandoffLeftUnfinished(ctx, parked, optionKey)
-	interaction := parked.interaction()
-	if interaction == nil || parked.posted.HoldID == "" {
+	if parked.posted.HoldID == "" {
 		return
 	}
-	adapter, errorValue := connectorRuntime.findAdapter(parked.posted.Platform)
+	connectorRuntime.publishInteractionResolution(ctx, parked.interaction(), parked.posted, optionKey)
+}
+
+func (connectorRuntime *ConnectorRuntime) publishInteractionResolution(ctx context.Context, interaction *AskInteraction, posted postedQuestionRecord, optionKey string) {
+	if interaction == nil {
+		return
+	}
+	adapter, errorValue := connectorRuntime.findAdapter(posted.Platform)
 	if errorValue != nil {
 		return
 	}
@@ -55,13 +61,13 @@ func (connectorRuntime *ConnectorRuntime) publishQuestionResolution(ctx context.
 	if !canResolve {
 		return
 	}
-	if parked.posted.MessageID == "" {
-		connectorRuntime.logger.Warn("connector."+parked.posted.Platform+".interaction.question_message_unknown", slog.String("interactionID", interaction.InteractionID))
+	if posted.MessageID == "" {
+		connectorRuntime.logger.Warn("connector."+posted.Platform+".interaction.question_message_unknown", slog.String("interactionID", interaction.InteractionID))
 		return
 	}
 	choiceKey, _ := offeredChoiceKey(interaction, optionKey)
-	replyTarget := ReplyTarget{ConversationID: parked.posted.ConversationID, ReplyTargetID: parked.posted.ReplyTargetID}
-	if errorValue := resolver.ResolveInteraction(context.WithoutCancel(ctx), replyTarget, parked.posted.MessageID, interaction.InteractionID, choiceKey); errorValue != nil {
-		connectorRuntime.logger.Warn("connector."+parked.posted.Platform+".interaction.resolution_unpublished", slog.String("interactionID", interaction.InteractionID), slog.String("messageID", parked.posted.MessageID), slog.String("error", errorValue.Error()))
+	replyTarget := ReplyTarget{ConversationID: posted.ConversationID, ReplyTargetID: posted.ReplyTargetID}
+	if errorValue := resolver.ResolveInteraction(context.WithoutCancel(ctx), replyTarget, posted.MessageID, interaction.InteractionID, choiceKey); errorValue != nil {
+		connectorRuntime.logger.Warn("connector."+posted.Platform+".interaction.resolution_unpublished", slog.String("interactionID", interaction.InteractionID), slog.String("messageID", posted.MessageID), slog.String("error", errorValue.Error()))
 	}
 }

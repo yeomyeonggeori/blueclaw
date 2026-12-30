@@ -31,7 +31,8 @@ func (connectorRuntime *ConnectorRuntime) eventsNeedingTheGateway(queuedEvents [
 }
 
 func (connectorRuntime *ConnectorRuntime) isDecidedBeforeTheGateway(event PlatformInboundEvent) bool {
-	return connectorRuntime.isReplyToParkedQuestion(event)
+	_, _, isRunSharing := runSharingNamedBy(event.AnsweredChoice)
+	return isRunSharing || connectorRuntime.isReplyToParkedQuestion(event)
 }
 
 func (connectorRuntime *ConnectorRuntime) decideInboundBurst(ctx context.Context, events []PlatformInboundEvent) {

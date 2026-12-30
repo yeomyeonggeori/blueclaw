@@ -10,6 +10,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
 	"github.com/yeomyeonggeori/blueclaw/internal/httpserver"
 	"github.com/yeomyeonggeori/blueclaw/internal/policy"
+	"github.com/yeomyeonggeori/blueclaw/internal/runsharing"
 	"github.com/yeomyeonggeori/blueclaw/internal/runtimecontrol"
 	"github.com/yeomyeonggeori/blueclaw/internal/sessionquery"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/postgres"
@@ -32,7 +33,7 @@ func newRouterDependencies(components applicationComponents) httpserver.RouterDe
 		IdentityResolve:       adminapi.IdentityResolveHandler{PolicyWatcher: directory.policyWatcher, PlatformAccountLister: directory.platformAccountLister},
 		AuditHandler:          services.auditHandler,
 		AttentionHandler:      adminapi.AttentionHandler{LanguageModel: kernel.taskTierLanguageModels.High},
-		TaskMonitorHandler:    newTaskMonitorHandler(services, directory, components.connectorRuntime),
+		TaskMonitorHandler:    newTaskMonitorHandler(services, directory, components.connectorRuntime, components.connectorRuntime.RunSharingDesk()),
 		TaskSearchHandler:     adminapi.TaskSearchHandler{SessionQuery: sessionquery.New(services.taskRunService)},
 		TaskRunHandler:        newTaskRunHandler(runtimeConfiguration, services, directory, components.taskLauncher, components.taskIntakeController),
 		HarnessStatusHandler:  newHarnessStatusHandler(runtimeConfiguration, kernel.harnessName),
@@ -154,13 +155,14 @@ func newPolicyReloadHandler(components applicationComponents) func(policy.Policy
 	}
 }
 
-func newTaskMonitorHandler(services taskServices, directory identityDirectory, retryTaskRun adminapi.TaskRunRetryer) adminapi.TaskMonitorHandler {
+func newTaskMonitorHandler(services taskServices, directory identityDirectory, retryTaskRun adminapi.TaskRunRetryer, runSharing runsharing.Desk) adminapi.TaskMonitorHandler {
 	return adminapi.TaskMonitorHandler{
 		TaskRunService:   services.taskRunService,
 		TaskStepService:  services.taskStepService,
 		TaskEventService: services.taskEventService,
 		IdentityService:  directory.identityService,
 		RetryTaskRun:     retryTaskRun,
+		RunSharing:       runSharing,
 	}
 }
 

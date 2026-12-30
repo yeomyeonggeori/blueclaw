@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/identity"
+	"github.com/yeomyeonggeori/blueclaw/internal/runsharing"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
@@ -20,6 +21,7 @@ type TaskMonitorHandler struct {
 	TaskEventService *task.TaskEventService
 	IdentityService  *identity.IdentityService
 	RetryTaskRun     TaskRunRetryer
+	RunSharing       runsharing.Desk
 }
 
 const defaultDailyCostTaskRunLimit = 500

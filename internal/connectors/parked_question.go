@@ -239,6 +239,9 @@ func (connectorRuntime *ConnectorRuntime) answerParkedQuestion(ctx context.Conte
 	if turn.event.TaskRetry != nil {
 		return ParkedAnswer{}
 	}
+	if connectorRuntime.answersRunSharing(ctx, turn) {
+		return ParkedAnswer{IsAnswer: true}
+	}
 	parked, isParked := connectorRuntime.parkedRunAwaiting(turn.personID, turn.event)
 	if !isParked {
 		return ParkedAnswer{}
