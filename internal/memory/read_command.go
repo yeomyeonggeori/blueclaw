@@ -20,6 +20,7 @@ type ReadRequest struct {
 	StorePaths     []string  `json:"storePaths"`
 	Query          string    `json:"query"`
 	QueryVector    []float32 `json:"queryVector"`
+	VectorFailure  string    `json:"vectorFailure,omitempty"`
 	EmbeddingModel string    `json:"embeddingModel"`
 	Limit          int       `json:"limit"`
 	LaneDepth      int       `json:"laneDepth"`
@@ -92,7 +93,7 @@ func openToRead(ctx context.Context, request ReadRequest) ([]openedLayer, error)
 			continue
 		}
 		store, errorValue := bluememo.OpenToRead(ctx, path, bluememo.Configuration{
-			Embedder:       carriedVector{vector: request.QueryVector},
+			Embedder:       carriedVector{vector: request.QueryVector, failure: request.VectorFailure},
 			EmbeddingModel: request.EmbeddingModel,
 			LaneDepth:      request.LaneDepth,
 			RecallSources:  request.RecallSources,
@@ -132,17 +133,21 @@ func decodeReadRequest(input io.Reader) (ReadRequest, error) {
 	if len(request.StorePaths) == 0 || strings.TrimSpace(strings.Join(request.StorePaths, "")) == "" {
 		return ReadRequest{}, errors.New("read request carries no store path")
 	}
-	if len(request.QueryVector) == 0 {
-		return ReadRequest{}, errors.New("read request carries no query vector")
+	if len(request.QueryVector) == 0 && request.VectorFailure == "" {
+		return ReadRequest{}, errors.New("read request carries neither a query vector nor why it has none")
 	}
 	return request, nil
 }
 
 type carriedVector struct {
-	vector []float32
+	vector  []float32
+	failure string
 }
 
 func (carried carriedVector) EmbedQuery(context.Context, string) ([]float32, error) {
+	if carried.failure != "" {
+		return nil, errors.New(carried.failure)
+	}
 	return carried.vector, nil
 }
 

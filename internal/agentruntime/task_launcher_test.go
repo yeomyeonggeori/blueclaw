@@ -24,6 +24,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/bluecollar/loop"
 	"github.com/yeomyeonggeori/bluememo"
+	"github.com/yeomyeonggeori/bluememo/bluememotest"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract/harnesstest"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
@@ -334,7 +335,7 @@ func TestTaskLauncherAuditsRecallFailureAndRunsWithoutMemory(t *testing.T) {
 	taskRunService := task.NewTaskRunService(taskEventService)
 	harness := harnesstest.New(taskRunService)
 	toolCatalogBuilder := NewToolCatalogBuilder()
-	toolCatalogBuilder.UseMemoryStores(failingRecallStores(t, errors.New("the memory file is away")), nil)
+	toolCatalogBuilder.UseMemoryStores(failingRecallStores(t, "the memory file is away"), nil)
 	toolCatalogBuilder.UseAllowedToolNamesByProfile(map[string][]string{
 		"default": {"memory_search"},
 	}, nil)
@@ -742,23 +743,26 @@ func (provisioner *recordingRequesterWorkspaceProvisioner) ProvisionRequesterWor
 	return provisioner.provision(personAccess, workspaceRootPath)
 }
 
-type failingEmbedder struct {
-	errorValue error
+type unreadableMemoryActor struct {
+	security.WorkspaceActor
+	reason string
 }
 
-func (embedder failingEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
-	return nil, embedder.errorValue
+func (actor unreadableMemoryActor) Requester(context.Context, security.WorkspaceActorRequest) (security.WorkspaceActor, error) {
+	return actor, nil
 }
 
-func (embedder failingEmbedder) EmbedDocuments(context.Context, []string) ([][]float32, error) {
-	return nil, embedder.errorValue
+func (unreadableMemoryActor) CanListDirectory(context.Context) bool { return false }
+
+func (actor unreadableMemoryActor) Run(context.Context, security.CommandRequest) (security.CommandResult, error) {
+	return security.CommandResult{ExitCode: 1, Stderr: actor.reason}, nil
 }
 
 // failingRecallStores gives a memory file that cannot be read, so a launch has
 // to report the failure rather than run as though nothing was remembered.
-func failingRecallStores(t *testing.T, errorValue error) *memory.Stores {
+func failingRecallStores(t *testing.T, reason string) *memory.Stores {
 	t.Helper()
-	stores := memory.NewStores(t.TempDir(), bluememo.Configuration{Embedder: failingEmbedder{errorValue: errorValue}}, memorytest.ReadsInThisProcess())
+	stores := memory.NewStores(t.TempDir(), bluememo.Configuration{Embedder: &bluememotest.HashEmbedder{}}, unreadableMemoryActor{reason: reason})
 	t.Cleanup(func() { _ = stores.Close() })
 	if _, openFailure := stores.Store(context.Background(), memory.PersonScope("person-1")); openFailure != nil {
 		t.Fatalf("open the memory the recall fails to read: %v", openFailure)

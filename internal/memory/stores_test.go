@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/memory"
 	"github.com/yeomyeonggeori/blueclaw/internal/memory/memorytest"
@@ -146,6 +147,26 @@ func TestARefusedReadFailsTheRecallRatherThanThinningIt(t *testing.T) {
 	}
 	if !strings.Contains(errorValue.Error(), "refused") || !strings.Contains(errorValue.Error(), "permission denied") {
 		t.Fatalf("a refused recall failed without the reader's own reason: %v", errorValue)
+	}
+}
+
+func TestARecallWhoseVectorIsLateRanksByWordingAndSaysWhy(t *testing.T) {
+	stores := memorytest.OpenEmbeddingWith(t, &memorytest.LateQueryEmbedder{})
+	scope := memory.PersonScope("person-1")
+	memorytest.Remember(t, stores, scope, "박예시 keeps the quarterly ledger")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	recalled, errorValue := stores.RecallAcross(ctx, policy.PersonAccess{PersonID: "person-1"}, []memory.Scope{scope}, "who keeps the ledger", 10)
+
+	if errorValue != nil {
+		t.Fatalf("a recall whose vector was late failed: %v", errorValue)
+	}
+	if len(recalled.Facts) != 1 || !strings.Contains(recalled.Facts[0].Content, "ledger") {
+		t.Fatalf("a recall whose vector was late lost what its wording finds: %+v", recalled.Facts)
+	}
+	if !strings.Contains(recalled.DegradedReason, "deadline exceeded") {
+		t.Fatalf("a recall without its vector does not say why: %q", recalled.DegradedReason)
 	}
 }
 
