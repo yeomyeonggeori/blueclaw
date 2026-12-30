@@ -105,12 +105,7 @@ func TestCancellingEndsWhatTheCommandStarted(t *testing.T) {
 	if errorValue := command.Wait(); errorValue == nil {
 		t.Fatal("a cancelled command reported success")
 	}
-	for attempt := 0; isRunning(t, strings.TrimSpace(childID)); attempt++ {
-		if attempt == 50 {
-			t.Fatalf("process %s outlived the command that started it", childID)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	expectEnds(t, strings.TrimSpace(childID))
 }
 
 func TestACommandCutShortSaysWhatEndedIt(t *testing.T) {
@@ -126,6 +121,16 @@ func TestACommandCutShortSaysWhatEndedIt(t *testing.T) {
 	}
 	if exitCode := command.ProcessState.ExitCode(); exitCode != -1 {
 		t.Fatalf("exit code %d", exitCode)
+	}
+}
+
+func expectEnds(t *testing.T, processID string) {
+	t.Helper()
+	for attempt := 0; isRunning(t, processID); attempt++ {
+		if attempt == 50 {
+			t.Fatalf("process %s still runs", processID)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -150,9 +155,7 @@ func TestMarkedProcessesAreKilledWhereverTheyWent(t *testing.T) {
 		t.Fatal("no marked process was killed")
 	}
 	_ = command.Wait()
-	if isRunning(t, strings.TrimSpace(childID)) {
-		t.Fatalf("marked process %s still runs", childID)
-	}
+	expectEnds(t, strings.TrimSpace(childID))
 }
 
 func TestAnExecutableIsFoundOnTheSearchPathOrReportedMissing(t *testing.T) {
