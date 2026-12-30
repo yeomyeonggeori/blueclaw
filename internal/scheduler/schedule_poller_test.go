@@ -443,10 +443,19 @@ func TestSchedulePollerLogsDeliveryFailures(t *testing.T) {
 	}
 }
 
-func TestSchedulePollerRejectsScheduledInteractionWithoutWaiting(t *testing.T) {
-	repository := &pollerScheduleRepository{schedules: []task.Schedule{waitingSchedule(time.Now().UTC())}}
+func TestSchedulePollerTellsWhatABlockedOccurrenceLeftUndoneAndMovesOn(t *testing.T) {
+	occurrenceAt := time.Date(2026, 11, 1, 23, 0, 0, 0, time.UTC)
+	schedule := waitingSchedule(occurrenceAt)
+	schedule.Kind = task.ScheduleKindCron
+	schedule.CronExpression = "0 8 * * *"
+	schedule.RunAt = nil
+	repository := &pollerScheduleRepository{schedules: []task.Schedule{schedule}}
 	deliveryRepository := &pollerDeliveryRepository{}
-	scheduleRunner, _, taskRunService := scheduleRunnerWithHarness(task.TaskStatusBlocked, "확인이 필요해요.")
+	scheduleRunner, harness, taskRunService := scheduleRunnerWithHarness(task.TaskStatusBlocked, "")
+	harness.TurnResult = agentcontract.AgentTurnResult{
+		UserNotice:  "보고서는 만들었지만 공유는 하지 못했습니다.",
+		Attachments: []toolcontract.FileAttachment{{Filename: "report.pdf", DevicePath: "/workspace/private/people/p1/artifacts/report.pdf"}},
+	}
 	poller := SchedulePoller{
 		ScheduleRepository:   repository,
 		DeliveryRepository:   deliveryRepository,
@@ -455,26 +464,21 @@ func TestSchedulePollerRejectsScheduledInteractionWithoutWaiting(t *testing.T) {
 		PersonAccessResolver: staticPersonAccessResolver{},
 	}
 
-	_, errorValue := poller.RunDue(context.Background(), *repository.schedules[0].NextRunAt, 1)
-
-	if errorValue != nil {
+	if _, errorValue := poller.RunDue(context.Background(), occurrenceAt, 1); errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	if len(deliveryRepository.replies) != 0 {
-		t.Fatalf("expected no waiting task reply, got %+v", deliveryRepository.replies)
+
+	if len(deliveryRepository.replies) != 1 || deliveryRepository.replies[0].Message != harness.TurnResult.UserNotice || len(deliveryRepository.replies[0].Attachments) != 1 {
+		t.Fatalf("expected the occurrence to say what it left undone and hand over its file, got %+v", deliveryRepository.replies)
 	}
-	if repository.succeeded != nil {
-		t.Fatalf("expected interactive scheduled task not to advance, got %+v", repository.succeeded)
+	if len(repository.failed) != 0 || len(repository.expired) != 0 {
+		t.Fatalf("one blocked occurrence must neither retry nor end the schedule, got failed=%+v expired=%+v", repository.failed, repository.expired)
 	}
-	if len(repository.failed) != 0 {
-		t.Fatalf("expected scheduled interaction not to retry, got failed=%+v", repository.failed)
+	if repository.succeeded == nil || repository.succeeded.NextRunAt == nil || !repository.succeeded.NextRunAt.After(occurrenceAt) {
+		t.Fatalf("expected the schedule to move on to its next occurrence, got %+v", repository.succeeded)
 	}
-	if len(repository.expired) != 1 {
-		t.Fatalf("expected the schedule to expire after a blocked run, got %+v", repository.expired)
-	}
-	taskRuns := taskRunService.ListTaskRun()
-	if len(taskRuns) != 1 || taskRuns[0].Status != task.TaskStatusFailed {
-		t.Fatalf("expected blocked scheduled task run to be failed, got %+v", taskRuns)
+	if poller.hasActiveScheduleRun(schedule) {
+		t.Fatal("a blocked occurrence has concluded, so it must not hold back the next one")
 	}
 }
 

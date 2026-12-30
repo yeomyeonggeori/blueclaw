@@ -79,7 +79,7 @@ func (decision taskReplyDecision) isAnsweredElsewhere(turnResult agentcontract.A
 	case taskReplyDecisionSuppressDelivered, taskReplyDecisionSuppressSuperseded, taskReplyDecisionSuppressParked:
 		return true
 	case taskReplyDecisionSuppressRequested:
-		return turnResult.TaskRun.Status == task.TaskStatusCompleted
+		return hasWithheldAWrittenReply(turnResult)
 	}
 	return false
 }
@@ -87,9 +87,19 @@ func (decision taskReplyDecision) isAnsweredElsewhere(turnResult agentcontract.A
 func (decision taskReplyDecision) leavesTheRequesterAnswered(turnResult agentcontract.AgentTurnResult, result ConnectorRuntimeResult) bool {
 	switch decision.Kind {
 	case taskReplyDecisionSuppressDelivered, taskReplyDecisionSuppressSuperseded, taskReplyDecisionSuppressRequested:
-		return turnResult.TaskRun.Status == task.TaskStatusCompleted
+		return hasWithheldAWrittenReply(turnResult)
 	case taskReplyDecisionSendUserNotice, taskReplyDecisionSendStopped, taskReplyDecisionSendFinal:
 		return result.ReplyDispatchID != ""
+	}
+	return false
+}
+
+func hasWithheldAWrittenReply(turnResult agentcontract.AgentTurnResult) bool {
+	switch turnResult.TaskRun.Status {
+	case task.TaskStatusCompleted:
+		return true
+	case task.TaskStatusBlocked:
+		return strings.TrimSpace(turnResult.UserNotice) != ""
 	}
 	return false
 }

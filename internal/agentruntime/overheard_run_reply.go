@@ -9,10 +9,14 @@ import (
 const overheardRunChangedNothing = "overheard_duty_run_changed_nothing"
 
 func (taskLauncher *TaskLauncher) withOverheardRunQuietWhenNothingChanged(request TaskLaunchRequest, toolSet *toolcontract.ToolSet, turnResult agentcontract.AgentTurnResult) agentcontract.AgentTurnResult {
-	if !request.AmbientDuty.IsMatch || turnResult.TaskRun.Status != agentcontract.TaskStatusCompleted {
+	if !request.AmbientDuty.IsMatch || !endedWithoutFailing(turnResult.TaskRun.Status) {
 		return turnResult
 	}
 	return quietWhenNothingChanged(toolSet, taskLauncher.taskRunService.ListTaskEvent(turnResult.TaskRun.TaskRunID), turnResult)
+}
+
+func endedWithoutFailing(status agentcontract.TaskStatus) bool {
+	return status == agentcontract.TaskStatusCompleted || status == agentcontract.TaskStatusBlocked
 }
 
 func quietWhenNothingChanged(toolSet *toolcontract.ToolSet, events []agentcontract.TaskEvent, turnResult agentcontract.AgentTurnResult) agentcontract.AgentTurnResult {

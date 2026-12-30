@@ -198,3 +198,16 @@ func TestARunCancelledInADirectConversationSaysSoAndInARoomOnlyWhenItsThreadStop
 		}
 	}
 }
+
+func TestABlockedRunIsAnsweredWhenItsWithheldReplyHasWords(t *testing.T) {
+	suppressed := taskReplyDecision{Kind: taskReplyDecisionSuppressRequested}
+	alreadySaid := agentcontract.AgentTurnResult{TaskRun: task.TaskRun{Status: task.TaskStatusBlocked}, UserNotice: "공유는 하지 못했습니다."}
+	neverWritten := agentcontract.AgentTurnResult{TaskRun: task.TaskRun{Status: task.TaskStatusBlocked}}
+
+	if !suppressed.isAnsweredElsewhere(alreadySaid) || !suppressed.leavesTheRequesterAnswered(alreadySaid, ConnectorRuntimeResult{}) {
+		t.Error("a reply withheld because the requester already has it leaves the requester answered")
+	}
+	if suppressed.isAnsweredElsewhere(neverWritten) || suppressed.leavesTheRequesterAnswered(neverWritten, ConnectorRuntimeResult{}) {
+		t.Error("a reply that was never written leaves the requester waiting")
+	}
+}
