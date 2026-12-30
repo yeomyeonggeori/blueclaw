@@ -284,7 +284,7 @@ Every model call, tool call, approval, tool exposure decision and launch step la
 
 A tool call is recorded by whoever executed it, in the one shape `agentcontract.ToolCallRequested` and `ToolCallResult` define. A harness that exchanges its ledger with the host, as bluecollar does, is that ledger's author: the host mirrors what it sends and replays it on resume, so its tool records are its own. For any other harness the host records each catalog call it executes for the requester, and each call it carried out after an approval. A harness's own tools, such as an external agent's shell, run where the host cannot see them and leave no tool record. Readers of the ledger, such as the check that stays quiet when the agent already answered the conversation, read that shape and nothing harness-specific.
 
-`GET /admin/api/run/detail?taskRunID=<id>` returns a run with its ledger.
+`GET /admin/api/run/detail?taskRunID=<id>` returns a run with its ledger. `isViewersOwn` says whether the named viewer asked for the run, and `canAskForContent` whether they may ask its requester to share it now.
 
 ## Approval
 

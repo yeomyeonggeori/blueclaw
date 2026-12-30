@@ -134,6 +134,40 @@ func TestARunIsReadByTheOneItWasSharedWithUntilThatIsTakenBack(t *testing.T) {
 	private.expectReads(asBobAdmin, false)
 }
 
+func (private privateRun) expectStanding(viewer string, isOwn bool, canAsk bool) {
+	private.t.Helper()
+	_, detail := private.detail(viewer)
+	var said struct {
+		IsViewersOwn     bool `json:"isViewersOwn"`
+		CanAskForContent bool `json:"canAskForContent"`
+	}
+	if errorValue := json.Unmarshal([]byte(detail), &said); errorValue != nil {
+		private.t.Fatal(errorValue)
+	}
+	if said.IsViewersOwn != isOwn || said.CanAskForContent != canAsk {
+		private.t.Errorf("%q is told %+v, want own %v and able to ask %v", viewer, said, isOwn, canAsk)
+	}
+}
+
+func TestADetailSaysWhoseRunItIsAndWhetherItCanBeAskedFor(t *testing.T) {
+	private := newPrivateRun(t)
+	private.expectStanding(asAlice, true, false)
+	private.expectStanding(asAlice+"&viewerIsAdmin=true", true, false)
+	private.expectStanding(asStranger, false, false)
+	private.expectStanding(asTheHost, false, false)
+
+	private.expectStanding(asBobAdmin, false, true)
+	private.post(private.handler.HandleRequestRunContent, `{"taskRunID":"RUN","viewerEmail":"bob@example.com","viewerIsAdmin":true}`)
+	private.expectStanding(asBobAdmin, false, false)
+	private.expectStanding(asCarolAdmin, false, true)
+
+	private.post(private.handler.HandleAnswerRunContent, `{"taskRunID":"RUN","viewerEmail":"alice@example.com","readerPersonID":"person-2","isShared":false}`)
+	private.expectStanding(asBobAdmin, false, true)
+
+	private.handler.TaskRunService.AppendTaskEvent(private.run.TaskRunID, task.TaskEventRunContentExpired, "{}")
+	private.expectStanding(asBobAdmin, false, false)
+}
+
 func TestOnlyTheRequesterSharesARunAndOnlyWithSomebodyWhoAsked(t *testing.T) {
 	private := newPrivateRun(t)
 	private.post(private.handler.HandleRequestRunContent, `{"taskRunID":"RUN","viewerEmail":"bob@example.com","viewerIsAdmin":true}`)

@@ -110,10 +110,12 @@ func (taskMonitorHandler TaskMonitorHandler) HandleGetTaskRun(responseWriter htt
 		taskSteps = taskMonitorHandler.TaskStepService.ListTaskStep(taskRunID)
 	}
 	writeJSON(responseWriter, http.StatusOK, map[string]any{
-		"taskRun":        taskMonitorHandler.decorateTaskRunWithCost(taskRun, taskMonitorHandler.taskRunCostSummary(taskRunID), viewer, taskEvents),
-		"taskSteps":      taskSteps,
-		"taskEvents":     viewer.eventsOf(taskRun, taskEvents),
-		"contentReaders": taskMonitorHandler.named(viewer.readersOf(taskRun, taskEvents)),
+		"taskRun":          taskMonitorHandler.decorateTaskRunWithCost(taskRun, taskMonitorHandler.taskRunCostSummary(taskRunID), viewer, taskEvents),
+		"taskSteps":        taskSteps,
+		"taskEvents":       viewer.eventsOf(taskRun, taskEvents),
+		"contentReaders":   taskMonitorHandler.named(viewer.readersOf(taskRun, taskEvents)),
+		"isViewersOwn":     viewer.isRequesterOf(taskRun),
+		"canAskForContent": viewer.isYetToAskFor(taskRun, taskEvents),
 	})
 }
 

@@ -46,12 +46,12 @@ func (taskMonitorHandler TaskMonitorHandler) HandleRequestRunContent(responseWri
 		return
 	}
 	events := taskMonitorHandler.TaskEventService.ListTaskEvent(taskRun.TaskRunID)
-	if viewer.isRequesterOf(taskRun) || taskRun.RequesterPersonID == "" || hasContentExpired(events) {
+	if !viewer.canAskFor(taskRun, events) {
 		http.Error(responseWriter, "there is nothing of this run to ask for", http.StatusConflict)
 		return
 	}
-	reader, isKnown := runsharing.ReaderOf(events, viewer.personID)
-	if isKnown && reader.State != runsharing.StateDeclined {
+	if !viewer.isYetToAskFor(taskRun, events) {
+		reader, _ := runsharing.ReaderOf(events, viewer.personID)
 		writeJSON(responseWriter, http.StatusOK, taskMonitorHandler.contentResponse(taskRun, viewer.personID, reader.State, false))
 		return
 	}
