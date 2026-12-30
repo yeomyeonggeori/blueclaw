@@ -107,6 +107,23 @@ func TestARequesterAbroadIsBriefedOnTheirOwnClock(t *testing.T) {
 	}
 }
 
+func TestAnAgentIsToldWhichWordsWereTranscribed(t *testing.T) {
+	var event connectors.PlatformInboundEvent
+	if errorValue := json.Unmarshal([]byte(`{"context":{"messages":[{"speaker":"이샘플","text":"박예신님께 메일 보내줘","isTranscribed":true}],"hasMoreBefore":false,"historyCursor":"","isRequestTranscribed":true}}`), &event); errorValue != nil {
+		t.Fatal(errorValue)
+	}
+	request := briefedRequest()
+	request.VisibleContext = event.Context.ToAgentVisibleContext()
+
+	prompt := Prompt(request, Briefing{})
+
+	for _, fact := range []string{"이샘플 (transcribed speech): 박예신님께 메일 보내줘", agentcontract.TranscribedRequestGuidance} {
+		if !strings.Contains(prompt, fact) {
+			t.Fatalf("the agent reads misheard words as written ones, missing %q in:\n%s", fact, prompt)
+		}
+	}
+}
+
 func TestAnAgentThatDoesNotBriefItselfIsToldWhatTheTurnIsAbout(t *testing.T) {
 	request := briefedRequest()
 	request.VisibleContext = agentcontract.VisibleContext{Messages: []agentcontract.VisibleContextMessage{{Speaker: "Ada", Text: "QA 채널 공지 초안 봐줄래?"}}}

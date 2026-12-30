@@ -135,6 +135,7 @@ async function forwardNormalizedEvent(
       messagesContinueThisExchange: !startsItsOwnExchange,
       inputAttachments: inputAttachmentsOfMessage(platform, message) ?? [],
       requesterTimeZone: adapter.timeZoneOf?.(message.raw),
+      isRequestTranscribed: adapter.isTranscribed?.(message.raw) || undefined,
       addressing: {
         botMentioned: addressing.botMentioned || message.isMention === true,
         otherPersonMentioned: addressing.otherPersonMentioned,

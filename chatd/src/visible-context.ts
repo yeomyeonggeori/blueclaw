@@ -39,6 +39,7 @@ export type VisibleContextMessageDocument = {
 	sentAt?: string;
 	isBot?: boolean;
 	isFromTheAgent?: boolean;
+	isTranscribed?: boolean;
 	isError?: boolean;
 	reactions?: ReactionSummary[];
 	inputAttachments?: MessageInputAttachmentDocument[];
@@ -88,6 +89,7 @@ export type ContextCapableAdapter = {
 	fetchReactions?(scopeThreadId: string): Promise<Map<string, ReactionSummary[]>>;
 	threadRootIdOf?(raw: unknown): string | undefined;
 	senderAvatarUrlOf?(senderId: string): string | undefined;
+	isTranscribed?(raw: unknown): boolean;
 	roomMemberEmailsOf?(threadId: string): Promise<string[] | undefined>;
 };
 
@@ -180,6 +182,7 @@ export async function buildVisibleContext(
 				reactionsById?.get(message.id),
 				adapter.threadRootIdOf?.(message.raw),
 				adapter.senderAvatarUrlOf?.(message.author.userId),
+				adapter.isTranscribed?.(message.raw),
 			),
 		),
 		hasMoreBefore,
@@ -226,6 +229,7 @@ function toVisibleContextMessage(
 	reactions?: ReactionSummary[],
 	threadRootId?: string,
 	senderAvatarUrl?: string,
+	isTranscribed?: boolean,
 ): VisibleContextMessageDocument {
 	return {
 		id: message.id,
@@ -241,6 +245,7 @@ function toVisibleContextMessage(
 		sentAt: message.metadata.dateSent.toISOString(),
 		isBot: message.author.isBot === true,
 		isFromTheAgent: message.author.isMe === true,
+		isTranscribed: isTranscribed || undefined,
 		isError: isErrorMessage(message.raw),
 		reactions: reactions && reactions.length > 0 ? reactions : undefined,
 		inputAttachments: inputAttachmentsOfMessage(platform, message),

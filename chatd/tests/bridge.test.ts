@@ -252,6 +252,13 @@ describe("normalized message forwarding", () => {
 		expect(context.requesterTimeZone).toBe("America/Los_Angeles");
 	});
 
+	test("says the request was spoken and transcribed only when it was", async () => {
+		const spoken = (await forwardedDocument(undefined, rootTwoID, [["transcribed"]])).context as Record<string, unknown>;
+		const typed = (await forwardedDocument(undefined, rootTwoID)).context as Record<string, unknown>;
+		expect(spoken.isRequestTranscribed).toBe(true);
+		expect("isRequestTranscribed" in typed).toBe(false);
+	});
+
 	test("does not carry a choice again on an edit, whose words may no longer be that option", async () => {
 		const document = await forwardedDocument(undefined, rootTwoID, [["answer", "interaction-1", "approve"]]);
 		expect("answeredChoice" in document).toBe(false);

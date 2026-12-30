@@ -48,6 +48,13 @@ describe("history cursor codec", () => {
 });
 
 describe("buildVisibleContext", () => {
+	test("says which earlier messages were spoken and transcribed", async () => {
+		const adapter = { ...fakeAdapter([contextMessage("a", "박예신님께 보내줘", 100), contextMessage("b", "박예시 님이야", 200)]), isTranscribed: (raw: unknown) => raw === "spoken" };
+		const spoken = { ...contextMessage("a", "박예신님께 보내줘", 100), raw: "spoken" };
+		const context = await buildVisibleContext({ ...adapter, fetchMessages: async () => ({ messages: [spoken, contextMessage("b", "박예시 님이야", 200)] }) }, "fake:channel-1", {});
+		expect(context.messages.map((message) => message.isTranscribed)).toEqual([true, undefined]);
+	});
+
 	test("says which messages the agent's own account wrote", async () => {
 		const asked = contextMessage("a", "hello", 100);
 		const answered = { ...contextMessage("b", "안녕하십니까.", 200), author: { userId: "agent", userName: "internkim", fullName: "김인턴", isBot: true, isMe: true } };

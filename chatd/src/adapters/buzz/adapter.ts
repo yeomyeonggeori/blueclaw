@@ -42,6 +42,7 @@ import type { NormalizedMessageEdit, ReactionSummary } from "../../visible-conte
 import type { AttachmentAlreadyKept, OutgoingAttachment } from "../../outgoing-attachment.ts";
 import {
 	TIME_ZONE_TAG,
+	TRANSCRIBED_TAG,
 	buildMessageBody,
 	ensureUserDirectMessageChannel,
 	attachmentTagsStandingOn,
@@ -344,6 +345,10 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 	timeZoneOf(raw: unknown): string | undefined {
 		if (typeof raw !== "object" || raw === null || !("tags" in raw)) return undefined;
 		return firstTagValue(raw as BuzzEvent, TIME_ZONE_TAG);
+	}
+
+	isTranscribed(raw: unknown): boolean {
+		return tagsOf(raw).some(([name]) => name === TRANSCRIBED_TAG);
 	}
 
 	answeredChoiceOf(raw: unknown): AnsweredChoice | undefined {

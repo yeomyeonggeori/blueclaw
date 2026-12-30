@@ -140,9 +140,10 @@ function parseSend(record: Record<string, unknown>): PersonalSend | undefined {
 	const sendID = optionalText(record, "sendID");
 	const sentAt = optionalTime(optionalText(record, "sentAt"), "sentAt");
 	const isTemporary = optionalFlag(record, "isTemporary");
-	if (!sendID && !sentAt && isTemporary === undefined) return undefined;
+	const isTranscribed = optionalFlag(record, "isTranscribed");
+	if (!sendID && !sentAt && isTemporary === undefined && isTranscribed === undefined) return undefined;
 	if (!sendID || !sentAt) throw new MalformedRequest("a send names both its sendID and its sentAt");
-	return isTemporary ? { sendID, sentAt, isTemporary } : { sendID, sentAt };
+	return { sendID, sentAt, ...(isTemporary && { isTemporary }), ...(isTranscribed && { isTranscribed }) };
 }
 
 function parseAnswer(record: Record<string, unknown>): AnsweredChoice | undefined {

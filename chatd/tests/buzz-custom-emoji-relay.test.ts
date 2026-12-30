@@ -218,6 +218,19 @@ describe("a message that starts a temporary session", () => {
 	});
 });
 
+describe("a message that was spoken", () => {
+	test("carries the mark on the event for the agent, and reads back to people like any other", async () => {
+		const { actor, gateway } = personWithEmoji();
+		const send = { sendID: "send-1", sentAt: new Date().toISOString() };
+
+		await personCapabilities["person.message.send"]?.(gateway, { actor, conversationID: "channel-1", body: "회의 잡아 줘", ...send, isTranscribed: true });
+
+		expect(kept.find((event) => event.kind === 9 && event.content === "회의 잡아 줘")?.tags).toContainEqual(["transcribed"]);
+		const page = await personCapabilities["person.messages.list"]?.(gateway, { actor, conversationID: "channel-1" });
+		expect(JSON.stringify(page)).not.toContain("ranscribed");
+	});
+});
+
 describe("a choice on Buzz, as a person reads and answers it", () => {
 	test("an answer the person pressed names the question and the option it chose", async () => {
 		const { actor, gateway } = personWithEmoji();

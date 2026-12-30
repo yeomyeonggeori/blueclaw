@@ -222,3 +222,14 @@ func TestRevisedRequestEventPreservesInputPartsAndAttachments(t *testing.T) {
 		t.Fatalf("expected previous and current attachments, got %+v", revised.Context.InputAttachments)
 	}
 }
+
+func TestARequestRevisedByTypingIsStillTranscribedWhereItWasSpoken(t *testing.T) {
+	spoken := pendingRequestTestEvent("message-1")
+	spoken.Context.IsRequestTranscribed = true
+	typed := pendingRequestTestEvent("message-2")
+	typed.PreviousMessages = []PendingRequestMessage{pendingMessageFromEvent(spoken)}
+
+	if !revisedRequestEvent(typed).Context.IsRequestTranscribed {
+		t.Fatal("the spoken half of the request reads as typed")
+	}
+}

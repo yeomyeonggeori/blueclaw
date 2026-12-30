@@ -37,6 +37,7 @@ import {
 	setProfilePictureAsUser,
 	temporaryTags,
 	timeZoneTags,
+	transcribedTags,
 	type UserMessagePage,
 } from "../adapters/buzz/user-session.ts";
 import {
@@ -549,6 +550,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 				...answerTags(answer),
 				...sendTags(send?.sendID),
 				...temporaryTags(send?.isTemporary),
+				...transcribedTags(send?.isTranscribed),
 			],
 			createdAtSeconds: createdAtOf(send, Math.floor(Date.now() / 1000)),
 			authTagJSON: this.settings.authTagJSON,

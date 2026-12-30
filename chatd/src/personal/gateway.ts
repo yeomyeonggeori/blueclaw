@@ -85,6 +85,7 @@ export type PersonalSend = {
 	sendID: string;
 	sentAt: Date;
 	isTemporary?: boolean;
+	isTranscribed?: boolean;
 };
 
 export type PersonalMessage = {
