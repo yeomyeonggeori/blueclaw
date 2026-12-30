@@ -108,6 +108,7 @@ func scanConnectorEventDiagnostic(rows *sql.Rows) (connectors.EventDiagnostic, e
 	if errorValue != nil {
 		return connectors.EventDiagnostic{}, errorValue
 	}
+	diagnostic.SenderID = event.SenderID
 	diagnostic.SenderName = event.Context.Sender.Name
 	diagnostic.PromptPreview = firstCharacters(event.Prompt, promptPreviewCharacters)
 	diagnostic.ConnectorError = strings.TrimSpace(connectorError.String)

@@ -7,10 +7,12 @@ import (
 
 type TurnInputRepository interface {
 	FindPartedTaskEventDocument(taskEventID string) (string, bool, error)
+	FindTaskEventTaskRunID(taskEventID string) (string, error)
 }
 
 type TurnInputHandler struct {
 	Repository TurnInputRepository
+	Guard      RunContentGuard
 }
 
 func (handler TurnInputHandler) HandleGet(responseWriter http.ResponseWriter, request *http.Request) {
@@ -21,6 +23,10 @@ func (handler TurnInputHandler) HandleGet(responseWriter http.ResponseWriter, re
 	taskEventID := strings.TrimSpace(request.URL.Query().Get("id"))
 	if taskEventID == "" {
 		http.Error(responseWriter, "id is required", http.StatusBadRequest)
+		return
+	}
+	isAllowed, errorValue := handler.Guard.allows(request, func() (string, error) { return handler.Repository.FindTaskEventTaskRunID(taskEventID) })
+	if refuseUnlessAllowed(responseWriter, isAllowed, errorValue) {
 		return
 	}
 	document, isFound, errorValue := handler.Repository.FindPartedTaskEventDocument(taskEventID)

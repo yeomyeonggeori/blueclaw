@@ -24,8 +24,26 @@ type EventDiagnostic struct {
 	IngestedAt        time.Time       `json:"ingestedAt"`
 	StartedAt         *time.Time      `json:"startedAt,omitempty"`
 	CompletedAt       *time.Time      `json:"completedAt,omitempty"`
+	SenderID          string          `json:"-"`
 	SenderName        string          `json:"senderName,omitempty"`
+	IsContentWithheld bool            `json:"isContentWithheld,omitempty"`
 	PromptPreview     string          `json:"promptPreview,omitempty"`
 	DecisionCallID    string          `json:"decisionCallID,omitempty"`
 	Decision          json.RawMessage `json:"decision,omitempty"`
+}
+
+func (diagnostic EventDiagnostic) WithoutContent() EventDiagnostic {
+	return EventDiagnostic{
+		RawEventID:        diagnostic.RawEventID,
+		Platform:          diagnostic.Platform,
+		ConversationID:    diagnostic.ConversationID,
+		ExternalMessageID: diagnostic.ExternalMessageID,
+		ConnectorStatus:   diagnostic.ConnectorStatus,
+		AttemptCount:      diagnostic.AttemptCount,
+		Result:            diagnostic.Result,
+		IngestedAt:        diagnostic.IngestedAt,
+		StartedAt:         diagnostic.StartedAt,
+		CompletedAt:       diagnostic.CompletedAt,
+		IsContentWithheld: true,
+	}
 }

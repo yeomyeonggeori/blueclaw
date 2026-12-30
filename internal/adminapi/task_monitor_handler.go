@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,6 +31,7 @@ type taskRunListItem struct {
 	LLMCostUSD             float64 `json:"llmCostUSD,omitempty"`
 	LLMCallCount           int     `json:"llmCallCount,omitempty"`
 	HasUndeliveredQuestion bool    `json:"hasUndeliveredQuestion,omitempty"`
+	IsContentWithheld      bool    `json:"isContentWithheld,omitempty"`
 }
 
 type taskRunCostSummary struct {
@@ -58,23 +60,15 @@ type taskRunDeleteRequest struct {
 }
 
 func (taskMonitorHandler TaskMonitorHandler) HandleListTaskRun(responseWriter http.ResponseWriter, request *http.Request) {
-	requesterPersonID, isViewerAllowed := taskMonitorHandler.requesterScope(request)
-	if !isViewerAllowed {
-		writeJSON(responseWriter, http.StatusOK, []taskRunListItem{})
-		return
-	}
+	viewer := viewerNamedBy(request, taskMonitorHandler.IdentityService)
 	query := request.URL.Query()
-	filteredTaskRuns := selectTaskRunList(
-		taskMonitorHandler.TaskRunService.ListTaskRun(),
-		query.Get("status"),
-		requesterPersonID,
-	)
+	filteredTaskRuns := selectTaskRunList(taskMonitorHandler.TaskRunService.ListTaskRun(), query.Get("status"), viewer)
 	pagedTaskRuns := pageTaskRunList(filteredTaskRuns, query.Get("offset"), query.Get("limit"))
 	costSummaries := map[string]taskRunCostSummary{}
 	if isRequested(query.Get("includeCost")) {
 		costSummaries = taskMonitorHandler.taskRunCostSummaries(pagedTaskRuns)
 	}
-	decoratedTaskRuns := taskMonitorHandler.decorateTaskRunList(pagedTaskRuns, costSummaries)
+	decoratedTaskRuns := taskMonitorHandler.decorateTaskRunList(pagedTaskRuns, costSummaries, viewer)
 
 	if !isRequested(query.Get("includeTotal")) {
 		writeJSON(responseWriter, http.StatusOK, decoratedTaskRuns)
@@ -105,16 +99,21 @@ func (taskMonitorHandler TaskMonitorHandler) HandleGetTaskRun(responseWriter htt
 		http.Error(responseWriter, "task run not found", http.StatusNotFound)
 		return
 	}
-	requesterPersonID, isViewerAllowed := taskMonitorHandler.requesterScope(request)
-	if !isViewerAllowed || (requesterPersonID != "" && taskRun.RequesterPersonID != requesterPersonID) {
+	viewer := viewerNamedBy(request, taskMonitorHandler.IdentityService)
+	if !viewer.seesRun(taskRun) {
 		http.Error(responseWriter, "task run not found", http.StatusNotFound)
 		return
 	}
-
+	taskEvents := taskMonitorHandler.TaskEventService.ListTaskEvent(taskRunID)
+	taskSteps := []task.TaskStep{}
+	if viewer.readsContentOf(taskRun, taskEvents) {
+		taskSteps = taskMonitorHandler.TaskStepService.ListTaskStep(taskRunID)
+	}
 	writeJSON(responseWriter, http.StatusOK, map[string]any{
-		"taskRun":    taskMonitorHandler.decorateTaskRun(taskRun),
-		"taskSteps":  taskMonitorHandler.TaskStepService.ListTaskStep(taskRunID),
-		"taskEvents": taskMonitorHandler.TaskEventService.ListTaskEvent(taskRunID),
+		"taskRun":        taskMonitorHandler.decorateTaskRunWithCost(taskRun, taskMonitorHandler.taskRunCostSummary(taskRunID), viewer, taskEvents),
+		"taskSteps":      taskSteps,
+		"taskEvents":     viewer.eventsOf(taskRun, taskEvents),
+		"contentReaders": taskMonitorHandler.named(viewer.readersOf(taskRun, taskEvents)),
 	})
 }
 
@@ -143,13 +142,6 @@ func (taskMonitorHandler TaskMonitorHandler) HandleDeleteTaskRun(responseWriter 
 		"status":    "deleted",
 		"taskRunID": deletedTaskRun.TaskRunID,
 	})
-}
-
-func (taskMonitorHandler TaskMonitorHandler) requesterScope(request *http.Request) (string, bool) {
-	return taskMonitorHandler.requesterScopeForViewer(
-		request.URL.Query().Get("viewerEmail"),
-		strings.EqualFold(strings.TrimSpace(request.URL.Query().Get("viewerIsAdmin")), "true"),
-	)
 }
 
 func (taskMonitorHandler TaskMonitorHandler) requesterScopeForViewer(viewerEmail string, isViewerAdmin bool) (string, bool) {
@@ -181,21 +173,31 @@ func (taskMonitorHandler TaskMonitorHandler) writeDeleteTaskRunError(responseWri
 	}
 }
 
-func (taskMonitorHandler TaskMonitorHandler) decorateTaskRunList(taskRuns []task.TaskRun, costSummaries map[string]taskRunCostSummary) []taskRunListItem {
+func (taskMonitorHandler TaskMonitorHandler) decorateTaskRunList(taskRuns []task.TaskRun, costSummaries map[string]taskRunCostSummary, viewer runViewer) []taskRunListItem {
+	answers := taskMonitorHandler.sharingAnswersOf(taskRuns)
 	decoratedTaskRuns := make([]taskRunListItem, 0, len(taskRuns))
 	for _, taskRun := range taskRuns {
-		decoratedTaskRuns = append(decoratedTaskRuns, taskMonitorHandler.decorateTaskRunWithCost(taskRun, costSummaries[taskRun.TaskRunID]))
+		decoratedTaskRuns = append(decoratedTaskRuns, taskMonitorHandler.decorateTaskRunWithCost(taskRun, costSummaries[taskRun.TaskRunID], viewer, answers[taskRun.TaskRunID]))
 	}
 	return decoratedTaskRuns
 }
 
-func (taskMonitorHandler TaskMonitorHandler) decorateTaskRun(taskRun task.TaskRun) taskRunListItem {
-	return taskMonitorHandler.decorateTaskRunWithCost(taskRun, taskMonitorHandler.taskRunCostSummary(taskRun.TaskRunID))
+func (taskMonitorHandler TaskMonitorHandler) sharingAnswersOf(taskRuns []task.TaskRun) map[string][]task.TaskEvent {
+	answers := map[string][]task.TaskEvent{}
+	if taskMonitorHandler.TaskEventService == nil {
+		return answers
+	}
+	for _, event := range taskMonitorHandler.TaskEventService.ListTaskEventByNameForTaskRuns(taskRunIDs(taskRuns), task.TaskEventRunContentAnswered) {
+		answers[event.TaskRunID] = append(answers[event.TaskRunID], event)
+	}
+	return answers
 }
 
-func (taskMonitorHandler TaskMonitorHandler) decorateTaskRunWithCost(taskRun task.TaskRun, costSummary taskRunCostSummary) taskRunListItem {
+func (taskMonitorHandler TaskMonitorHandler) decorateTaskRunWithCost(recordedTaskRun task.TaskRun, costSummary taskRunCostSummary, viewer runViewer, taskEvents []task.TaskEvent) taskRunListItem {
+	taskRun, isContentWithheld := viewer.runOf(recordedTaskRun, taskEvents)
 	return taskRunListItem{
 		TaskRun:                taskRun,
+		IsContentWithheld:      isContentWithheld,
 		RequesterDisplayName:   taskMonitorHandler.resolveRequesterDisplayName(taskRun.RequesterPersonID),
 		LLMCostUSD:             costSummary.CostUSD,
 		LLMCallCount:           costSummary.LLMCallCount,
@@ -305,9 +307,10 @@ func llmCallCostUSD(taskEvent task.TaskEvent) (float64, bool) {
 	return 0, true
 }
 
-func selectTaskRunList(taskRuns []task.TaskRun, status string, requesterPersonID string) []task.TaskRun {
-	selectedTaskRuns := filterTaskRunListByStatus(taskRuns, strings.TrimSpace(status))
-	selectedTaskRuns = filterTaskRunListByRequester(selectedTaskRuns, strings.TrimSpace(requesterPersonID))
+func selectTaskRunList(taskRuns []task.TaskRun, status string, viewer runViewer) []task.TaskRun {
+	selectedTaskRuns := slices.DeleteFunc(slices.Clone(filterTaskRunListByStatus(taskRuns, strings.TrimSpace(status))), func(taskRun task.TaskRun) bool {
+		return !viewer.seesRun(taskRun)
+	})
 	sort.Slice(selectedTaskRuns, func(leftIndex int, rightIndex int) bool {
 		return selectedTaskRuns[leftIndex].CreatedAt.After(selectedTaskRuns[rightIndex].CreatedAt)
 	})
@@ -321,19 +324,6 @@ func filterTaskRunListByStatus(taskRuns []task.TaskRun, status string) []task.Ta
 	filteredTaskRuns := []task.TaskRun{}
 	for _, taskRun := range taskRuns {
 		if string(taskRun.Status) == status {
-			filteredTaskRuns = append(filteredTaskRuns, taskRun)
-		}
-	}
-	return filteredTaskRuns
-}
-
-func filterTaskRunListByRequester(taskRuns []task.TaskRun, requesterPersonID string) []task.TaskRun {
-	if requesterPersonID == "" {
-		return taskRuns
-	}
-	filteredTaskRuns := []task.TaskRun{}
-	for _, taskRun := range taskRuns {
-		if taskRun.RequesterPersonID == requesterPersonID {
 			filteredTaskRuns = append(filteredTaskRuns, taskRun)
 		}
 	}

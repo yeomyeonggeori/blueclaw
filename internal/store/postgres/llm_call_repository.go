@@ -135,6 +135,19 @@ func (repository LLMCallRepository) FindLLMCallExchange(llmCallID string) (llmex
 	return llmexchange.Exchange{Request: joined[0], Response: joined[1], Input: joined[2]}, true, nil
 }
 
+func (repository LLMCallRepository) FindLLMCallTaskRunID(llmCallID string) (string, error) {
+	return findTaskRunID(repository.database, `SELECT coalesce(task_run_id, '') FROM llm_call WHERE llm_call_id = $1`, llmCallID)
+}
+
+func findTaskRunID(database Database, query string, recordID string) (string, error) {
+	var taskRunID string
+	errorValue := database.SQL.QueryRowContext(context.Background(), query, recordID).Scan(&taskRunID)
+	if errors.Is(errorValue, sql.ErrNoRows) {
+		return "", nil
+	}
+	return taskRunID, errorValue
+}
+
 func joinEach(lookup llmexchange.PartLookup, roots ...sql.NullString) ([]string, error) {
 	joined := make([]string, len(roots))
 	for index, root := range roots {

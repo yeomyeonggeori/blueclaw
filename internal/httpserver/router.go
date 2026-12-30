@@ -75,6 +75,8 @@ func NewRouter(routerDependencies RouterDependencies) http.Handler {
 	multiplexer.HandleFunc("GET /admin/api/run/llm-call", routerDependencies.LLMCallExchange.HandleGet)
 	multiplexer.HandleFunc("GET /admin/api/run/turn-input", routerDependencies.TurnInput.HandleGet)
 	multiplexer.HandleFunc("POST /admin/api/run/delete", routerDependencies.TaskMonitorHandler.HandleDeleteTaskRun)
+	multiplexer.HandleFunc("POST /admin/api/run/content/request", routerDependencies.TaskMonitorHandler.HandleRequestRunContent)
+	multiplexer.HandleFunc("POST /admin/api/run/content/answer", routerDependencies.TaskMonitorHandler.HandleAnswerRunContent)
 	multiplexer.HandleFunc("POST /admin/api/run/retry", routerDependencies.TaskMonitorHandler.HandleRetryTaskRun)
 	multiplexer.HandleFunc("POST /admin/api/run/start", routerDependencies.TaskRunHandler.HandleRunTask)
 	multiplexer.HandleFunc("POST /admin/api/run/cancel", routerDependencies.TaskRunHandler.HandleCancelTaskRun)
