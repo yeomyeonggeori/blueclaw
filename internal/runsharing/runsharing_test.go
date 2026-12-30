@@ -13,10 +13,10 @@ func recorded(minute int, name string, body string) agentcontract.TaskEvent {
 }
 
 func TestTheLatestWordDecidesWhoMayRead(t *testing.T) {
-	asked := recorded(1, task.TaskEventRunContentRequested, RequestBody("admin-1"))
-	shared := recorded(2, task.TaskEventRunContentAnswered, AnswerBody("admin-1", true))
-	withdrawn := recorded(3, task.TaskEventRunContentAnswered, AnswerBody("admin-1", false))
-	askedAgain := recorded(4, task.TaskEventRunContentRequested, RequestBody("admin-1"))
+	asked := recorded(1, task.TaskEventRunContentRequested, `{"readerPersonID":"admin-1"}`)
+	shared := recorded(2, task.TaskEventRunContentAnswered, answerBody("admin-1", true))
+	withdrawn := recorded(3, task.TaskEventRunContentAnswered, answerBody("admin-1", false))
+	askedAgain := recorded(4, task.TaskEventRunContentRequested, `{"readerPersonID":"admin-1"}`)
 	for name, expected := range map[string]struct {
 		events []agentcontract.TaskEvent
 		state  State
@@ -38,10 +38,10 @@ func TestTheLatestWordDecidesWhoMayRead(t *testing.T) {
 
 func TestSharingWithOnePersonLetsNobodyElseIn(t *testing.T) {
 	events := []agentcontract.TaskEvent{
-		recorded(1, task.TaskEventRunContentAnswered, AnswerBody("admin-1", true)),
+		recorded(1, task.TaskEventRunContentAnswered, answerBody("admin-1", true)),
 		recorded(2, task.TaskEventRunContentAnswered, `{"isShared":true}`),
 		recorded(3, task.TaskEventRunContentAnswered, `not a document`),
-		recorded(4, "agent.reply.sent", AnswerBody("admin-2", true)),
+		recorded(4, "agent.reply.sent", answerBody("admin-2", true)),
 	}
 	for _, personID := range []string{"admin-2", "", " "} {
 		if IsSharedWith(events, personID) {

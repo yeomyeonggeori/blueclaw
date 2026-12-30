@@ -25,7 +25,9 @@ type Reader struct {
 }
 
 type request struct {
-	ReaderPersonID string `json:"readerPersonID"`
+	ReaderPersonID string         `json:"readerPersonID"`
+	PageURL        string         `json:"pageURL,omitempty"`
+	Question       PostedQuestion `json:"question"`
 }
 
 type answer struct {
@@ -33,11 +35,7 @@ type answer struct {
 	IsShared       bool   `json:"isShared"`
 }
 
-func RequestBody(readerPersonID string) string {
-	return marshal(request{ReaderPersonID: readerPersonID})
-}
-
-func AnswerBody(readerPersonID string, isShared bool) string {
+func answerBody(readerPersonID string, isShared bool) string {
 	return marshal(answer{ReaderPersonID: readerPersonID, IsShared: isShared})
 }
 
@@ -70,6 +68,16 @@ func ReaderOf(events []agentcontract.TaskEvent, personID string) (Reader, bool) 
 func IsSharedWith(events []agentcontract.TaskEvent, personID string) bool {
 	reader, isKnown := ReaderOf(events, personID)
 	return isKnown && reader.State == StateShared
+}
+
+func latestRequestOf(events []agentcontract.TaskEvent, personID string) request {
+	for _, event := range slices.Backward(events) {
+		var asked request
+		if event.Name == task.TaskEventRunContentRequested && json.Unmarshal([]byte(event.Body), &asked) == nil && asked.ReaderPersonID == personID {
+			return asked
+		}
+	}
+	return request{}
 }
 
 func readerNamedBy(event agentcontract.TaskEvent) (Reader, bool) {

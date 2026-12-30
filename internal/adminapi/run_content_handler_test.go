@@ -1,7 +1,9 @@
 package adminapi
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,7 +51,28 @@ func newPrivateRun(t *testing.T) privateRun {
 	if _, errorValue := runs.FailTaskRun(run.TaskRunID, privateWords); errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	return privateRun{t: t, run: run, handler: TaskMonitorHandler{TaskRunService: runs, TaskStepService: steps, TaskEventService: events, IdentityService: identityService}}
+	return privateRun{t: t, run: run, handler: TaskMonitorHandler{TaskRunService: runs, TaskStepService: steps, TaskEventService: events, IdentityService: identityService, RunSharing: runsharing.Desk{Runs: runs, Messenger: reachableRequester{}}}}
+}
+
+type reachableRequester struct{ refusal error }
+
+func (requester reachableRequester) AskToShare(context.Context, runsharing.Question) (runsharing.PostedQuestion, error) {
+	return runsharing.PostedQuestion{MessageID: "message-1"}, requester.refusal
+}
+
+func (reachableRequester) CloseQuestion(context.Context, runsharing.Question, runsharing.PostedQuestion, runsharing.State) {
+}
+
+func (reachableRequester) TellReader(context.Context, runsharing.Question, runsharing.State) {}
+
+func TestARequestThatReachesNobodySaysSoAndIsNotRecorded(t *testing.T) {
+	private := newPrivateRun(t)
+	private.handler.RunSharing.Messenger = reachableRequester{refusal: errors.New("nowhere to ask them")}
+
+	if code, _ := private.post(private.handler.HandleRequestRunContent, `{"taskRunID":"RUN","viewerEmail":"bob@example.com","viewerIsAdmin":true}`); code != http.StatusServiceUnavailable {
+		t.Fatalf("a request nobody received answered %d", code)
+	}
+	private.expectStanding(asBobAdmin, false, true)
 }
 
 func (private privateRun) get(handle http.HandlerFunc, query string) (int, string) {

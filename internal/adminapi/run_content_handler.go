@@ -2,6 +2,7 @@ package adminapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ type runContentRequest struct {
 	TaskRunID     string `json:"taskRunID"`
 	ViewerEmail   string `json:"viewerEmail"`
 	ViewerIsAdmin bool   `json:"viewerIsAdmin"`
+	PageURL       string `json:"pageURL"`
 }
 
 type runContentAnswer struct {
@@ -55,7 +57,12 @@ func (taskMonitorHandler TaskMonitorHandler) HandleRequestRunContent(responseWri
 		writeJSON(responseWriter, http.StatusOK, taskMonitorHandler.contentResponse(taskRun, viewer.personID, reader.State, false))
 		return
 	}
-	taskMonitorHandler.settleRunContent(responseWriter, taskRun, viewer.personID, task.TaskEventRunContentRequested, runsharing.RequestBody(viewer.personID), runsharing.StateRequested)
+	question := runsharing.Question{TaskRun: taskRun, ReaderPersonID: viewer.personID, PageURL: strings.TrimSpace(contentRequest.PageURL)}
+	if errorValue := taskMonitorHandler.RunSharing.Ask(request.Context(), question); errorValue != nil {
+		http.Error(responseWriter, "ask the requester to share the run: "+errorValue.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(responseWriter, http.StatusOK, taskMonitorHandler.contentResponse(taskRun, viewer.personID, runsharing.StateRequested, true))
 }
 
 func (taskMonitorHandler TaskMonitorHandler) HandleAnswerRunContent(responseWriter http.ResponseWriter, request *http.Request) {
@@ -71,28 +78,16 @@ func (taskMonitorHandler TaskMonitorHandler) HandleAnswerRunContent(responseWrit
 		return
 	}
 	readerPersonID := strings.TrimSpace(contentAnswer.ReaderPersonID)
-	reader, isAsking := runsharing.ReaderOf(taskMonitorHandler.TaskEventService.ListTaskEvent(taskRun.TaskRunID), readerPersonID)
-	if !isAsking {
-		http.Error(responseWriter, "nobody by that ID asked to read this run", http.StatusNotFound)
+	state, isChanged, errorValue := taskMonitorHandler.RunSharing.Answer(request.Context(), taskRun, readerPersonID, *contentAnswer.IsShared)
+	if errors.Is(errorValue, runsharing.ErrNobodyAsked) {
+		http.Error(responseWriter, errorValue.Error(), http.StatusNotFound)
 		return
 	}
-	state := runsharing.StateDeclined
-	if *contentAnswer.IsShared {
-		state = runsharing.StateShared
-	}
-	if reader.State == state {
-		writeJSON(responseWriter, http.StatusOK, taskMonitorHandler.contentResponse(taskRun, readerPersonID, state, false))
-		return
-	}
-	taskMonitorHandler.settleRunContent(responseWriter, taskRun, readerPersonID, task.TaskEventRunContentAnswered, runsharing.AnswerBody(readerPersonID, *contentAnswer.IsShared), state)
-}
-
-func (taskMonitorHandler TaskMonitorHandler) settleRunContent(responseWriter http.ResponseWriter, taskRun task.TaskRun, readerPersonID string, eventName string, body string, state runsharing.State) {
-	if _, errorValue := taskMonitorHandler.TaskRunService.AppendTaskEventWithError(taskRun.TaskRunID, eventName, body); errorValue != nil {
+	if errorValue != nil {
 		http.Error(responseWriter, "record who may read the run: "+errorValue.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(responseWriter, http.StatusOK, taskMonitorHandler.contentResponse(taskRun, readerPersonID, state, true))
+	writeJSON(responseWriter, http.StatusOK, taskMonitorHandler.contentResponse(taskRun, readerPersonID, state, isChanged))
 }
 
 func (taskMonitorHandler TaskMonitorHandler) contentResponse(taskRun task.TaskRun, readerPersonID string, state runsharing.State, isChanged bool) runContentResponse {
