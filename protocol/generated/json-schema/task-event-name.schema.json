@@ -188,6 +188,7 @@
         "blueclaw.launch.origin",
         "blueclaw.steer.prompted",
         "blueclaw.task.execution_duration",
+        "blueclaw.run_content.expired",
         "blueclaw.tool_results.forgotten",
         "task.retry_requested",
         "task.retry_source"

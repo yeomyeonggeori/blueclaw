@@ -1,6 +1,8 @@
 package scheduler
 
 import (
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -64,5 +66,54 @@ func TestTaskRetentionSweeperForgetsTheRunsThatEndedSinceTheirToolWasDisconnecte
 
 	if forgetter.sweeps != 1 {
 		t.Fatalf("one sweep asked %d times", forgetter.sweeps)
+	}
+}
+
+type contentSweepFake struct {
+	completedBefore time.Time
+	expiredAt       time.Time
+	callsBefore     time.Time
+	order           []string
+}
+
+func (sweep *contentSweepFake) SummarizeRunsCompletedBefore(cutoff time.Time) (int, error) {
+	sweep.completedBefore = cutoff
+	sweep.order = append(sweep.order, "runs")
+	return 0, errors.New("one run could not be read")
+}
+
+func (sweep *contentSweepFake) ForgetExpiredMessages(now time.Time) (int64, error) {
+	sweep.expiredAt = now
+	sweep.order = append(sweep.order, "messages")
+	return 0, nil
+}
+
+func (sweep *contentSweepFake) PruneTasklessLLMCallsBefore(cutoff time.Time) (int64, error) {
+	sweep.callsBefore = cutoff
+	return 0, nil
+}
+
+func (sweep *contentSweepFake) DeleteUnreferencedLedgerParts() (int64, error) {
+	sweep.order = append(sweep.order, "parts")
+	return 0, nil
+}
+
+func TestTaskRetentionSweeperKeepsContentThreeDaysAndMessagesUntilTheyExpire(t *testing.T) {
+	sweep := &contentSweepFake{}
+	sweeper := TaskRetentionSweeper{
+		TaskRunService:          task.NewTaskRunService(task.NewTaskEventService()),
+		CompletedRunSummarizer:  sweep,
+		ExpiredMessageForgetter: sweep,
+		LLMCallPruner:           sweep,
+	}
+	now := time.Date(2026, time.December, 30, 3, 0, 0, 0, time.UTC)
+
+	sweeper.SweepOnce(now)
+
+	if !sweep.completedBefore.Equal(now.AddDate(0, 0, -3)) || !sweep.expiredAt.Equal(now) || !sweep.callsBefore.Equal(now.AddDate(0, 0, -14)) {
+		t.Fatalf("the sweep asked for %+v", sweep)
+	}
+	if !slices.Equal(sweep.order, []string{"runs", "messages", "parts"}) {
+		t.Fatalf("the parts are collected after what refers to them is gone, got %v", sweep.order)
 	}
 }

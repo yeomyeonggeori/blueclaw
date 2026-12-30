@@ -9,7 +9,8 @@ import (
 )
 
 const defaultRetentionDays = 14
-const longestTasklessLLMCallRetentionDays = 30
+const completedRunContentDays = 3
+const longestTasklessLLMCallRetentionDays = 14
 
 type LLMCallPruner interface {
 	PruneTasklessLLMCallsBefore(time.Time) (int64, error)
@@ -20,12 +21,22 @@ type EndedRunForgetter interface {
 	ForgetEndedRuns() (int64, error)
 }
 
+type CompletedRunSummarizer interface {
+	SummarizeRunsCompletedBefore(time.Time) (int, error)
+}
+
+type ExpiredMessageForgetter interface {
+	ForgetExpiredMessages(time.Time) (int64, error)
+}
+
 type TaskRetentionSweeper struct {
 	TaskRunService               *task.TaskRunService
 	TaskEventService             *task.TaskEventService
 	TaskStepService              *task.TaskStepService
 	TaskArtifactService          *task.TaskArtifactService
 	EndedRunForgetter            EndedRunForgetter
+	CompletedRunSummarizer       CompletedRunSummarizer
+	ExpiredMessageForgetter      ExpiredMessageForgetter
 	LLMCallPruner                LLMCallPruner
 	Logger                       *slog.Logger
 	RetentionDays                int
@@ -64,6 +75,8 @@ func (sweeper TaskRetentionSweeper) SweepOnce(now time.Time) int {
 		sweeper.logger().Info("task_retention.swept", "count", len(prunedIDs))
 	}
 	sweeper.forgetEndedRuns()
+	sweeper.summarizeCompletedRuns(now)
+	sweeper.forgetExpiredMessages(now)
 	sweeper.pruneLLMCalls(now)
 	return len(prunedIDs)
 }
@@ -79,6 +92,33 @@ func (sweeper TaskRetentionSweeper) forgetEndedRuns() {
 	}
 	if forgottenEventCount > 0 {
 		sweeper.logger().Info("tool_result_forgetting.swept", "events", forgottenEventCount)
+	}
+}
+
+func (sweeper TaskRetentionSweeper) summarizeCompletedRuns(now time.Time) {
+	if sweeper.CompletedRunSummarizer == nil {
+		return
+	}
+	summarizedCount, errorValue := sweeper.CompletedRunSummarizer.SummarizeRunsCompletedBefore(now.AddDate(0, 0, -completedRunContentDays))
+	if errorValue != nil {
+		sweeper.logger().Warn("run_content.sweep_failed", "error", errorValue.Error())
+	}
+	if summarizedCount > 0 {
+		sweeper.logger().Info("run_content.swept", "runs", summarizedCount)
+	}
+}
+
+func (sweeper TaskRetentionSweeper) forgetExpiredMessages(now time.Time) {
+	if sweeper.ExpiredMessageForgetter == nil {
+		return
+	}
+	forgottenCount, errorValue := sweeper.ExpiredMessageForgetter.ForgetExpiredMessages(now)
+	if errorValue != nil {
+		sweeper.logger().Warn("received_message.sweep_failed", "error", errorValue.Error())
+		return
+	}
+	if forgottenCount > 0 {
+		sweeper.logger().Info("received_message.swept", "messages", forgottenCount)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/runsummary"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/taskstate"
 )
@@ -78,6 +79,38 @@ func TestArtifactManifestIncludesTaskArtifactLedgerPath(t *testing.T) {
 	}
 	if manifest[0].ProducingTool != "file_promote" || !strings.Contains(manifest[0].RelativePath, "ledger.pptx") {
 		t.Fatalf("expected ledger artifact path and producing tool, got %+v", manifest)
+	}
+}
+
+func TestArtifactManifestFindsTheSameFileOnceARunIsReducedToItsSummary(t *testing.T) {
+	workspaceRootPath := t.TempDir()
+	workspaceDefaultPath := filepath.Join(workspaceRootPath, "private", "people", "person-1")
+	createManifestTestArtifact(t, workspaceDefaultPath, "ledger", time.Date(2026, time.June, 12, 2, 0, 0, 0, time.UTC))
+	recorded := []agentcontract.TaskEvent{
+		{Name: agentcontract.TaskEventAgentInstructionsLoaded, Body: `{"skillDecisions":[{"name":"office","status":"selected","reason":"a deck was asked for"}]}`},
+		{Name: "tool.file_promote.result", Body: `{"summary":"saved the deck","effects":[{"objectType":"file","effect":"created","path":"artifacts/ledger/ledger.pptx"}]}`},
+	}
+	manifestOf := func(events []agentcontract.TaskEvent) []agentcontract.ArtifactManifestEntry {
+		taskRunService := taskstate.NewTaskRunService(taskstate.NewTaskEventService())
+		taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "make deck")
+		for _, event := range events {
+			taskRunService.AppendTaskEvent(taskRun.TaskRunID, event.Name, event.Body)
+		}
+		manifest := buildConversationArtifactManifest(agentcontract.AgentTurnRequest{
+			ConversationID:       "conversation-1",
+			WorkspaceRootPath:    workspaceRootPath,
+			WorkspaceDefaultPath: workspaceDefaultPath,
+		}, taskRunService, taskstate.NewTaskArtifactService(), &endedRunArtifactCandidates{})
+		for index := range manifest {
+			manifest[index].TaskRunID = ""
+		}
+		return manifest
+	}
+
+	whole, summarized := manifestOf(recorded), manifestOf(runsummary.OfEvents(recorded))
+
+	if len(whole) != 1 || whole[0].ProducingSkill != "office" || !reflect.DeepEqual(whole, summarized) {
+		t.Fatalf("the whole record finds %+v and its summary finds %+v", whole, summarized)
 	}
 }
 
