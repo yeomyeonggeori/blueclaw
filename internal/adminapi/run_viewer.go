@@ -42,6 +42,15 @@ func (viewer runViewer) readsContentOf(taskRun task.TaskRun, events []task.TaskE
 	return viewer.isHost || viewer.isRequesterOf(taskRun) || viewer.isAdmin && runsharing.IsSharedWith(events, viewer.personID)
 }
 
+func (viewer runViewer) canAskFor(taskRun task.TaskRun, events []task.TaskEvent) bool {
+	return viewer.isAdmin && viewer.personID != "" && !viewer.isRequesterOf(taskRun) && taskRun.RequesterPersonID != "" && !hasContentExpired(events)
+}
+
+func (viewer runViewer) isYetToAskFor(taskRun task.TaskRun, events []task.TaskEvent) bool {
+	reader, isKnown := runsharing.ReaderOf(events, viewer.personID)
+	return viewer.canAskFor(taskRun, events) && (!isKnown || reader.State == runsharing.StateDeclined)
+}
+
 func (viewer runViewer) eventsOf(taskRun task.TaskRun, events []task.TaskEvent) []task.TaskEvent {
 	if viewer.readsContentOf(taskRun, events) {
 		return events
