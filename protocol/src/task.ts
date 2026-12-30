@@ -244,6 +244,8 @@ export enum HostTaskEventName {
   BlueclawSteerPrompted = 'blueclaw.steer.prompted',
   BlueclawTaskExecutionDuration = 'blueclaw.task.execution_duration',
   BlueclawToolResultsForgotten = 'blueclaw.tool_results.forgotten',
+  TaskRetryRequested = 'task.retry_requested',
+  TaskRetrySource = 'task.retry_source',
 }
 
 export const hostTaskEventNameSchema = z.enum(HostTaskEventName);
