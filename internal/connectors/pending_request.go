@@ -14,6 +14,7 @@ type PendingRequestMessage struct {
 	Prompt           string                    `json:"prompt"`
 	InputParts       []agentcontract.AgentPart `json:"inputParts,omitempty"`
 	InputAttachments []InputAttachment         `json:"inputAttachments,omitempty"`
+	IsTranscribed    bool                      `json:"isTranscribed,omitempty"`
 }
 
 type pendingRequest struct {
@@ -83,6 +84,7 @@ func pendingMessageFromEvent(event PlatformInboundEvent) PendingRequestMessage {
 		Prompt:           event.Prompt,
 		InputParts:       event.InputParts,
 		InputAttachments: event.Context.InputAttachments,
+		IsTranscribed:    event.Context.IsRequestTranscribed,
 	}
 }
 
@@ -180,6 +182,7 @@ func revisedRequestEvent(event PlatformInboundEvent) PlatformInboundEvent {
 		prompts = append(prompts, message.Prompt)
 		inputParts = append(inputParts, message.InputParts...)
 		inputAttachments = append(inputAttachments, message.InputAttachments...)
+		event.Context.IsRequestTranscribed = event.Context.IsRequestTranscribed || message.IsTranscribed
 	}
 	event.Prompt = strings.Join(prompts, "\n\n")
 	event.InputParts = inputParts

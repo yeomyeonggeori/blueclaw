@@ -172,6 +172,7 @@ type VisibleContext struct {
 	HistoryCursor                string                  `json:"historyCursor"`
 	ResponseLanguage             string                  `json:"responseLanguage,omitempty"`
 	RequesterTimeZone            string                  `json:"requesterTimeZone,omitempty"`
+	IsRequestTranscribed         bool                    `json:"isRequestTranscribed,omitempty"`
 	Sender                       VisibleContextSender    `json:"sender,omitempty"`
 	ConversationType             string                  `json:"conversationType,omitempty"`
 	ChannelID                    string                  `json:"channelID,omitempty"`
@@ -223,6 +224,7 @@ type VisibleContextMessage struct {
 	SentAt             time.Time         `json:"sentAt,omitempty"`
 	InputAttachments   []InputAttachment `json:"inputAttachments,omitempty"`
 	IsFromTheAgent     bool              `json:"isFromTheAgent,omitempty"`
+	IsTranscribed      bool              `json:"isTranscribed,omitempty"`
 }
 
 type HTTPParseResult struct {
@@ -262,6 +264,7 @@ func (visibleContext VisibleContext) ToAgentVisibleContext() agentcontract.Visib
 			SentAt:             message.SentAt,
 			Materials:          agentVisibleContextMaterials(message.InputAttachments),
 			IsFromTheAgent:     message.IsFromTheAgent,
+			IsTranscribed:      message.IsTranscribed,
 		})
 	}
 
@@ -276,6 +279,7 @@ func (visibleContext VisibleContext) ToAgentVisibleContext() agentcontract.Visib
 		HistoryCursor:                visibleContext.HistoryCursor,
 		ResponseLanguage:             visibleContext.ResponseLanguage,
 		RequesterTimeZone:            visibleContext.RequesterTimeZone,
+		IsRequestTranscribed:         visibleContext.IsRequestTranscribed,
 	}
 }
 

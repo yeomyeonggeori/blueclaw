@@ -195,6 +195,12 @@ export function temporaryTags(isTemporary: boolean | undefined): string[][] {
 	return isTemporary ? [[TEMPORARY_TAG]] : [];
 }
 
+export const TRANSCRIBED_TAG = "transcribed";
+
+export function transcribedTags(isTranscribed: boolean | undefined): string[][] {
+	return isTranscribed ? [[TRANSCRIBED_TAG]] : [];
+}
+
 // A person replies only to a thread's root from here, and NIP-10 marks a direct
 // reply with the root it answers; the reply marker names the parent of a reply
 // to a reply, which this has no way to express.

@@ -190,6 +190,19 @@ func TestAMessageHandedOverTwiceIsWrittenOnce(t *testing.T) {
 	}
 }
 
+func TestWhatIsSpokenIntoARunningTurnSaysItMayBeMisheard(t *testing.T) {
+	typed := testInboundEvent("message-2")
+	spoken := testInboundEvent("message-3")
+	spoken.Context.IsRequestTranscribed = true
+
+	if steeringInstructionOf(typed) != textWithAttachments(typed) {
+		t.Fatalf("typed words were handed over as %q", steeringInstructionOf(typed))
+	}
+	if steeringInstructionOf(spoken) != textWithAttachments(spoken)+"\n\n"+agentcontract.TranscribedRequestGuidance {
+		t.Fatalf("spoken words were handed over as %q", steeringInstructionOf(spoken))
+	}
+}
+
 func TestTheFirstMessageOfAnotherThreadLeavesTheRunningTurnAlone(t *testing.T) {
 	fixture := newRunningTurnFixture(t, addressedToBot())
 

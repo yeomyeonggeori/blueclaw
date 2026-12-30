@@ -68,7 +68,7 @@ func (connectorRuntime *ConnectorRuntime) writeIntoTheTurn(taskRunID string, eve
 	}
 	connectorRuntime.taskRunService.AppendTaskEvent(taskRunID, agentcontract.TaskEventTaskSteerRequested, agentruntime.MarshalBody(map[string]string{
 		"messageID":   event.MessageID,
-		"instruction": textWithAttachments(event),
+		"instruction": steeringInstructionOf(event),
 	}))
 }
 
@@ -76,6 +76,13 @@ func (connectorRuntime *ConnectorRuntime) wasWrittenIntoTheTurn(taskRunID string
 	return slices.ContainsFunc(connectorRuntime.taskRunService.ListTaskEvent(taskRunID), func(taskEvent agentcontract.TaskEvent) bool {
 		return taskEvent.Name == agentcontract.TaskEventTaskSteerRequested && messageNamedBy(taskEvent) == messageID
 	})
+}
+
+func steeringInstructionOf(event PlatformInboundEvent) string {
+	if !event.Context.IsRequestTranscribed {
+		return textWithAttachments(event)
+	}
+	return textWithAttachments(event) + "\n\n" + agentcontract.TranscribedRequestGuidance
 }
 
 func textWithAttachments(event PlatformInboundEvent) string {
