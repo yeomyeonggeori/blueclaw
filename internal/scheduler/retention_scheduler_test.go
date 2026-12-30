@@ -46,3 +46,23 @@ func TestTaskRetentionSweeperSweepOnceRemovesCompletedAndKeepsRunning(t *testing
 		t.Error("expected completed run to be removed by sweep")
 	}
 }
+
+type endedRunForgetterFake struct {
+	sweeps int
+}
+
+func (forgetter *endedRunForgetterFake) ForgetEndedRuns() (int64, error) {
+	forgetter.sweeps++
+	return 0, nil
+}
+
+func TestTaskRetentionSweeperForgetsTheRunsThatEndedSinceTheirToolWasDisconnected(t *testing.T) {
+	forgetter := &endedRunForgetterFake{}
+	sweeper := TaskRetentionSweeper{TaskRunService: task.NewTaskRunService(task.NewTaskEventService()), EndedRunForgetter: forgetter}
+
+	sweeper.SweepOnce(time.Now())
+
+	if forgetter.sweeps != 1 {
+		t.Fatalf("one sweep asked %d times", forgetter.sweeps)
+	}
+}

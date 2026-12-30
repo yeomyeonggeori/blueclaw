@@ -17,6 +17,11 @@ const (
 	TaskEventLaunchOrigin        = "blueclaw.launch.origin"
 	TaskEventSteerPrompted       = "blueclaw.steer.prompted"
 
+	TaskEventRetryRequested = "task.retry_requested"
+	TaskEventRetrySource    = "task.retry_source"
+
+	TaskEventToolResultsForgotten = "blueclaw.tool_results.forgotten"
+
 	TaskEventConnectorFilesUndelivered     = "blueclaw.connector.files_undelivered"
 	TaskEventConnectorStopOutboxSuppressed = "blueclaw.connector.stop_outbox_suppressed"
 )

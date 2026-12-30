@@ -187,7 +187,8 @@
         "blueclaw.launch.limit_stop",
         "blueclaw.launch.origin",
         "blueclaw.steer.prompted",
-        "blueclaw.task.execution_duration"
+        "blueclaw.task.execution_duration",
+        "blueclaw.tool_results.forgotten"
       ],
       "type": "string"
     },

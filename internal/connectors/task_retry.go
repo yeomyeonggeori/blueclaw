@@ -16,11 +16,6 @@ var (
 	ErrTaskRetryUnavailable = errors.New("task retry is unavailable")
 )
 
-const (
-	taskRetryRequestedEvent = "task.retry_requested"
-	taskRetrySourceEvent    = "task.retry_source"
-)
-
 func (connectorRuntime *ConnectorRuntime) RetryTaskRun(ctx context.Context, sourceTaskRunID string) (task.TaskRun, error) {
 	connectorRuntime.retryMutex.Lock()
 	defer connectorRuntime.retryMutex.Unlock()
@@ -70,7 +65,7 @@ func (connectorRuntime *ConnectorRuntime) RetryTaskRun(ctx context.Context, sour
 	if errorValue != nil {
 		return task.TaskRun{}, errorValue
 	}
-	if _, errorValue = connectorRuntime.taskRunService.AppendTaskEventWithError(sourceTaskRun.TaskRunID, taskRetryRequestedEvent, string(retryRequestBody)); errorValue != nil {
+	if _, errorValue = connectorRuntime.taskRunService.AppendTaskEventWithError(sourceTaskRun.TaskRunID, task.TaskEventRetryRequested, string(retryRequestBody)); errorValue != nil {
 		_, _ = connectorRuntime.taskRunService.FailTaskRun(childTaskRun.TaskRunID, "could not record retry source: "+errorValue.Error())
 		return task.TaskRun{}, errorValue
 	}
@@ -80,7 +75,7 @@ func (connectorRuntime *ConnectorRuntime) RetryTaskRun(ctx context.Context, sour
 func (connectorRuntime *ConnectorRuntime) enqueueTaskRetry(sourceTaskRun task.TaskRun, childTaskRun task.TaskRun, launchContext interruptedTaskLaunchContext) error {
 	if !hasTaskRetrySource(connectorRuntime.taskRunService.ListTaskEvent(childTaskRun.TaskRunID), sourceTaskRun.TaskRunID) {
 		body := agentruntime.MarshalBody(TaskRetryReference{SourceTaskRunID: sourceTaskRun.TaskRunID})
-		if _, errorValue := connectorRuntime.taskRunService.AppendTaskEventWithError(childTaskRun.TaskRunID, taskRetrySourceEvent, body); errorValue != nil {
+		if _, errorValue := connectorRuntime.taskRunService.AppendTaskEventWithError(childTaskRun.TaskRunID, task.TaskEventRetrySource, body); errorValue != nil {
 			return errorValue
 		}
 	}
@@ -94,7 +89,7 @@ func (connectorRuntime *ConnectorRuntime) enqueueTaskRetry(sourceTaskRun task.Ta
 func hasTaskRetrySource(events []task.TaskEvent, sourceTaskRunID string) bool {
 	for _, event := range events {
 		var reference TaskRetryReference
-		if event.Name == taskRetrySourceEvent && json.Unmarshal([]byte(event.Body), &reference) == nil && reference.SourceTaskRunID == sourceTaskRunID {
+		if event.Name == task.TaskEventRetrySource && json.Unmarshal([]byte(event.Body), &reference) == nil && reference.SourceTaskRunID == sourceTaskRunID {
 			return true
 		}
 	}
@@ -103,7 +98,7 @@ func hasTaskRetrySource(events []task.TaskEvent, sourceTaskRunID string) bool {
 
 func retryChildForSource(events []task.TaskEvent, service *task.TaskRunService) (task.TaskRun, bool) {
 	for _, event := range events {
-		if event.Name != taskRetryRequestedEvent {
+		if event.Name != task.TaskEventRetryRequested {
 			continue
 		}
 		var reference TaskRetryReference
@@ -186,7 +181,7 @@ func (connectorRuntime *ConnectorRuntime) pendingRetrySource(events []task.TaskE
 	}
 	for _, event := range events {
 		var reference TaskRetryReference
-		if event.Name == taskRetrySourceEvent && json.Unmarshal([]byte(event.Body), &reference) == nil {
+		if event.Name == task.TaskEventRetrySource && json.Unmarshal([]byte(event.Body), &reference) == nil {
 			return connectorRuntime.taskRunService.FindTaskRun(reference.SourceTaskRunID)
 		}
 	}

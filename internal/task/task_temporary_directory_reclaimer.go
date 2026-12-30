@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
 )
@@ -33,8 +34,12 @@ func (reclaimer TaskTemporaryDirectoryReclaimer) Observe(taskRun TaskRun) {
 		"error", errorValue)
 }
 
+func EndedStatuses() []string {
+	return []string{string(TaskStatusCompleted), string(TaskStatusFailed), string(TaskStatusCancelled)}
+}
+
 func taskRunHasEnded(status TaskStatus) bool {
-	return status == TaskStatusCompleted || status == TaskStatusFailed || status == TaskStatusCancelled
+	return slices.Contains(EndedStatuses(), string(status))
 }
 
 func (reclaimer TaskTemporaryDirectoryReclaimer) activeLogger() *slog.Logger {

@@ -16,11 +16,16 @@ type LLMCallPruner interface {
 	DeleteUnreferencedLedgerParts() (int64, error)
 }
 
+type EndedRunForgetter interface {
+	ForgetEndedRuns() (int64, error)
+}
+
 type TaskRetentionSweeper struct {
 	TaskRunService               *task.TaskRunService
 	TaskEventService             *task.TaskEventService
 	TaskStepService              *task.TaskStepService
 	TaskArtifactService          *task.TaskArtifactService
+	EndedRunForgetter            EndedRunForgetter
 	LLMCallPruner                LLMCallPruner
 	Logger                       *slog.Logger
 	RetentionDays                int
@@ -58,8 +63,23 @@ func (sweeper TaskRetentionSweeper) SweepOnce(now time.Time) int {
 	if len(prunedIDs) > 0 {
 		sweeper.logger().Info("task_retention.swept", "count", len(prunedIDs))
 	}
+	sweeper.forgetEndedRuns()
 	sweeper.pruneLLMCalls(now)
 	return len(prunedIDs)
+}
+
+func (sweeper TaskRetentionSweeper) forgetEndedRuns() {
+	if sweeper.EndedRunForgetter == nil {
+		return
+	}
+	forgottenEventCount, errorValue := sweeper.EndedRunForgetter.ForgetEndedRuns()
+	if errorValue != nil {
+		sweeper.logger().Warn("tool_result_forgetting.sweep_failed", "error", errorValue.Error())
+		return
+	}
+	if forgottenEventCount > 0 {
+		sweeper.logger().Info("tool_result_forgetting.swept", "events", forgottenEventCount)
+	}
 }
 
 func (sweeper TaskRetentionSweeper) pruneLLMCalls(now time.Time) {
