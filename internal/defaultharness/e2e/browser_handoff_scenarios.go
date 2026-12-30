@@ -23,7 +23,7 @@ func BrowserHandoffScenario(artifactDirectoryPath string) VirtualSessionScenario
 			RouterRequiredEvidence: browserToolNames,
 			ActionResponses: []string{
 				actionCallTool("browser_act", `{"commands":[["open","https://portal.example.com/invoices"]]}`),
-				actionCallTool("browser_handoff", `{"step":"sign in to the vendor portal"}`),
+				actionCallTool("browser_handoff", `{"because":"sign_in","step":"sign in to the vendor portal"}`),
 			},
 			ExpectedEventCounts: []VirtualEventCount{
 				{Name: agentcontract.TaskEventApprovalHoldOpened, BodyFragment: `"handoffID":"` + virtualHandoffID + `"`, Count: 1},
