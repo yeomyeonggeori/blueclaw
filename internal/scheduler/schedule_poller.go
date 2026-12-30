@@ -247,12 +247,11 @@ func (schedulePoller SchedulePoller) occurrenceToldByItsNotice(schedule task.Sch
 
 func hasConcludedWithoutCompleting(result agentruntime.ScheduleRunResult) bool {
 	status := result.LaunchResult.TurnResult.TaskRun.Status
-	return status != task.TaskStatusCompleted && !taskStatusRequiresInteraction(status)
+	return status != task.TaskStatusCompleted && !status.IsAwaitingAnAnswer()
 }
 
 func isParkedOnItsQuestion(result agentruntime.ScheduleRunResult) bool {
-	status := result.LaunchResult.TurnResult.TaskRun.Status
-	return status == task.TaskStatusWaitingApproval || status == task.TaskStatusWaitingUserInput
+	return result.LaunchResult.TurnResult.TaskRun.Status.IsAwaitingAnAnswer()
 }
 
 func (schedulePoller SchedulePoller) scheduleRunRequestFor(schedule task.Schedule, referenceTime time.Time) agentruntime.ScheduleRunRequest {
@@ -284,16 +283,6 @@ func (schedulePoller SchedulePoller) executeAgentSchedule(ctx context.Context, s
 	}
 	reply, errorValue := scheduledTaskReply(result)
 	if errorValue != nil {
-		var terminalError scheduleTerminalError
-		if errors.As(errorValue, &terminalError) {
-			terminalErrorMessage := errorValue.Error()
-			if schedulePoller.TaskRunService == nil {
-				return scheduleExecutionResult{}, errors.New("task run service is unavailable while recording scheduled interaction")
-			}
-			if _, failError := schedulePoller.TaskRunService.FailTaskRun(result.LaunchResult.TurnResult.TaskRun.TaskRunID, terminalErrorMessage); failError != nil {
-				return scheduleExecutionResult{}, failError
-			}
-		}
 		return scheduleExecutionResult{}, errorValue
 	}
 	return scheduleExecutionResult{
@@ -411,22 +400,10 @@ func scheduleDeliveryDeduplicationKey(schedule task.Schedule) string {
 func scheduledTaskReply(result agentruntime.ScheduleRunResult) (connectors.OutboundReply, error) {
 	turnResult := result.LaunchResult.TurnResult
 	reply := strings.TrimSpace(turnResult.FinishMessage)
-	if turnResult.TaskRun.Status != task.TaskStatusCompleted {
-		return connectors.OutboundReply{}, scheduledRunNotCompleted(turnResult)
-	}
 	if reply == "" {
 		return connectors.OutboundReply{}, errors.New("scheduled task completed without a reply")
 	}
 	return connectors.OutboundReply{Message: reply, TaskRunID: turnResult.TaskRun.TaskRunID, ReplyKind: "success", Attachments: turnResult.Attachments}, nil
-}
-
-func scheduledRunNotCompleted(turnResult agentcontract.AgentTurnResult) error {
-	reason := strings.TrimSpace(turnResult.TaskRun.FailureReason)
-	if reason != "" {
-		reason = " reason=" + reason
-	}
-	message := "scheduled task did not complete: taskRunID=" + turnResult.TaskRun.TaskRunID + " status=" + string(turnResult.TaskRun.Status) + reason
-	return scheduleTerminalError{message: message}
 }
 
 func (schedulePoller SchedulePoller) hasActiveScheduleRun(schedule task.Schedule) bool {
@@ -439,7 +416,7 @@ func (schedulePoller SchedulePoller) hasActiveScheduleRun(schedule task.Schedule
 			continue
 		}
 		switch taskRun.Status {
-		case task.TaskStatusPlanned, task.TaskStatusRunning, task.TaskStatusWaitingApproval, task.TaskStatusWaitingUserInput, task.TaskStatusBlocked:
+		case task.TaskStatusPlanned, task.TaskStatusRunning, task.TaskStatusWaitingApproval, task.TaskStatusWaitingUserInput:
 			return true
 		}
 	}
@@ -550,8 +527,4 @@ func (schedulePoller SchedulePoller) logger() *slog.Logger {
 		return schedulePoller.Logger
 	}
 	return slog.Default()
-}
-
-func taskStatusRequiresInteraction(status task.TaskStatus) bool {
-	return status == task.TaskStatusWaitingApproval || status == task.TaskStatusWaitingUserInput || status == task.TaskStatusBlocked
 }
