@@ -25,6 +25,10 @@ var (
 		agentcontract.TaskEventAgentReplySent,
 		agentcontract.TaskEventConnectorReplySent,
 	}
+	eventsOfWhoAskedToReadIt = []string{
+		TaskEventRunContentRequested,
+		TaskEventRunContentAnswered,
+	}
 	eventsOfHowARunEnded = []string{
 		agentcontract.TaskEventTaskRunning,
 		agentcontract.TaskEventTaskCompleted,
@@ -35,5 +39,5 @@ var (
 )
 
 func EventsAForgottenRunKeeps() []string {
-	return slices.Concat(eventsOfWhereARunCameFrom, eventsOfWhatThePersonWrote, eventsOfWhatTheAgentSaid, eventsOfHowARunEnded)
+	return slices.Concat(eventsOfWhereARunCameFrom, eventsOfWhatThePersonWrote, eventsOfWhatTheAgentSaid, eventsOfWhoAskedToReadIt, eventsOfHowARunEnded)
 }

@@ -9,10 +9,12 @@ import (
 
 type LLMCallExchangeRepository interface {
 	FindLLMCallExchange(llmCallID string) (llmexchange.Exchange, bool, error)
+	FindLLMCallTaskRunID(llmCallID string) (string, error)
 }
 
 type LLMCallExchangeHandler struct {
 	Repository LLMCallExchangeRepository
+	Guard      RunContentGuard
 }
 
 func (handler LLMCallExchangeHandler) HandleGet(responseWriter http.ResponseWriter, request *http.Request) {
@@ -23,6 +25,10 @@ func (handler LLMCallExchangeHandler) HandleGet(responseWriter http.ResponseWrit
 	llmCallID := strings.TrimSpace(request.URL.Query().Get("id"))
 	if llmCallID == "" {
 		http.Error(responseWriter, "id is required", http.StatusBadRequest)
+		return
+	}
+	isAllowed, errorValue := handler.Guard.allows(request, func() (string, error) { return handler.Repository.FindLLMCallTaskRunID(llmCallID) })
+	if refuseUnlessAllowed(responseWriter, isAllowed, errorValue) {
 		return
 	}
 	exchange, isFound, errorValue := handler.Repository.FindLLMCallExchange(llmCallID)

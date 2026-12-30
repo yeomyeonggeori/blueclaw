@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
+	"github.com/yeomyeonggeori/blueclaw/internal/identity"
 )
 
 type ConnectorEventDiagnosticRepository interface {
@@ -14,7 +15,8 @@ type ConnectorEventDiagnosticRepository interface {
 }
 
 type ConnectorEventDiagnosticHandler struct {
-	Repository ConnectorEventDiagnosticRepository
+	Repository      ConnectorEventDiagnosticRepository
+	IdentityService *identity.IdentityService
 }
 
 func (handler ConnectorEventDiagnosticHandler) HandleList(responseWriter http.ResponseWriter, request *http.Request) {
@@ -27,7 +29,26 @@ func (handler ConnectorEventDiagnosticHandler) HandleList(responseWriter http.Re
 		http.Error(responseWriter, errorValue.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(responseWriter, http.StatusOK, diagnostics)
+	writeJSON(responseWriter, http.StatusOK, handler.visibleTo(viewerNamedBy(request, handler.IdentityService), diagnostics))
+}
+
+func (handler ConnectorEventDiagnosticHandler) visibleTo(viewer runViewer, diagnostics []connectors.EventDiagnostic) []connectors.EventDiagnostic {
+	visible := make([]connectors.EventDiagnostic, len(diagnostics))
+	for index, diagnostic := range diagnostics {
+		visible[index] = diagnostic
+		if !viewer.isHost && !handler.isSentBy(viewer, diagnostic) {
+			visible[index] = diagnostic.WithoutContent()
+		}
+	}
+	return visible
+}
+
+func (handler ConnectorEventDiagnosticHandler) isSentBy(viewer runViewer, diagnostic connectors.EventDiagnostic) bool {
+	if viewer.personID == "" {
+		return false
+	}
+	senderPersonID, isKnown := handler.IdentityService.ResolvePersonIDByPlatformAccount(diagnostic.Platform, diagnostic.SenderID)
+	return isKnown && senderPersonID == viewer.personID
 }
 
 func connectorEventDiagnosticFilter(request *http.Request) connectors.EventDiagnosticFilter {

@@ -67,6 +67,10 @@ func (taskEventRepository TaskEventRepository) FindPartedTaskEventDocument(taskE
 	return document, errorValue == nil, errorValue
 }
 
+func (taskEventRepository TaskEventRepository) FindTaskEventTaskRunID(taskEventID string) (string, error) {
+	return findTaskRunID(taskEventRepository.database, `SELECT task_run_id FROM task_event WHERE task_event_id = $1`, taskEventID)
+}
+
 func (taskEventRepository TaskEventRepository) ListTaskEvent(taskRunID string) ([]task.TaskEvent, error) {
 	rows, errorValue := taskEventRepository.database.SQL.QueryContext(context.Background(), `
 SELECT task_event_id, task_run_id, name, body, created_at

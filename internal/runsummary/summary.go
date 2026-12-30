@@ -33,6 +33,19 @@ func OfEvents(events []agentcontract.TaskEvent) []agentcontract.TaskEvent {
 	return summarized
 }
 
+func ForAnotherPerson(events []agentcontract.TaskEvent) []agentcontract.TaskEvent {
+	visible := OfEvents(events)
+	for index, event := range visible {
+		switch {
+		case slices.Contains(task.EventsAForgottenRunKeeps(), event.Name):
+			visible[index].Body = "{}"
+		case isToolEvent(event.Name, agentcontract.ToolTaskEventResultSuffix):
+			visible[index].Body = marshal(agentcontract.ToolCallRecordOf[agentcontract.ToolCallResult](event.Body))
+		}
+	}
+	return visible
+}
+
 func OfArtifacts(artifacts []task.TaskArtifact) []task.TaskArtifact {
 	summarized := []task.TaskArtifact{}
 	for _, stored := range artifacts {

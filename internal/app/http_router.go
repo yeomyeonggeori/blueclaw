@@ -48,9 +48,9 @@ func newRouterDependencies(components applicationComponents) httpserver.RouterDe
 			TaskRunService: services.taskRunService,
 		},
 		ScheduleHandler:       newScheduleHandler(runtimeConfiguration, services, directory),
-		ConnectorDiagnostics:  adminapi.ConnectorEventDiagnosticHandler{Repository: services.repositories.connectorEventDiagnostic},
-		LLMCallExchange:       llmCallExchangeHandler(services.repositories.llmCall),
-		TurnInput:             turnInputHandler(services.repositories.taskEvent),
+		ConnectorDiagnostics:  adminapi.ConnectorEventDiagnosticHandler{Repository: services.repositories.connectorEventDiagnostic, IdentityService: directory.identityService},
+		LLMCallExchange:       llmCallExchangeHandler(services.repositories.llmCall, runContentGuard(services, directory)),
+		TurnInput:             turnInputHandler(services.repositories.taskEvent, runContentGuard(services, directory)),
 		ConversationReset:     adminapi.ConversationResetHandler{Repository: services.repositories.conversationReset},
 		MemoryHandler:         adminapi.MemoryHandler{Stores: components.memory.stores, IdentityService: directory.identityService},
 		BackupHandler:         adminapi.BackupHandler{Coordinator: components.backupCoordinator},
@@ -209,16 +209,20 @@ func newScheduleHandler(runtimeConfiguration config.RuntimeConfiguration, servic
 	}
 }
 
-func llmCallExchangeHandler(repository *postgres.LLMCallRepository) adminapi.LLMCallExchangeHandler {
+func runContentGuard(services taskServices, directory identityDirectory) adminapi.RunContentGuard {
+	return adminapi.RunContentGuard{TaskRunService: services.taskRunService, TaskEventService: services.taskEventService, IdentityService: directory.identityService}
+}
+
+func llmCallExchangeHandler(repository *postgres.LLMCallRepository, guard adminapi.RunContentGuard) adminapi.LLMCallExchangeHandler {
 	if repository == nil {
 		return adminapi.LLMCallExchangeHandler{}
 	}
-	return adminapi.LLMCallExchangeHandler{Repository: repository}
+	return adminapi.LLMCallExchangeHandler{Repository: repository, Guard: guard}
 }
 
-func turnInputHandler(repository *postgres.TaskEventRepository) adminapi.TurnInputHandler {
+func turnInputHandler(repository *postgres.TaskEventRepository, guard adminapi.RunContentGuard) adminapi.TurnInputHandler {
 	if repository == nil {
 		return adminapi.TurnInputHandler{}
 	}
-	return adminapi.TurnInputHandler{Repository: repository}
+	return adminapi.TurnInputHandler{Repository: repository, Guard: guard}
 }
