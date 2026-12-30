@@ -211,6 +211,24 @@ func TestRecallAsksTheSourceForWhatItsIndexRanksNear(t *testing.T) {
 	}
 }
 
+func TestRecallStillAsksTheSourceWhenItsIndexIsLate(t *testing.T) {
+	standIn := &recordCatalogStandIn{answered: mcp.ToolResult{StructuredContent: json.RawMessage(recalledDocument)}}
+	toolCatalogBuilder, request := recallingThroughAnIndex(t, standIn)
+	toolCatalogBuilder.UseMemoryStores(memorytest.OpenEmbeddingWith(t, &memorytest.LateQueryEmbedder{}), nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	recall := toolCatalogBuilder.recallFromTheRecord(ctx, request, rentQuestion, recallReachAtLaunch)
+	waitForRecordIndexRefresh(t, toolCatalogBuilder)
+
+	if len(recall.Facts) != 1 || recall.Facts[0].FactID != "document-1" {
+		t.Fatalf("a late index cost the recall what the source answers: %+v", recall)
+	}
+	if len(recall.Failures) != 1 || !strings.Contains(recall.Failures[0], "deadline exceeded") {
+		t.Fatalf("expected the late index named, got %v", recall.Failures)
+	}
+}
+
 func TestRecordIndexListsOnlyWhatChangedSinceItsLastListing(t *testing.T) {
 	standIn := &recordCatalogStandIn{
 		answered: mcp.ToolResult{StructuredContent: json.RawMessage(recalledDocument)},

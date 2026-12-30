@@ -524,22 +524,23 @@ func memoriesIn(ctx context.Context, path string, configuration bluememo.Configu
 }
 
 // readAs embeds the query once, because the service holds the credentials for
-// that, and reads the stack under the reader's own POSIX identity.
+// that, and reads the stack under the reader's own POSIX identity. Without a
+// vector the read ranks by wording alone and says why.
 func (stores *Stores) readAs(ctx context.Context, personAccess policy.PersonAccess, scopes []Scope, query string, limit int) (ReadResult, error) {
-	vector, errorValue := stores.configuration.Embedder.EmbedQuery(ctx, query)
-	if errorValue != nil {
-		return ReadResult{}, fmt.Errorf("embed the recall query: %w", errorValue)
-	}
 	paths := make([]string, len(scopes))
 	for index, scope := range scopes {
-		if paths[index], errorValue = stores.Path(scope); errorValue != nil {
+		path, errorValue := stores.Path(scope)
+		if errorValue != nil {
 			return ReadResult{}, errorValue
 		}
+		paths[index] = path
 	}
+	vector, vectorFailure := stores.queryVector(ctx, query)
 	request, errorValue := json.Marshal(ReadRequest{
 		StorePaths:     paths,
 		Query:          query,
 		QueryVector:    vector,
+		VectorFailure:  vectorFailure,
 		EmbeddingModel: stores.configuration.EmbeddingModel,
 		Limit:          limit,
 		LaneDepth:      stores.configuration.LaneDepth,
@@ -560,6 +561,16 @@ func (stores *Stores) readAs(ctx context.Context, personAccess policy.PersonAcce
 		return ReadResult{}, fmt.Errorf("find the binary that serves a read: %w", errorValue)
 	}
 	return runRead(ctx, actor, executablePath, request, len(paths))
+}
+
+func (stores *Stores) queryVector(ctx context.Context, query string) ([]float32, string) {
+	embedding, cancel := WithinHalfTheTimeLeft(ctx)
+	defer cancel()
+	vector, errorValue := stores.configuration.Embedder.EmbedQuery(embedding, query)
+	if errorValue != nil {
+		return nil, errorValue.Error()
+	}
+	return vector, ""
 }
 
 func runRead(ctx context.Context, actor security.WorkspaceActor, executablePath string, request []byte, layerCount int) (ReadResult, error) {

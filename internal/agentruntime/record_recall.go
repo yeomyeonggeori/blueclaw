@@ -82,7 +82,9 @@ func (toolCatalogBuilder *ToolCatalogBuilder) recordCandidates(ctx context.Conte
 	if toolCatalogBuilder.memoryStores == nil {
 		return nil, nil
 	}
-	rises, errorValue := toolCatalogBuilder.memoryStores.RecordIndex().Nearest(ctx, source, query, float64(reach), recordCandidateLimit)
+	ranking, cancel := memory.WithinHalfTheTimeLeft(ctx)
+	defer cancel()
+	rises, errorValue := toolCatalogBuilder.memoryStores.RecordIndex().Nearest(ranking, source, query, float64(reach), recordCandidateLimit)
 	if errorValue != nil {
 		return nil, errorValue
 	}
