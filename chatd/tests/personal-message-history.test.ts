@@ -192,6 +192,15 @@ test("a raw reason reads back with why the model failed", async () => {
 	expect(page.messages[0]).toMatchObject({ isFailure: true, isRawFailure: true, failureCause: "administrator" });
 });
 
+test("an answer from the words-only model reads back as one, with why it was asked", async () => {
+	const answered: BuzzEvent = { ...messageAt(0), tags: [["h", CHANNEL], ["reply-kind", "error"], ["failure-text", "words-only", "usage_limit"]] };
+
+	const page = await channelMessagePageOf(relayHolding([answered]), CHANNEL, 1);
+
+	expect(page.messages[0]).toMatchObject({ isFailure: true, isWordsOnlyAnswer: true, failureCause: "usage_limit" });
+	expect(page.messages[0]?.isRawFailure).toBeUndefined();
+});
+
 test("recording a resolution leaves the question's words and mentions as they were", async () => {
 	const named = "e".repeat(64);
 	const question: BuzzEvent = { ...questionFromTheAgent(), tags: [...questionFromTheAgent().tags, ["p", named]] };

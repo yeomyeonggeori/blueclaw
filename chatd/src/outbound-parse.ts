@@ -134,6 +134,7 @@ export function parseReplySendRequest(value: unknown): ReplySendRequest {
 		interaction: interactionValue === undefined ? undefined : parseAskInteraction(interactionValue),
 		isError: hasFailureNotice(record.failureNotice),
 		isRawFailure: record.isRawFailure === true,
+		isWordsOnlyAnswer: record.isWordsOnlyAnswer === true,
 		failureCause: failureCauseOf(record.failureNotice),
 	};
 }

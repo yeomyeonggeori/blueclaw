@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/wordsonly"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
@@ -43,6 +44,7 @@ type ReplyFacts struct {
 	IsRawFailure    bool                          `json:"isRawFailure,omitempty"`
 	Interaction     *AskInteraction               `json:"interaction,omitempty"`
 
+	IsWordsOnlyAnswer  bool     `json:"isWordsOnlyAnswer,omitempty"`
 	AnsweredMessageIDs []string `json:"answeredMessageIDs,omitempty"`
 }
 
@@ -57,6 +59,7 @@ func FactsOfReply(reply OutboundReply) ReplyFacts {
 		IsRawFailure:    isRawFailureNotice(reply.FailureNotice),
 		Interaction:     reply.Interaction,
 
+		IsWordsOnlyAnswer:  wordsonly.IsAnswer(reply.FailureNotice),
 		AnsweredMessageIDs: reply.AnsweredMessageIDs,
 	}
 }

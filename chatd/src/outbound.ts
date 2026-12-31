@@ -88,7 +88,7 @@ import {
 	TargetIsChannelOwner,
 } from "./adapters/buzz/user-channels.ts";
 import { askKindOf, askTags } from "./adapters/buzz/ask-tags.ts";
-import { answersTags, rawFailureTag, replyKindTag } from "./event-tags.ts";
+import { answersTags, rawFailureTag, replyKindTag, wordsOnlyAnswerTag } from "./event-tags.ts";
 import type {
 	AgentPartDocument,
 	AskInteractionDocument,
@@ -315,6 +315,7 @@ function replyKindTagsFor(adapter: PlatformChatAdapter, requestDocument: ReplySe
 	if (!(adapter instanceof BuzzAdapter)) return [];
 	if (requestDocument.replyKind === "progress" || requestDocument.replyKind === "checkpoint") return [replyKindTag(requestDocument.replyKind)];
 	if (requestDocument.isRawFailure) return [replyKindTag("error"), rawFailureTag(requestDocument.failureCause)];
+	if (requestDocument.isWordsOnlyAnswer) return [replyKindTag("error"), wordsOnlyAnswerTag(requestDocument.failureCause)];
 	if (requestDocument.isError) return [replyKindTag("error")];
 	return [];
 }

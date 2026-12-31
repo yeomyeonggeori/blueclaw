@@ -10,6 +10,7 @@ import (
 
 	"github.com/yeomyeonggeori/blueclaw/internal/callrecord"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
+	"github.com/yeomyeonggeori/blueclaw/internal/wordsonly"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
@@ -52,6 +53,74 @@ func TestAFailureNoticeSaysTheMemberReachedTheirCreditLimit(t *testing.T) {
 
 	if turnResult.FailureNotice.Cause != agentcontract.FailureCauseUsageLimit {
 		t.Fatalf("expected the notice to say the member's usage limit was reached, got %+v", turnResult.FailureNotice)
+	}
+}
+
+type scriptedAnswerer struct {
+	outcome wordsonly.Outcome
+	isAsked bool
+}
+
+func (scripted *scriptedAnswerer) Answer(context.Context, agentcontract.AgentTurnRequest) wordsonly.Outcome {
+	scripted.isAsked = true
+	return scripted.outcome
+}
+
+func refusedWith(refusal string) error {
+	return model.AnsweredEndpointError(http.StatusPaymentRequired, []byte(`{"error":"`+refusal+`"}`), errors.New("decisions endpoint answered 402 Payment Required: "+refusal))
+}
+
+func completedWith(answerer *scriptedAnswerer, taskRunService *task.TaskRunService, request agentcontract.AgentTurnRequest, failure error) agentcontract.AgentTurnResult {
+	completer := NewCompleter(taskRunService, nil)
+	completer.UseWordsOnlyAnswerer(answerer)
+	return completer.CompleteLaunchFailure(context.Background(), request, "launch", "agent_turn", failure)
+}
+
+func TestAMemberPastTheirLimitIsAnsweredInWordsAndStillToldWhy(t *testing.T) {
+	answerer := &scriptedAnswerer{outcome: wordsonly.Outcome{Where: "reply", Answer: "Thank you."}}
+
+	turnResult := completedWith(answerer, task.NewTaskRunService(task.NewTaskEventService()), agentcontract.AgentTurnRequest{Prompt: "영어로: 감사합니다"}, refusedWith("usage_limit"))
+
+	if turnResult.FailureNotice.SendableMessage() != "Thank you." || !wordsonly.IsAnswer(turnResult.FailureNotice) {
+		t.Fatalf("expected the words-only answer, got %+v", turnResult.FailureNotice)
+	}
+	if turnResult.FailureNotice.Cause != agentcontract.FailureCauseUsageLimit || turnResult.TaskRun.Status != agentcontract.TaskStatusFailed {
+		t.Fatalf("the answer hides that the limit was reached: %+v", turnResult)
+	}
+}
+
+func TestARequestWordsCannotFinishKeepsTheOrdinaryNotice(t *testing.T) {
+	answerer := &scriptedAnswerer{outcome: wordsonly.Outcome{Where: "outside"}}
+
+	turnResult := completedWith(answerer, task.NewTaskRunService(task.NewTaskEventService()), agentcontract.AgentTurnRequest{Prompt: "메일 보내줘"}, refusedWith("usage_limit"))
+
+	if wordsonly.IsAnswer(turnResult.FailureNotice) || turnResult.FailureNotice.Cause != agentcontract.FailureCauseUsageLimit {
+		t.Fatalf("expected the ordinary limit notice, got %+v", turnResult.FailureNotice)
+	}
+}
+
+func TestOnlyAMembersOwnLimitIsAnsweredInWords(t *testing.T) {
+	for name, failure := range map[string]error{
+		"the company's credits ran out": refusedWith("no_credits"),
+		"the endpoint is down":          model.AnsweredEndpointError(http.StatusBadGateway, nil, errors.New("502")),
+	} {
+		answerer := &scriptedAnswerer{outcome: wordsonly.Outcome{Answer: "안녕하세요."}}
+		if completedWith(answerer, task.NewTaskRunService(task.NewTaskEventService()), agentcontract.AgentTurnRequest{Prompt: "안녕"}, failure); answerer.isAsked {
+			t.Errorf("a small model answered because %s", name)
+		}
+	}
+}
+
+func TestARunThatAlreadyChangedSomethingIsNotSummedUpByASmallModel(t *testing.T) {
+	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
+	taskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "플러그인 깔아줘")
+	callrecord.Start(taskRunService, taskRun.TaskRunID, toolcontract.ToolDescriptor{Name: "plugin_add", SideEffectClass: toolcontract.ToolSideEffectWorkspaceWrite}, nil).Finish(toolcontract.ToolSuccess("google-workspace 0.1.0"), nil)
+	answerer := &scriptedAnswerer{outcome: wordsonly.Outcome{Answer: "못 했습니다."}}
+
+	completedWith(answerer, taskRunService, agentcontract.AgentTurnRequest{ExistingTaskRunID: taskRun.TaskRunID, IsTaskRunOpenedForThisTurn: true, Prompt: taskRun.Prompt}, refusedWith("usage_limit"))
+
+	if answerer.isAsked {
+		t.Fatal("a small model was asked to speak for a run that had already installed a plugin")
 	}
 }
 

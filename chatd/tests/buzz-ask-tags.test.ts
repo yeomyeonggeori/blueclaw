@@ -175,6 +175,17 @@ describe("a failure notice the agent sends on Buzz", () => {
 
 		expect(published[0]?.tags).toContainEqual(["failure-text", "raw", "transient"]);
 	});
+
+	test("says when the text is an answer from the words-only model, and why it was asked", async () => {
+		const { adapter, published } = buzzAdapterOverFakeRelay();
+		const target = adapter.encodeThreadId({ channelId: CHANNEL });
+		const answer = "영업이익은 영업으로 번 돈입니다.";
+
+		await callBuzz(adapter, "reply.send", { replyTargetID: target, message: answer, failureNotice: { message: answer, cause: "usage_limit" }, isWordsOnlyAnswer: true });
+
+		expect(published[0]?.tags).toContainEqual(["reply-kind", "error"]);
+		expect(published[0]?.tags).toContainEqual(["failure-text", "words-only", "usage_limit"]);
+	});
 });
 
 describe("interaction.resolve", () => {

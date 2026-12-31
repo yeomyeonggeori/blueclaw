@@ -1,5 +1,7 @@
 const REPLY_KIND_TAG = "reply-kind";
-const RAW_FAILURE_TAG = ["failure-text", "raw"];
+const FAILURE_TEXT_TAG = "failure-text";
+const RAW_REASON = "raw";
+const WORDS_ONLY_ANSWER = "words-only";
 const ANSWERS_TAG = "answers";
 const TYPING_STOPPED_TAG = ["typing", "stopped"];
 
@@ -38,14 +40,25 @@ export function saysTypingStopped(tags: string[][]): boolean {
 	return tags.some((tag) => tag[0] === TYPING_STOPPED_TAG[0] && tag[1] === TYPING_STOPPED_TAG[1]);
 }
 
-export type RawFailure = { isRawFailure?: true; failureCause?: string };
+export type FailureText = { isRawFailure?: true; isWordsOnlyAnswer?: true; failureCause?: string };
 
 export function rawFailureTag(cause: string | undefined): string[] {
-	return cause ? [...RAW_FAILURE_TAG, cause] : [...RAW_FAILURE_TAG];
+	return failureTextTag(RAW_REASON, cause);
 }
 
-export function rawFailureOf(tags: string[][]): RawFailure {
-	const tag = tags.find((candidate) => candidate[0] === RAW_FAILURE_TAG[0] && candidate[1] === RAW_FAILURE_TAG[1]);
-	if (!tag) return {};
-	return tag[2] ? { isRawFailure: true, failureCause: tag[2] } : { isRawFailure: true };
+export function wordsOnlyAnswerTag(cause: string | undefined): string[] {
+	return failureTextTag(WORDS_ONLY_ANSWER, cause);
+}
+
+function failureTextTag(kind: string, cause: string | undefined): string[] {
+	return cause ? [FAILURE_TEXT_TAG, kind, cause] : [FAILURE_TEXT_TAG, kind];
+}
+
+export function failureTextOf(tags: string[][]): FailureText {
+	const [, kind, cause] = tags.find((tag) => tag[0] === FAILURE_TEXT_TAG) ?? [];
+	if (kind !== RAW_REASON && kind !== WORDS_ONLY_ANSWER) return {};
+	return {
+		...(kind === RAW_REASON ? { isRawFailure: true } : { isWordsOnlyAnswer: true }),
+		...(cause && { failureCause: cause }),
+	};
 }

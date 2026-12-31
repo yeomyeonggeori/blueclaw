@@ -7,6 +7,7 @@ import (
 
 	"github.com/yeomyeonggeori/blueclaw/internal/callrecord"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
+	"github.com/yeomyeonggeori/blueclaw/internal/wordsonly"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/model"
 	"github.com/yeomyeonggeori/blueprotocol/taskstate"
@@ -17,6 +18,11 @@ type Completer struct {
 	taskRunService        taskstate.TaskRunStore
 	languageModel         model.LanguageModelProvider
 	companyLocaleProvider func() string
+	wordsOnlyAnswerer     WordsOnlyAnswerer
+}
+
+type WordsOnlyAnswerer interface {
+	Answer(context.Context, agentcontract.AgentTurnRequest) wordsonly.Outcome
 }
 
 func NewCompleter(taskRunService taskstate.TaskRunStore, languageModel model.LanguageModelProvider) *Completer {
@@ -25,6 +31,10 @@ func NewCompleter(taskRunService taskstate.TaskRunStore, languageModel model.Lan
 
 func (completer *Completer) UseCompanyLocaleProvider(companyLocaleProvider func() string) {
 	completer.companyLocaleProvider = companyLocaleProvider
+}
+
+func (completer *Completer) UseWordsOnlyAnswerer(wordsOnlyAnswerer WordsOnlyAnswerer) {
+	completer.wordsOnlyAnswerer = wordsOnlyAnswerer
 }
 
 func (completer *Completer) responseLanguage(request agentcontract.AgentTurnRequest) string {
@@ -58,12 +68,14 @@ func (completer *Completer) CompleteLaunchFailure(responseContext context.Contex
 		DiagnosticEventID:  agentcontract.DiagnosticEventID(request, taskRun.TaskRunID, phase),
 		Cause:              agentcontract.FailureCauseOf(errorValue),
 	}
-	failureNotice, noticeStatus := (agentcontract.FailureNoticeGenerator{LanguageModel: completer.languageModel}).Generate(responseContext, launchFailureReport)
+	wordsOnlyOutcome := completer.answerInWords(responseContext, request, launchFailureReport)
+	failureNotice, noticeStatus := completer.noticeOf(responseContext, launchFailureReport, wordsOnlyOutcome)
 	completer.taskRunService.AppendTaskEvent(taskRun.TaskRunID, task.TaskEventLaunchFailureReply, marshalEventBody(noticeStatus))
-	completer.taskRunService.AppendTaskEvent(taskRun.TaskRunID, task.TaskEventLaunchFailureReport, marshalEventBody(map[string]any{
-		"phase":      phase,
-		"report":     launchFailureReport,
-		"generation": noticeStatus,
+	completer.taskRunService.AppendTaskEvent(taskRun.TaskRunID, task.TaskEventLaunchFailureReport, marshalEventBody(launchFailureEvent{
+		Phase:      phase,
+		Report:     launchFailureReport,
+		Generation: noticeStatus,
+		WordsOnly:  wordsOnlyOutcome,
 	}))
 	failedTaskRun = persistTaskRunResult(completer.taskRunService, failedTaskRun, failureNotice.SendableMessage())
 	return agentcontract.AgentTurnResult{
@@ -72,6 +84,32 @@ func (completer *Completer) CompleteLaunchFailure(responseContext context.Contex
 		FailureNotice: failureNotice,
 		ToolNames:     toolNamesForEvent(request.ToolSet),
 	}
+}
+
+type launchFailureEvent struct {
+	Phase      string                                      `json:"phase"`
+	Report     agentcontract.FailureReport                 `json:"report"`
+	Generation agentcontract.FailureNoticeGenerationStatus `json:"generation"`
+	WordsOnly  *wordsonly.Outcome                          `json:"wordsOnly,omitempty"`
+}
+
+func (completer *Completer) answerInWords(ctx context.Context, request agentcontract.AgentTurnRequest, report agentcontract.FailureReport) *wordsonly.Outcome {
+	if completer.wordsOnlyAnswerer == nil || report.Cause != agentcontract.FailureCauseUsageLimit {
+		return nil
+	}
+	if report.CompletedSummary != "" || !wordsonly.Takes(request) {
+		return nil
+	}
+	outcome := completer.wordsOnlyAnswerer.Answer(ctx, request)
+	return &outcome
+}
+
+func (completer *Completer) noticeOf(ctx context.Context, report agentcontract.FailureReport, wordsOnlyOutcome *wordsonly.Outcome) (agentcontract.FailureNotice, agentcontract.FailureNoticeGenerationStatus) {
+	if wordsOnlyOutcome != nil && wordsOnlyOutcome.Answer != "" {
+		notice := wordsonly.Notice(wordsOnlyOutcome.Answer, report)
+		return notice, agentcontract.FailureNoticeGenerationStatus{Source: notice.Source}
+	}
+	return (agentcontract.FailureNoticeGenerator{LanguageModel: completer.languageModel}).Generate(ctx, report)
 }
 
 func (completer *Completer) taskRunForLaunchFailure(request agentcontract.AgentTurnRequest) (agentcontract.TaskRun, error) {

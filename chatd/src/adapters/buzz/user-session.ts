@@ -21,7 +21,7 @@ import { reactionsTo, type UserMessageReaction } from "./user-reactions.ts";
 import { mentionTags, mentionsOf, type UserMentions } from "./user-mentions.ts";
 import { askOf, recordsAResolution, resolutionOf } from "./ask-tags.ts";
 import type { PersonalAsk, PersonalAskResolution } from "../../choice.ts";
-import { answeredMessageIDsIn, carriesReplyKind, rawFailureOf } from "../../event-tags.ts";
+import { answeredMessageIDsIn, carriesReplyKind, failureTextOf } from "../../event-tags.ts";
 import {
 	AttachmentRefused,
 	isAlreadyKept,
@@ -485,6 +485,7 @@ export type UserMessage = {
 	isCheckpoint?: boolean;
 	isFailure?: boolean;
 	isRawFailure?: boolean;
+	isWordsOnlyAnswer?: boolean;
 	failureCause?: string;
 	isTemporary?: boolean;
 	lastReplyAt?: string;
@@ -701,7 +702,7 @@ export function unreactedMessageOf(event: BuzzEvent, channelID: string): Omit<Us
 		...answeredFieldOf(event),
 		...(carriesReplyKind(event.tags, "checkpoint") && { isCheckpoint: true }),
 		...(carriesReplyKind(event.tags, "error") && { isFailure: true }),
-		...rawFailureOf(event.tags),
+		...failureTextOf(event.tags),
 		...askOfEvent(event),
 		...(carriesTag(event, TEMPORARY_TAG) && { isTemporary: true }),
 	};

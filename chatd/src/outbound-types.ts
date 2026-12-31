@@ -49,6 +49,7 @@ export interface ReplySendRequest {
 	interaction?: AskInteractionDocument;
 	isError?: boolean;
 	isRawFailure?: boolean;
+	isWordsOnlyAnswer?: boolean;
 	failureCause?: string;
 }
 
