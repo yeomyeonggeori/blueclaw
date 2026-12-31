@@ -96,6 +96,7 @@ type LanguageModelConfiguration struct {
 	Tiers               map[string][]ModelEndpointConfiguration `json:"tiers,omitempty"`
 	Embedding           ModelEndpointConfiguration              `json:"embedding,omitempty"`
 	Decision            ModelEndpointConfiguration              `json:"decision,omitempty"`
+	WordsOnly           ModelEndpointConfiguration              `json:"wordsOnly,omitempty"`
 	MaximumModelTier    string                                  `json:"maximumModelTier,omitempty"`
 	MinimumModelTier    string                                  `json:"minimumModelTier,omitempty"`
 	ContextWindowTokens int                                     `json:"contextWindowTokens,omitempty"`

@@ -104,6 +104,7 @@ export type PersonalMessage = {
 	isCheckpoint?: boolean;
 	isFailure?: boolean;
 	isRawFailure?: boolean;
+	isWordsOnlyAnswer?: boolean;
 	failureCause?: string;
 	isTemporary?: boolean;
 	lastReplyAt?: string;

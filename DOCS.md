@@ -576,6 +576,8 @@ There are six tiers, `xlow`, `low`, `medium`, `high`, `xhigh` and `max`, and `ma
 
 `embedding` and `decision` are single entries of the same shape. Each is reached at its endpoint when it names one, and through the capability service otherwise. `decision` speaks the decisions API that Jev and Kev serve.
 
+`wordsOnly` is a single entry too, and optional: an OpenAI-compatible endpoint for a small model of your own. When an endpoint refuses a member for their own usage limit (HTTP 402 with `{"error":"usage_limit"}`) before a run has started, blueclaw asks that model whether a written reply alone would finish the message, and if so for the reply (`internal/wordsonly`). It is given no tools and no memory. The message goes out marked with the limit it was answered under, and the run is still recorded as failed. A message that takes more than words, comes with a file, answers a question or continues earlier work gets the ordinary limit notice, and so does every message while the model is out of reach.
+
 Any string in the runtime file may contain `${NAME}`, filled in from the environment at load time; an unset or empty variable is refused by name. A `$` without braces is left as written.
 
 Every structured call leaves as a single function tool with `tool_choice` forcing it, and the runtime reads the call's arguments; it never sends `response_format`. Some local servers treat a forced choice as a hint, so a small model may answer in prose and fail the turn.

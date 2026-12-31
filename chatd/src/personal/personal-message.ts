@@ -21,6 +21,7 @@ export function personalMessageOf(message: UserMessage, agentExternalID?: string
 		...(message.isCheckpoint && { isCheckpoint: true }),
 		...(message.isFailure && { isFailure: true }),
 		...(message.isRawFailure && { isRawFailure: true }),
+		...(message.isWordsOnlyAnswer && { isWordsOnlyAnswer: true }),
 		...(message.failureCause && { failureCause: message.failureCause }),
 		...(message.isTemporary && { isTemporary: true }),
 		...(message.lastReplyAt && { lastReplyAt: message.lastReplyAt }),

@@ -7,10 +7,16 @@ import (
 	"testing"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
+	"github.com/yeomyeonggeori/blueclaw/internal/wordsonly"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
 func rawFailureMarkSentWith(t *testing.T, failureNotice agentcontract.FailureNotice) bool {
+	t.Helper()
+	return replySentWith(t, failureNotice).IsRawFailure
+}
+
+func replySentWith(t *testing.T, failureNotice agentcontract.FailureNotice) capabilityReplyRequest {
 	t.Helper()
 	var sent capabilityReplyRequest
 	adapter := NewChatdPlatformAdapter("buzz", capability.Client{
@@ -25,7 +31,17 @@ func rawFailureMarkSentWith(t *testing.T, failureNotice agentcontract.FailureNot
 	if _, errorValue := adapter.SendReply(context.Background(), ReplyTarget{ReplyTargetID: "reply-target-1"}, OutboundReply{Message: failureNotice.Message, FailureNotice: failureNotice}); errorValue != nil {
 		t.Fatalf("expected the reply to send: %v", errorValue)
 	}
-	return sent.IsRawFailure
+	return sent
+}
+
+func TestAnAnswerInWordsIsSentMarkedAsOneSoTheScreenShowsTheLimitBesideIt(t *testing.T) {
+	answer := wordsonly.Notice("Thank you.", agentcontract.FailureReport{Cause: agentcontract.FailureCauseUsageLimit})
+
+	sent := replySentWith(t, answer)
+
+	if !sent.IsWordsOnlyAnswer || sent.IsRawFailure || sent.FailureNotice.Cause != agentcontract.FailureCauseUsageLimit {
+		t.Fatalf("the messenger was sent %+v", sent.ReplyFacts)
+	}
 }
 
 func TestAFailureNoModelCouldWordIsSentMarkedAsTheRawReason(t *testing.T) {

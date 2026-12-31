@@ -15,7 +15,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
 	apiconnector "github.com/yeomyeonggeori/blueclaw/internal/connectors/api"
 	"github.com/yeomyeonggeori/blueclaw/internal/inboundengagement"
-	"github.com/yeomyeonggeori/blueclaw/internal/launchfailure"
 	"github.com/yeomyeonggeori/blueclaw/internal/reply"
 	"github.com/yeomyeonggeori/blueclaw/internal/runtimecontrol"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/postgres"
@@ -32,10 +31,8 @@ func newConnectorRuntime(runtimeConfiguration config.RuntimeConfiguration, found
 		services.taskEventService,
 		logger,
 	)
-	launchFailureCompleter := launchfailure.NewCompleter(services.taskRunService, languageModelProvider)
-	launchFailureCompleter.UseCompanyLocaleProvider(directory.companyLocaleProvider)
 	connectorRuntime.UseUnknownAccountResolver(connectors.NewCapabilityUnknownAccountResolver(kernel.capabilityClient))
-	connectorRuntime.UseLaunchFailureCompleter(launchFailureCompleter)
+	connectorRuntime.UseLaunchFailureCompleter(newLaunchFailureCompleter(runtimeConfiguration, logger, directory, kernel, services))
 	connectorRuntime.UseNoticeLanguageModel(languageModelProvider)
 	replyGenerator := reply.NewGenerator(languageModelProvider, kernel.instructionBundleLoader)
 	replyGenerator.UseAgentIdentityProvider(kernel.agentIdentityProvider)

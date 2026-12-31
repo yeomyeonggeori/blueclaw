@@ -239,6 +239,19 @@ func NewConfiguredDecisionModel(runtimeConfiguration config.RuntimeConfiguration
 	}}, nil
 }
 
+func NewConfiguredWordsOnlyModel(runtimeConfiguration config.RuntimeConfiguration) (*openaicompatible.Provider, error) {
+	wordsOnlyConfiguration := runtimeConfiguration.LanguageModel.WordsOnly
+	if strings.TrimSpace(wordsOnlyConfiguration.Endpoint) == "" {
+		return nil, nil
+	}
+	provider, errorValue := endpointProvider(wordsOnlyConfiguration)
+	if errorValue != nil {
+		return nil, errorValue
+	}
+	provider.HandTransientFailuresBack()
+	return provider, nil
+}
+
 func endpointDecisionModel(decisionConfiguration config.ModelEndpointConfiguration) (model.DecisionModel, error) {
 	modelName := strings.TrimSpace(decisionConfiguration.Model)
 	if modelName == "" {
