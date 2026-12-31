@@ -1,7 +1,10 @@
+import type { CardPress } from "./card-press.ts";
+
 export type PersonalAskOption = {
 	key: string;
 	label: string;
 	isRecommended: boolean;
+	press?: CardPress;
 };
 
 export type PersonalAskResolution = {

@@ -12,7 +12,9 @@ import {
 	pubkeyFromSecret,
 	sendChannelMessageAsUser,
 	sendDirectMessageAsUser,
+	sendTags,
 } from "./adapters/buzz/user-session.ts";
+import { mentionTags, type UserMentions } from "./adapters/buzz/user-mentions.ts";
 import { encodeHistoryCursor } from "./visible-context.ts";
 import { CardRefused, compileCard, type CardAction } from "./card.ts";
 import { buildVisibleContext, decodeHistoryCursor } from "./visible-context.ts";
@@ -60,7 +62,13 @@ import {
 	type MessageSearchPage,
 	messageSearchMostResults,
 } from "./message-search.ts";
-import { CredentialRefused, MediaRefused, UnsupportedByPlatform, type PersonalGateway } from "./personal/gateway.ts";
+import {
+	CredentialRefused,
+	MediaRefused,
+	UnsupportedByPlatform,
+	type PersonalGateway,
+	type PersonalMentions,
+} from "./personal/gateway.ts";
 import {
 	LastOwnerCannotLeave,
 	NotChannelManager,
@@ -661,6 +669,9 @@ async function handleMessageEdit(
 	if (carriesFiles && !(adapter instanceof BuzzAdapter)) {
 		throw new MalformedRequest(`platform ${adapter.name} cannot attach files to an edit`);
 	}
+	if (requestDocument.mentions && !(adapter instanceof BuzzAdapter)) {
+		throw new MalformedRequest(`platform ${adapter.name} cannot mention anyone in an edit`);
+	}
 	const message: AdapterPostableMessage =
 		fileUploads.length > 0 ? { markdown: requestDocument.message, files: fileUploads } : requestDocument.message;
 	if (!(adapter instanceof BuzzAdapter)) {
@@ -668,7 +679,12 @@ async function handleMessageEdit(
 		return { dispatchID: result.id };
 	}
 	return await withTheMessageToChange(adapter, configuration, requestDocument, async (target) => {
-		const result = await adapter.editMessage(target.threadID, target.event.id, message, target.signerSecretHex, requestDocument.keptAttachments);
+		const result = await adapter.editMessage(target.threadID, target.event.id, message, {
+			signerSecretHex: target.signerSecretHex,
+			keptAttachments: requestDocument.keptAttachments,
+			mentions: calledOn(requestDocument.mentions),
+			target,
+		});
 		return { dispatchID: result.id };
 	});
 }
@@ -1063,8 +1079,12 @@ async function handleMessagePost(
 	const fileUploads = await buildFileUploads(requestDocument.attachments ?? []);
 	const message: AdapterPostableMessage =
 		fileUploads.length > 0 ? { markdown: requestDocument.message, files: fileUploads } : requestDocument.message;
+	const tags = [...mentionTags(calledOn(requestDocument.mentions)), ...sendTags(requestDocument.sendID)];
+	if (tags.length > 0 && !(adapter instanceof BuzzAdapter)) {
+		throw new MalformedRequest(`${adapter.name} cannot mention anyone or tell a repeated send`);
+	}
 	if (requestDocument.threadID) {
-		const posted = await postIntoThread(adapter, requestDocument.threadID, message, [], keptAttachments);
+		const posted = await postIntoThread(adapter, requestDocument.threadID, message, tags, keptAttachments);
 		return { messageID: posted.id };
 	}
 	if (keptAttachments.length > 0 && !(adapter instanceof BuzzAdapter)) {
@@ -1073,9 +1093,13 @@ async function handleMessagePost(
 	const channelID = await resolveMessagePostChannelID(adapter, requestDocument);
 	const posted =
 		adapter instanceof BuzzAdapter
-			? await adapter.postChannelMessage(channelID, message, keptAttachments)
+			? await adapter.postChannelMessage(channelID, message, keptAttachments, tags)
 			: await adapter.postChannelMessage(channelID, message);
 	return { messageID: posted.id, channelID };
+}
+
+function calledOn(mentions: PersonalMentions | undefined): UserMentions | undefined {
+	return mentions && { pubkeyHexes: mentions.externalIDs, isEveryone: mentions.isEveryone };
 }
 
 async function resolveMessagePostChannelID(

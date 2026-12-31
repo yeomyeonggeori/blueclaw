@@ -1,4 +1,4 @@
-import { MalformedRequest, parseKeptAttachment } from "./personal/parse.ts";
+import { MalformedRequest, parseKeptAttachment, parseMentions } from "./personal/parse.ts";
 import type { AttachmentAlreadyKept } from "./outgoing-attachment.ts";
 import type {
 	AskChoiceOptionDocument,
@@ -201,6 +201,7 @@ export function parseMessageEditRequest(value: unknown): MessageEditRequest {
 		message: requireString(record, "message"),
 		requesterPubkeyHex: optionalString(record, "requesterPubkeyHex"),
 		readAsRequester: record.readAsRequester === true,
+		mentions: parseMentions(record),
 		...attachmentsIn(record),
 	};
 }
@@ -324,6 +325,8 @@ export function parseMessagePostRequest(value: unknown): MessagePostRequest {
 		channelID: optionalString(record, "channelID"),
 		channelName: optionalString(record, "channelName"),
 		message: postedMessageIn(record, posted),
+		mentions: parseMentions(record),
+		sendID: optionalString(record, "sendID"),
 		...posted,
 	};
 	if (!request.threadID && !request.channelID && !request.channelName) {

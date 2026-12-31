@@ -6,19 +6,23 @@ import { closeEveryPooledRelay } from "../src/adapters/buzz/relay-pool.ts";
 import { unionOfEmojiSets } from "../src/adapters/buzz/user-emoji.ts";
 import { EVENT_DELETION_KIND } from "../src/adapters/buzz/deletions.ts";
 import { createBuzzPersonalGateway } from "../src/personal/buzz.ts";
+import { askTags } from "../src/adapters/buzz/ask-tags.ts";
+import { compileCard } from "../src/card.ts";
 import { personCapabilities } from "../src/personal/capabilities.ts";
 import type { PersonalMessage } from "../src/personal/gateway.ts";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
 
-type Filter = { kinds?: number[]; "#d"?: string[]; "#e"?: string[]; ids?: string[] };
+type Filter = { kinds?: number[]; authors?: string[]; "#d"?: string[]; "#e"?: string[]; "#h"?: string[]; ids?: string[] };
 
 const kept: BuzzEvent[] = [];
 
 function wants(filter: Filter, event: BuzzEvent): boolean {
 	if (filter.kinds && !filter.kinds.includes(event.kind)) return false;
 	if (filter.ids && !filter.ids.includes(event.id)) return false;
+	if (filter.authors && !filter.authors.includes(event.pubkey)) return false;
 	const tagged = (name: string) => event.tags.filter((tag) => tag[0] === name).map((tag) => tag[1]);
 	if (filter["#d"] && !filter["#d"].some((value) => tagged("d").includes(value))) return false;
+	if (filter["#h"] && !filter["#h"].some((value) => tagged("h").includes(value))) return false;
 	return !filter["#e"] || filter["#e"].some((value) => tagged("e").includes(value));
 }
 
@@ -183,11 +187,124 @@ describe("a send retried across a take-over", () => {
 		expect(Math.abs((sentMessages()[0]?.created_at ?? 0) - Math.floor(Date.now() / 1000))).toBeLessThanOrEqual(1);
 	});
 
-	test("is asked for with both the send and the moment, or neither", async () => {
-		const { actor, gateway } = aPerson();
-		const body = { actor, conversationID: "channel-1", body: "안녕하세요", sendID: "send-1" };
+});
 
-		await expect(personCapabilities["person.message.send"]?.(gateway, body)).rejects.toThrow("sentAt");
+describe("a send that names its ID and no moment", () => {
+	function aPersonSending() {
+		const actor = { kind: "buzz-secret", secret: bytesToHex(generateSecretKey()) };
+		const gateway = createBuzzPersonalGateway({} as never, { relayURL });
+		return async (body: string, sendID: string, conversationID = "channel-1") =>
+			(await personCapabilities["person.message.send"]?.(gateway, { actor, conversationID, body, sendID })) as PersonalMessage;
+	}
+
+	function messagesKept(): string[] {
+		return kept.filter((event) => event.kind === 9).map((event) => event.content);
+	}
+
+	test("answers a repeat with the message the first one left, however much later it comes", async () => {
+		const send = aPersonSending();
+
+		const first = await send("점심 먹었어요", "send-1");
+		await Bun.sleep(1_100);
+		const repeated = await send("점심 먹었어요", "send-1");
+
+		expect(repeated.id).toBe(first.id);
+		expect(messagesKept()).toEqual(["점심 먹었어요"]);
+	});
+
+	test("leaves one message when the repeat arrives before the first is done", async () => {
+		const send = aPersonSending();
+
+		const [first, repeated] = await Promise.all([send("네", "send-1"), send("네", "send-1")]);
+
+		expect(repeated?.id).toBe(first?.id ?? "");
+		expect(messagesKept()).toEqual(["네"]);
+	});
+
+	test("is told apart by its ID, its conversation and its sender", async () => {
+		const send = aPersonSending();
+		const colleagueSends = aPersonSending();
+
+		await send("하나", "send-1");
+		await send("둘", "send-2");
+		await send("셋", "send-1", "channel-2");
+		await colleagueSends("넷", "send-1");
+
+		expect(messagesKept()).toEqual(["하나", "둘", "셋", "넷"]);
+	});
+});
+
+describe("one message read by its ID", () => {
+	const agentSecret = generateSecretKey();
+	const agent = getPublicKey(agentSecret);
+
+	function keep(kind: number, content: string, tags: string[][], createdAt: number): BuzzEvent {
+		const event = finalizeEvent({ kind, content, tags, created_at: createdAt }, agentSecret) as BuzzEvent;
+		kept.push(event);
+		return event;
+	}
+
+	async function read(messageID: string): Promise<PersonalMessage | undefined> {
+		const actor = { kind: "buzz-secret", secret: bytesToHex(generateSecretKey()) };
+		const gateway = createBuzzPersonalGateway({} as never, { relayURL });
+		const answered = (await personCapabilities["person.message.get"]?.(gateway, { actor, messageID }, agent)) as { message?: PersonalMessage };
+		return answered.message;
+	}
+
+	const firstFile = ["imeta", "url http://relay.test/media/1.pdf", "m application/pdf", "x 1", "size 10", "filename 초안.pdf"];
+	const secondFile = ["imeta", "url http://relay.test/media/2.pdf", "m application/pdf", "x 2", "size 20", "filename 최종.pdf"];
+
+	test("shows its latest words, the people and the files its latest edit names", async () => {
+		const colleague = "c".repeat(64);
+		const message = keep(9, "초안입니다", [["h", "channel-1"], ["p", "d".repeat(64)], firstFile], 100);
+		keep(40003, "최종입니다", [["h", "channel-1"], ["e", message.id], firstFile, secondFile, ["p", colleague]], 200);
+
+		const shown = await read(message.id);
+
+		expect(shown).toMatchObject({ id: message.id, conversationID: "channel-1", body: "최종입니다", mentions: { externalIDs: [colleague], isEveryone: false } });
+		expect(shown?.attachments.map((attachment) => attachment.filename)).toEqual(["초안.pdf", "최종.pdf"]);
+	});
+
+	test("answers nothing for a message that was deleted or never written", async () => {
+		const message = keep(9, "지울 말", [["h", "channel-1"]], 100);
+		keep(9005, "", [["h", "channel-1"], ["e", message.id]], 200);
+
+		expect(await read(message.id)).toBeUndefined();
+		expect(await read("f".repeat(64))).toBeUndefined();
+	});
+
+	test("says what each button of a card sends, as the card stands", async () => {
+		const card = compileCard(
+			[
+				'root = Card(Column([note, account, actions]))',
+				'note = TextField("Note", $/note)',
+				'account = ChoicePicker("Account", "mutuallyExclusive", [{label: "Travel", value: "travel"}, {label: "Meals", value: "meals"}], $/account)',
+				'actions = Row([approve, reject])',
+				'approve = Button(Text("Approve"), action=Event("approve", {note: $/note, account: $/account, amount: 48000}))',
+				'reject = Button(Text("Reject"), action=Event("reject"))',
+			].join("\n"),
+		).messages;
+		const question = askTags({
+			interactionID: "hold-1",
+			kind: "choice",
+			targetExternalID: "c".repeat(64),
+			options: [{ key: "approve", label: "Approve" }, { key: "reject", label: "Reject" }],
+			card,
+		});
+		const message = keep(9, "Approve the taxi?", [["h", "channel-1"], ...question], 100);
+
+		const shown = await read(message.id);
+
+		expect(shown?.ask?.options.map(({ key, press }) => [key, press])).toEqual([
+			[
+				"approve",
+				{
+					values: { note: null, account: null, amount: 48000 },
+					fields: [{ name: "note" }, { name: "account", choices: ["travel", "meals"] }],
+				},
+			],
+			["reject", { values: {}, fields: [] }],
+		]);
 	});
 });
 

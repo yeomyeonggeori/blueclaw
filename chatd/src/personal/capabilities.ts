@@ -146,6 +146,10 @@ export const personCapabilities: Record<string, PersonCapability> = {
 		if (request.threadRootsOnly) return await gateway.listThreadRoots(request.actor, conversationID, agentExternalID);
 		return await gateway.listMessages(request.actor, conversationID, request.before, agentExternalID);
 	},
+	"person.message.get": async (gateway, body, agentExternalID) => {
+		const request = parsePersonRequest(body);
+		return { message: await gateway.readMessage(request.actor, requireMessage(request), agentExternalID) };
+	},
 	"person.messages.search": async (gateway, body) => {
 		const request = parsePersonRequest(body);
 		return {
