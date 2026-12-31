@@ -196,6 +196,37 @@ describe("message.edit with a file the messenger already keeps", () => {
 	});
 });
 
+describe("message.edit and the people a message calls on", () => {
+	const colleague = "5".repeat(64);
+	const file = ["imeta", "url http://localhost:3000/media/7d1e.pdf", "m application/pdf", "x 7d1e", "size 3", "filename 회의록.pdf"];
+
+	function privateMessageOnlyTheRequesterReads() {
+		const written = { ...messageEvent(REQUESTER_MESSAGE, REQUESTER), tags: [["h", CHANNEL], ["p", colleague], ["mention", "everyone"], file] };
+		const { adapter } = withMessages();
+		(adapter as unknown as { relay: { query: () => Promise<BuzzEvent[]> } }).relay.query = async () => [];
+		shownToAnotherKey = (filter) => (filter.ids?.includes(REQUESTER_MESSAGE) ? [written] : []);
+		return createOutboundHandler({ buzz: adapter }, configurationNaming(ADMIND_BASE_URL));
+	}
+
+	function editing(change: object): Request {
+		const body = { replyTargetID: `buzz:${CHANNEL}`, messageID: REQUESTER_MESSAGE, message: "고친 글", requesterPubkeyHex: REQUESTER, readAsRequester: true, ...change };
+		return new Request("http://chatd/v1/platform/buzz/message.edit", { method: "POST", body: JSON.stringify(body) });
+	}
+
+	test("a correction keeps them and the files, in a conversation the agent cannot read too", async () => {
+		const response = await privateMessageOnlyTheRequesterReads()(editing({}));
+
+		expect(response.status).toBe(200);
+		expect(publishedByAnotherKey[0]?.tags).toEqual([["h", CHANNEL], ["e", REQUESTER_MESSAGE], file, ["p", colleague], ["mention", "everyone"]]);
+	});
+
+	test("an edit that names people calls on those alone", async () => {
+		await privateMessageOnlyTheRequesterReads()(editing({ mentions: { externalIDs: [STRANGER], isEveryone: false } }));
+
+		expect(publishedByAnotherKey[0]?.tags).toEqual([["h", CHANNEL], ["e", REQUESTER_MESSAGE], file, ["p", STRANGER]]);
+	});
+});
+
 describe("message.edit signs as the person it acts for", () => {
 	test("the assistant's own message is still edited by the assistant", async () => {
 		const { adapter, publishedAsTheBot } = withMessages();

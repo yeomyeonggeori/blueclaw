@@ -83,7 +83,7 @@ export type PersonalMentions = {
 
 export type PersonalSend = {
 	sendID: string;
-	sentAt: Date;
+	sentAt?: Date;
 	isTemporary?: boolean;
 	isTranscribed?: boolean;
 };
@@ -271,6 +271,7 @@ export interface PersonalGateway {
 		since: Date,
 		agentExternalID?: string,
 	): Promise<PersonalMessageChanges>;
+	readMessage(actor: ActorCredential, messageID: string, agentExternalID?: string): Promise<PersonalMessage | undefined>;
 	searchMessages(actor: ActorCredential, conversationID: string, query: string): Promise<PersonalMessageMatch[]>;
 	sendMessage(
 		actor: ActorCredential,

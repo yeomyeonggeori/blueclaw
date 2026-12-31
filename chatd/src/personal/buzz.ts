@@ -13,7 +13,8 @@ import { MalformedRequest } from "./parse.ts";
 import { addReactionAsUser, removeReactionAsUser } from "../adapters/buzz/user-reactions.ts";
 import { mentionTags } from "../adapters/buzz/user-mentions.ts";
 import { answerTags } from "../adapters/buzz/ask-tags.ts";
-import type { AnsweredChoice } from "../choice.ts";
+import type { AnsweredChoice, PersonalAsk } from "../choice.ts";
+import { cardPressOf } from "../card-press.ts";
 import { emojiTagsFor, listCustomEmojiAsUser, normalizedShortcode, shortcodesIn, type CustomEmoji } from "../adapters/buzz/user-emoji.ts";
 import { listActivityAsUser, markEverythingReadAsUser, type ActivityRow } from "../adapters/buzz/personal-read.ts";
 import { RelayRequestRefused } from "../adapters/buzz/relay-request.ts";
@@ -32,6 +33,7 @@ import {
 	listThreadRootsAsUser,
 	listUserConversations,
 	pubkeyFromSecret,
+	readMessageAsUser,
 	sendChannelMessageAsUser,
 	sendTags,
 	setProfilePictureAsUser,
@@ -104,10 +106,16 @@ const threadMessagesReadAtOnce = 200;
 
 
 function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number | undefined {
-	if (!send) return undefined;
+	if (!send?.sentAt) return undefined;
 	const sentAtSeconds = Math.floor(send.sentAt.getTime() / 1000);
 	const secondsAgo = nowSeconds - sentAtSeconds;
 	return secondsAgo >= 0 && secondsAgo <= publisherClockAllowanceSeconds ? sentAtSeconds : undefined;
+}
+
+function withWhatEachOptionSends(ask: PersonalAsk): PersonalAsk {
+	const { card } = ask;
+	if (!card) return ask;
+	return { ...ask, options: ask.options.map((option) => ({ ...option, press: cardPressOf(card, option.key) })) };
 }
 
 function ownKeyFirst(
@@ -500,6 +508,23 @@ class BuzzPersonalGateway implements PersonalGateway {
 		};
 	}
 
+	async readMessage(
+		actor: ActorCredential,
+		messageID: string,
+		agentExternalID?: string,
+	): Promise<PersonalMessage | undefined> {
+		this.require(actor);
+		const read = await readMessageAsUser({
+			relayURL: this.settings.relayURL,
+			userSecretHex: actor.secret,
+			messageID,
+			authTagJSON: this.settings.authTagJSON,
+		});
+		if (!read) return undefined;
+		const message = personalMessageOf(read, agentExternalID);
+		return message.ask ? { ...message, ask: withWhatEachOptionSends(message.ask) } : message;
+	}
+
 	async searchMessages(
 		actor: ActorCredential,
 		conversationID: string,
@@ -536,6 +561,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 		send?: PersonalSend,
 	): Promise<PersonalMessage> {
 		this.require(actor);
+		const createdAtSeconds = createdAtOf(send, Math.floor(Date.now() / 1000));
 		const sent = await sendChannelMessageAsUser({
 			relayURL: this.settings.relayURL,
 			userSecretHex: actor.secret,
@@ -552,7 +578,8 @@ class BuzzPersonalGateway implements PersonalGateway {
 				...temporaryTags(send?.isTemporary),
 				...transcribedTags(send?.isTranscribed),
 			],
-			createdAtSeconds: createdAtOf(send, Math.floor(Date.now() / 1000)),
+			createdAtSeconds,
+			sendID: createdAtSeconds === undefined ? send?.sendID : undefined,
 			authTagJSON: this.settings.authTagJSON,
 		});
 		return {

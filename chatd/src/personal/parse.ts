@@ -142,8 +142,8 @@ function parseSend(record: Record<string, unknown>): PersonalSend | undefined {
 	const isTemporary = optionalFlag(record, "isTemporary");
 	const isTranscribed = optionalFlag(record, "isTranscribed");
 	if (!sendID && !sentAt && isTemporary === undefined && isTranscribed === undefined) return undefined;
-	if (!sendID || !sentAt) throw new MalformedRequest("a send names both its sendID and its sentAt");
-	return { sendID, sentAt, ...(isTemporary && { isTemporary }), ...(isTranscribed && { isTranscribed }) };
+	if (!sendID) throw new MalformedRequest("a send names its sendID");
+	return { sendID, ...(sentAt && { sentAt }), ...(isTemporary && { isTemporary }), ...(isTranscribed && { isTranscribed }) };
 }
 
 function parseAnswer(record: Record<string, unknown>): AnsweredChoice | undefined {
@@ -173,7 +173,7 @@ function parseTimeZone(record: Record<string, unknown>): string | undefined {
 	}
 }
 
-function parseMentions(record: Record<string, unknown>): PersonalMentions | undefined {
+export function parseMentions(record: Record<string, unknown>): PersonalMentions | undefined {
 	const given = record.mentions;
 	if (given === undefined) return undefined;
 	const mentions = asRecord(given);

@@ -4,6 +4,7 @@ import { profileEventsOrNone } from "./relay-connection.ts";
 import { BlobRefused, imetaTag, uploadBlob, type BlossomBlob } from "./blossom.ts";
 import {
 	EDIT_MESSAGE_KIND,
+	SEND_TAG,
 	STREAM_MESSAGE_KIND,
 	carriesTag,
 	firstTagValue,
@@ -12,11 +13,12 @@ import {
 } from "./types.ts";
 import { rolesOnRoster } from "./user-channels.ts";
 import { readChannelWindowAsUser } from "./channel-window.ts";
+import { sentOnce } from "./sent-once.ts";
 import { threadEventsOf } from "./thread-events.ts";
 import { hiddenDirectMessageIDs } from "./user-dm-visibility.ts";
 import { DELETE_MESSAGE_KIND, EVENT_DELETION_KIND, REACTION_KIND, isAbout, takenBackIDs } from "./deletions.ts";
 import { reactionsTo, type UserMessageReaction } from "./user-reactions.ts";
-import { mentionsOf, type UserMentions } from "./user-mentions.ts";
+import { mentionTags, mentionsOf, type UserMentions } from "./user-mentions.ts";
 import { askOf, recordsAResolution, resolutionOf } from "./ask-tags.ts";
 import type { PersonalAsk, PersonalAskResolution } from "../../choice.ts";
 import { answeredMessageIDsIn, carriesReplyKind, rawFailureOf } from "../../event-tags.ts";
@@ -183,8 +185,6 @@ export function timeZoneTags(timeZone: string | undefined): string[][] {
 	return timeZone ? [[TIME_ZONE_TAG, timeZone]] : [];
 }
 
-export const SEND_TAG = "send";
-
 export function sendTags(sendID: string | undefined): string[][] {
 	return sendID ? [[SEND_TAG, sendID]] : [];
 }
@@ -227,18 +227,23 @@ export async function sendChannelMessageAsUser(request: {
 	replyToRootId?: string;
 	extraTags?: string[][];
 	createdAtSeconds?: number;
+	sendID?: string;
 	authTagJSON?: string;
 }): Promise<{ id: string; body: string; attachments: UserMessageAttachment[] }> {
 	const { body, mediaTags } = await buildMessageBody(request);
 	return withRelayAs(request.relayURL, request.userSecretHex, request.authTagJSON, async (relay) => {
-			const replyToRootId = await threadRootOf(relay, request.replyToRootId);
-			const event = await relay.publish(
-				STREAM_MESSAGE_KIND,
-				body,
-				channelMessageTags(request.channelID, mediaTags, request.extraTags, replyToRootId),
-				request.createdAtSeconds,
-			);
-			return { id: event.id, body, attachments: attachmentsOfTags(mediaTags) };
+			const publish = async () => {
+				const replyToRootId = await threadRootOf(relay, request.replyToRootId);
+				return relay.publish(
+					STREAM_MESSAGE_KIND,
+					body,
+					channelMessageTags(request.channelID, mediaTags, request.extraTags, replyToRootId),
+					request.createdAtSeconds,
+				);
+			};
+			const send = { authorPubkeyHex: relay.pubkeyHex, channelID: request.channelID, sendID: request.sendID };
+			const event = await sentOnce(relay, send, publish);
+			return { id: event.id, body: event.content, attachments: attachmentsOf(event) };
 	});
 }
 
@@ -615,6 +620,24 @@ function targetsOf(events: BuzzEvent[]): string[] {
 	return events.map((event) => firstTagValue(event, "e")).filter((target): target is string => Boolean(target));
 }
 
+export async function readMessageAsUser(request: {
+	relayURL: string;
+	userSecretHex: string;
+	messageID: string;
+	authTagJSON?: string;
+}): Promise<UserMessage | undefined> {
+	return withRelayAs(request.relayURL, request.userSecretHex, request.authTagJSON, async (relay) => {
+		const [event] = await relay.query({ ids: [request.messageID], kinds: [STREAM_MESSAGE_KIND], limit: 1 });
+		const channelID = event && firstTagValue(event, "h");
+		if (!event || !channelID) return undefined;
+		const [[message], attachmentTags] = await Promise.all([
+			shownMessagesOf(relay, channelID, [event]),
+			attachmentTagsStandingOn(relay, event),
+		]);
+		return message && { ...message, attachments: attachmentsOfTags(attachmentTags) };
+	});
+}
+
 async function messagesByID(
 	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
 	channelID: string,
@@ -782,7 +805,21 @@ export async function attachmentTagsStandingOn(
 	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
 	message: BuzzEvent,
 ): Promise<string[][]> {
+	return attachmentTagsAfter(message, await editEventsTo(relay, [message.id]));
+}
+
+export async function tagsAnEditCarriesOn(
+	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
+	message: BuzzEvent,
+): Promise<{ attachmentTags: string[][]; mentionTags: string[][] }> {
 	const edits = await editEventsTo(relay, [message.id]);
+	return {
+		attachmentTags: attachmentTagsAfter(message, edits),
+		mentionTags: mentionTags(mentionsOf(latestEditByTarget(edits).get(message.id) ?? message)),
+	};
+}
+
+function attachmentTagsAfter(message: BuzzEvent, edits: BuzzEvent[]): string[][] {
 	const namingAttachments = edits.filter((edit) => firstTagValue(edit, "e") === message.id && attachmentsOf(edit).length > 0);
 	const standing = namingAttachments.reduce((newest, edit) => (edit.created_at >= newest.created_at ? edit : newest), message);
 	return standing.tags.filter((tag) => tag[0] === "imeta");

@@ -18,6 +18,7 @@ const personCapabilityAskedAsTheRequester: Record<string, string> = {
 	"requester.channel.owner.add": "person.channel.owner.add",
 	"requester.channel.change": "person.channel.change",
 	"requester.channel.delete": "person.channel.delete",
+	"requester.message.get": "person.message.get",
 	"requester.message.send": "person.message.send",
 	"requester.reaction.add": "person.reaction.add",
 	"requester.reaction.remove": "person.reaction.remove",

@@ -30,6 +30,7 @@ import { profileEventsOrNone } from "./relay-connection.ts";
 import {
 	BUZZ_ADAPTER_NAME,
 	EDIT_MESSAGE_KIND,
+	SEND_TAG,
 	STREAM_MESSAGE_KIND,
 	firstTagValue,
 	threadTagsOf,
@@ -48,7 +49,10 @@ import {
 	attachmentTagsStandingOn,
 	latestEditsTo,
 	participantsOf,
+	tagsAnEditCarriesOn,
 } from "./user-session.ts";
+import { sentOnce } from "./sent-once.ts";
+import { mentionTags, type UserMentions } from "./user-mentions.ts";
 import { answeredChoiceOf, resolvedTag } from "./ask-tags.ts";
 import type { AnsweredChoice } from "../../choice.ts";
 import { tagsOf, typingStoppedTag } from "../../event-tags.ts";
@@ -102,6 +106,13 @@ export type BuzzMessageSearchCandidate = {
 	createdAt: number;
 	text: string;
 	score: number;
+};
+
+export type BuzzMessageEdit = {
+	signerSecretHex?: string;
+	keptAttachments?: AttachmentAlreadyKept[];
+	mentions?: UserMentions;
+	target?: { event: BuzzEvent; relay: QueryingRelay };
 };
 
 function encodeCreatedAtCursor(createdAt: number): string {
@@ -748,9 +759,12 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 	): Promise<RawMessage<BuzzEvent>> {
 		const decoded = this.decodeThreadId(threadId);
 		const { body, mediaTags } = await this.renderPostableWithFiles(message, this.config.privateKeyHex, keptAttachments);
-		const tags: string[][] = [["h", decoded.channelId], ...mediaTags];
-		tags.push(...(await this.threadTags(decoded, extraTags)));
-		const event = await this.relay.publish(STREAM_MESSAGE_KIND, body, tags);
+		const publish = async () => {
+			const tags = [["h", decoded.channelId], ...mediaTags, ...(await this.threadTags(decoded, extraTags))];
+			return this.relay.publish(STREAM_MESSAGE_KIND, body, tags);
+		};
+		const sendID = extraTags.find((tag) => tag[0] === SEND_TAG)?.[1];
+		const event = await sentOnce(this.relay, { authorPubkeyHex: this.botPubkey, channelID: decoded.channelId, sendID }, publish);
 		return { id: event.id, threadId, raw: event };
 	}
 
@@ -812,24 +826,26 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		channelId: string,
 		message: AdapterPostableMessage,
 		keptAttachments: AttachmentAlreadyKept[] = [],
+		extraTags: string[][] = [],
 	): Promise<RawMessage<BuzzEvent>> {
-		return this.postMessage(this.encodeThreadId({ channelId }), message, [], keptAttachments);
+		return this.postMessage(this.encodeThreadId({ channelId }), message, extraTags, keptAttachments);
 	}
 
 	async editMessage(
 		threadId: string,
 		messageId: string,
 		message: AdapterPostableMessage,
-		signerSecretHex?: string,
-		keptAttachments: AttachmentAlreadyKept[] = [],
+		{ signerSecretHex, keptAttachments, mentions, target }: BuzzMessageEdit = {},
 	): Promise<RawMessage<BuzzEvent>> {
 		const { body, mediaTags } = await this.renderPostableWithFiles(message, signerSecretHex, keptAttachments);
-		const target = await this.readMessageEvent(messageId);
+		const edited = target ?? { event: await this.readMessageEvent(messageId), relay: this.relay };
+		const carriedOn = edited.event ? await tagsAnEditCarriesOn(edited.relay, edited.event) : undefined;
 		const event = await this.publishAs(signerSecretHex, EDIT_MESSAGE_KIND, body, [
-			["h", this.channelOwning(target, threadId)],
+			["h", this.channelOwning(edited.event, threadId)],
 			["e", messageId],
-			...(target ? await attachmentTagsStandingOn(this.relay, target) : []),
+			...(carriedOn?.attachmentTags ?? []),
 			...mediaTags,
+			...(mentions ? mentionTags(mentions) : (carriedOn?.mentionTags ?? [])),
 		]);
 		return { id: messageId, threadId, raw: event };
 	}

@@ -1,4 +1,5 @@
 import type { AttachmentAlreadyKept } from "./outgoing-attachment.ts";
+import type { PersonalMentions } from "./personal/gateway.ts";
 
 import type { VisibleContextMessageDocument } from "./visible-context.ts";
 
@@ -187,6 +188,7 @@ export interface MessageEditRequest {
 	readAsRequester?: boolean;
 	attachments?: ReplyAttachmentDocument[];
 	keptAttachments: AttachmentAlreadyKept[];
+	mentions?: PersonalMentions;
 }
 
 export interface MessageDeleteRequest {
@@ -299,6 +301,8 @@ export interface MessagePostRequest {
 	message: string;
 	attachments?: ReplyAttachmentDocument[];
 	keptAttachments: AttachmentAlreadyKept[];
+	mentions?: PersonalMentions;
+	sendID?: string;
 }
 
 export interface MessagePostResponse {

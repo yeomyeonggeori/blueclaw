@@ -2,6 +2,7 @@ export const BUZZ_ADAPTER_NAME = "buzz";
 
 export const STREAM_MESSAGE_KIND = 9;
 export const EDIT_MESSAGE_KIND = 40003;
+export const SEND_TAG = "send";
 
 export type BuzzThreadId = {
 	channelId: string;

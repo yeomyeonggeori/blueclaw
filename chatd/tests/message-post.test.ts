@@ -161,6 +161,47 @@ describe("message.post with a file the messenger already keeps", () => {
 	});
 });
 
+describe("message.post that calls on people", () => {
+	const colleague = "c".repeat(64);
+
+	it("names them and everyone in the tags that notify", async () => {
+		const { adapter, published } = buzzAdapterRecordingWhatItPublishes();
+		const handler = createOutboundHandler({ buzz: adapter }, createConfiguration());
+
+		const response = await handler(
+			buzzPostRequest({ channelID: "channel-1", message: "@김샘플 확인 부탁드려요", mentions: { externalIDs: [colleague], isEveryone: true } }),
+		);
+
+		expect(response.status).toBe(200);
+		expect(published[0]?.tags).toEqual([["h", "channel-1"], ["p", colleague], ["mention", "everyone"]]);
+	});
+
+	it("is refused on a platform that has no such tags, rather than posted silently", async () => {
+		globalThis.fetch = mock(async () => createdPostResponse()) as never;
+		const handler = createOutboundHandler({ mattermost: createAdapter() }, createConfiguration());
+
+		const response = await handler(postRequest({ channelID: "channel-1", message: "확인", mentions: { externalIDs: [colleague], isEveryone: false } }));
+
+		expect(response.status).toBe(400);
+	});
+});
+
+describe("message.post sent again under one ID", () => {
+	it("answers with the message the first left", async () => {
+		const { adapter, published } = buzzAdapterRecordingWhatItPublishes();
+		(adapter as unknown as { relay: { query: () => Promise<unknown[]> } }).relay.query = async () =>
+			published.map((event) => ({ ...event, id: "posted-file-1" }));
+		const handler = createOutboundHandler({ buzz: adapter }, createConfiguration());
+		const post = () => handler(buzzPostRequest({ threadID: "buzz:channel-1", message: "공지", sendID: "send-1" }));
+
+		const first = await post();
+		const repeated = await post();
+
+		expect(await repeated.json()).toEqual(await first.json());
+		expect(published).toHaveLength(1);
+	});
+});
+
 describe("reply.send with a file the messenger already keeps", () => {
 	it("posts it in the thread like any other reply, linked and named", async () => {
 		globalThis.fetch = mock(async () => new Response("unexpected", { status: 599 })) as never;

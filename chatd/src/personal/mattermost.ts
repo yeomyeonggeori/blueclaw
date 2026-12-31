@@ -210,6 +210,10 @@ class MattermostPersonalGateway implements PersonalGateway {
 		throw new UnsupportedByPlatform(this.platform, "create a channel");
 	}
 
+	async readMessage(): Promise<PersonalMessage | undefined> {
+		throw new UnsupportedByPlatform(this.platform, "read one message by its ID");
+	}
+
 	async searchMessages(): Promise<PersonalMessageMatch[]> {
 		throw new UnsupportedByPlatform(this.platform, "search messages");
 	}
