@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/agentruntime"
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate"
@@ -16,7 +18,7 @@ import (
 )
 
 type ParkedQuestions interface {
-	AnswerParkedQuestionAsOperator(ctx context.Context, taskRunID string, signal agentcontract.ApprovalSignal) (approvalgate.AnswerSettlement, error)
+	AnswerParkedQuestionAsOperator(ctx context.Context, taskRunID string, holdID string, signal agentcontract.ApprovalSignal) (approvalgate.AnswerSettlement, error)
 }
 
 type TaskApprovalHandler struct {
@@ -28,9 +30,12 @@ type TaskApprovalHandler struct {
 
 type taskApprovalRequest struct {
 	TaskRunID     string `json:"taskRunID"`
+	HoldID        string `json:"holdID"`
 	Decision      string `json:"decision"`
 	ApproverEmail string `json:"approverEmail"`
 }
+
+const resumedRunAnswerWait = 10 * time.Second
 
 var errApproverIsNotTheRequester = errors.New("only the person who asked for this call may approve or reject it")
 
@@ -58,11 +63,37 @@ func (handler TaskApprovalHandler) HandleApproveTaskRun(responseWriter http.Resp
 		writeApprovalError(responseWriter, http.StatusBadRequest, errorValue.Error())
 		return
 	}
-	settlement, errorValue := handler.ParkedQuestions.AnswerParkedQuestionAsOperator(request.Context(), taskRun.TaskRunID, approvalSignal)
+	settlement, errorValue := handler.ParkedQuestions.AnswerParkedQuestionAsOperator(request.Context(), taskRun.TaskRunID, strings.TrimSpace(approvalRequest.HoldID), approvalSignal)
 	if errorValue != nil {
 		writeApprovalError(responseWriter, http.StatusConflict, errorValue.Error())
 		return
 	}
+	status, errorValue := handler.statusOnceResumed(taskRun, settlement)
+	if errorValue != nil {
+		writeApprovalError(responseWriter, http.StatusInternalServerError, errorValue.Error())
+		return
+	}
+	writeApprovalResponse(responseWriter, taskApprovalResponse{TaskRunID: taskRun.TaskRunID, Status: string(status)})
+}
+
+type resumedRun struct {
+	status     task.TaskStatus
+	errorValue error
+}
+
+func (handler TaskApprovalHandler) statusOnceResumed(taskRun task.TaskRun, settlement approvalgate.AnswerSettlement) (task.TaskStatus, error) {
+	resumed := make(chan resumedRun, 1)
+	go func() { resumed <- handler.resume(taskRun, settlement) }()
+	select {
+	case outcome := <-resumed:
+		return outcome.status, outcome.errorValue
+	case <-time.After(resumedRunAnswerWait):
+		current, _ := handler.TaskRunService.FindTaskRun(taskRun.TaskRunID)
+		return current.Status, nil
+	}
+}
+
+func (handler TaskApprovalHandler) resume(taskRun task.TaskRun, settlement approvalgate.AnswerSettlement) resumedRun {
 	launchResult, errorValue := handler.TaskLauncher.Launch(context.Background(), agentruntime.TaskLaunchRequest{
 		Source:                 agentruntime.TaskLaunchSourceAdmin,
 		SourceReference:        "terminal:" + taskRun.TaskRunID,
@@ -76,13 +107,9 @@ func (handler TaskApprovalHandler) HandleApproveTaskRun(responseWriter http.Resp
 		PersonAccess:           handler.personAccess(taskRun.RequesterPersonID),
 	})
 	if errorValue != nil {
-		writeApprovalError(responseWriter, http.StatusInternalServerError, errorValue.Error())
-		return
+		slog.Error("approval.run_not_resumed", "taskRunID", taskRun.TaskRunID, "error", errorValue)
 	}
-	writeApprovalResponse(responseWriter, taskApprovalResponse{
-		TaskRunID: taskRun.TaskRunID,
-		Status:    string(launchResult.TurnResult.TaskRun.Status),
-	})
+	return resumedRun{status: launchResult.TurnResult.TaskRun.Status, errorValue: errorValue}
 }
 
 func (handler TaskApprovalHandler) resolveApproval(approvalRequest taskApprovalRequest) (task.TaskRun, agentcontract.ApprovalSignal, error) {
