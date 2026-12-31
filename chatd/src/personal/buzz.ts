@@ -16,7 +16,7 @@ import { answerTags } from "../adapters/buzz/ask-tags.ts";
 import type { AnsweredChoice } from "../choice.ts";
 import { withWhatEachOptionSends } from "../card-press.ts";
 import { emojiTagsFor, listCustomEmojiAsUser, normalizedShortcode, shortcodesIn, type CustomEmoji } from "../adapters/buzz/user-emoji.ts";
-import { listActivityAsUser, markEverythingReadAsUser, type ActivityRow } from "../adapters/buzz/personal-read.ts";
+import { listActivityAsUser, markConversationsReadAsUser, type ActivityRow } from "../adapters/buzz/personal-read.ts";
 import { RelayRequestRefused } from "../adapters/buzz/relay-request.ts";
 import { readThroughAsUser } from "../adapters/buzz/read-through.ts";
 import { announceTypingAsUser } from "../adapters/buzz/user-typing.ts";
@@ -396,9 +396,9 @@ class BuzzPersonalGateway implements PersonalGateway {
 		});
 	}
 
-	async markEveryConversationRead(actor: ActorCredential): Promise<string[]> {
+	async markConversationsRead(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<string[]> {
 		this.require(actor);
-		return await markEverythingReadAsUser(this.settings.relayURL, actor.secret);
+		return await markConversationsReadAsUser(this.settings.relayURL, actor.secret, conversationIDs);
 	}
 
 	async listInbox(actor: ActorCredential, page: PersonalInboxPage): Promise<PersonalInbox> {

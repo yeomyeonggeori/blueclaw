@@ -250,7 +250,7 @@ export interface PersonalGateway {
 	changeChannel(actor: ActorCredential, conversationID: string, change: PersonalChannelChange): Promise<{ name?: string }>;
 	deleteChannel(actor: ActorCredential, conversationID: string): Promise<void>;
 	markReadThrough(actor: ActorCredential, conversationID: string, messageID: string, threadRootID?: string): Promise<void>;
-	markEveryConversationRead(actor: ActorCredential): Promise<string[]>;
+	markConversationsRead(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<string[]>;
 	listInbox(actor: ActorCredential, page: PersonalInboxPage): Promise<PersonalInbox>;
 	listMessages(
 		actor: ActorCredential,

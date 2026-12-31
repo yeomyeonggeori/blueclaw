@@ -221,6 +221,22 @@ describe("a reaction asked for the requester", () => {
 	});
 });
 
+describe("what waits for the requester", () => {
+	test("is refused to a requester this device holds no key for", async () => {
+		admindStatus = 404;
+
+		expect((await ask("requester.inbox.list", { requesterPubkeyHex: REQUESTER })).status).toBe(401);
+		expect((await ask("requester.emoji.list", { requesterPubkeyHex: REQUESTER })).status).toBe(401);
+	});
+
+	test("lists the company's emoji under the requester's own key", async () => {
+		const response = await ask("requester.emoji.list", { requesterPubkeyHex: REQUESTER });
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ emoji: [] });
+	});
+});
+
 describe("a direct conversation hidden for the requester", () => {
 	test("is hidden under the requester's own key", async () => {
 		const response = await ask("requester.dm.hide", { requesterPubkeyHex: REQUESTER, conversationID: CHANNEL });
