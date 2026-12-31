@@ -160,7 +160,7 @@ func (scheduleHandler ScheduleHandler) everyScheduleCreatedBy(creatorPersonID st
 		}
 		schedules = append(schedules, result.Schedules...)
 		if len(result.Schedules) == 0 || page*result.PageSize >= result.TotalCount {
-			return schedules, nil
+			return task.SchedulesCreatedBy(schedules, creatorPersonID), nil
 		}
 	}
 }

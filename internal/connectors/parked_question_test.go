@@ -508,7 +508,7 @@ func TestAnOperatorApprovalSettlesTheParkedQuestionThroughTheSameAnswerPoint(t *
 	fixture := newThreadAskFixture(t, deleteApprovalScript())
 	taskRun := parkedRunWithItsQuestionPosted(t, fixture)
 
-	settlement, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, agentcontract.ApprovalSignalApprove)
+	settlement, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, "", agentcontract.ApprovalSignalApprove)
 
 	holds := fixture.holds(taskRun.TaskRunID)
 	if errorValue != nil || settlement.Signal != agentcontract.ApprovalSignalApprove || len(holds) != 1 || holds[0].State != holdrecord.StateApproved {
@@ -517,8 +517,23 @@ func TestAnOperatorApprovalSettlesTheParkedQuestionThroughTheSameAnswerPoint(t *
 	if status := fixture.taskRun(t, taskRun.TaskRunID).Status; status == task.TaskStatusWaitingApproval {
 		t.Fatalf("the settled run is still %s, so a reply in the thread could settle it a second time", status)
 	}
-	if _, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, agentcontract.ApprovalSignalApprove); !errors.Is(errorValue, ErrRunIsNotParked) {
+	if _, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, "", agentcontract.ApprovalSignalApprove); !errors.Is(errorValue, ErrRunIsNotParked) {
 		t.Fatalf("a second operator answer must find nothing parked, got %v", errorValue)
+	}
+}
+
+func TestAnAnswerToACallTheRunNoLongerHoldsSettlesNothing(t *testing.T) {
+	fixture := newThreadAskFixture(t, deleteApprovalScript())
+	taskRun := parkedRunWithItsQuestionPosted(t, fixture)
+
+	_, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, "an-earlier-hold", agentcontract.ApprovalSignalApprove)
+
+	holds := fixture.holds(taskRun.TaskRunID)
+	if !errors.Is(errorValue, ErrRunHoldsAnotherCall) || len(holds) != 1 || holds[0].State != holdrecord.StatePending {
+		t.Fatalf("error %v holds %+v: an answer meant for another call reached this one", errorValue, holds)
+	}
+	if _, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, holds[0].ID, agentcontract.ApprovalSignalApprove); errorValue != nil {
+		t.Fatalf("an answer naming the held call was refused: %v", errorValue)
 	}
 }
 
@@ -526,7 +541,7 @@ func TestAnOperatorRejectionIsTheHeldCallsResult(t *testing.T) {
 	fixture := newThreadAskFixture(t, deleteApprovalScript())
 	taskRun := parkedRunWithItsQuestionPosted(t, fixture)
 
-	settlement, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, agentcontract.ApprovalSignalReject)
+	settlement, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, "", agentcontract.ApprovalSignalReject)
 
 	holds := fixture.holds(taskRun.TaskRunID)
 	if errorValue != nil || len(settlement.SettledCalls()) != 1 || len(holds) != 1 || holds[0].State != holdrecord.StateRejected {
@@ -540,7 +555,7 @@ func TestAnOperatorCannotApproveAQuestionThatAsksThePersonToPick(t *testing.T) {
 	fixture.connectorRuntime.taskRunService.PauseTaskRun(taskRun.TaskRunID, agentcontract.TaskStatusWaitingApproval, "언제 할까요?")
 	holdrecord.Open(fixture.connectorRuntime.taskRunService, taskRun.TaskRunID, agentcontract.HeldCall{ToolName: "host_update", Confirmation: "언제 할까요?"}, []holdrecord.Choice{{Key: "now"}})
 
-	_, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, agentcontract.ApprovalSignalApprove)
+	_, errorValue := fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), taskRun.TaskRunID, "", agentcontract.ApprovalSignalApprove)
 
 	if !errors.Is(errorValue, ErrHoldOffersChoices) {
 		t.Fatalf("an operator approved a question only the requester can pick an option of: %v", errorValue)

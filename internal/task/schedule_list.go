@@ -31,15 +31,22 @@ type ScheduleListOutput struct {
 }
 
 type ScheduleListItem struct {
-	ScheduleID      string     `json:"scheduleID"`
-	TaskInstruction string     `json:"taskInstruction"`
-	Description     string     `json:"description,omitempty"`
-	Cadence         string     `json:"cadence"`
-	CronExpression  string     `json:"cronExpression,omitempty"`
-	RunAt           *time.Time `json:"runAt,omitempty"`
-	Status          string     `json:"status"`
-	NextRunAt       *time.Time `json:"nextRunAt,omitempty"`
-	LastRunAt       *time.Time `json:"lastRunAt,omitempty"`
+	ScheduleID        string     `json:"scheduleID"`
+	TaskInstruction   string     `json:"taskInstruction"`
+	Description       string     `json:"description,omitempty"`
+	Cadence           string     `json:"cadence"`
+	Kind              string     `json:"kind"`
+	IntervalSecond    int        `json:"intervalSecond,omitempty"`
+	CronExpression    string     `json:"cronExpression,omitempty"`
+	RunAt             *time.Time `json:"runAt,omitempty"`
+	TimeZone          string     `json:"timeZone"`
+	ExpiresAt         *time.Time `json:"expiresAt,omitempty"`
+	MaxRunCount       int        `json:"maxRunCount,omitempty"`
+	CompletedRunCount int        `json:"completedRunCount"`
+	FailureCount      int        `json:"failureCount"`
+	Status            string     `json:"status"`
+	NextRunAt         *time.Time `json:"nextRunAt,omitempty"`
+	LastRunAt         *time.Time `json:"lastRunAt,omitempty"`
 }
 
 type scheduleListPosition struct {
@@ -143,15 +150,22 @@ func normalizedScheduleListLimit(limit int) int {
 
 func scheduleListItemFromSchedule(schedule Schedule, referenceTime time.Time) ScheduleListItem {
 	return ScheduleListItem{
-		ScheduleID:      schedule.ScheduleID,
-		TaskInstruction: schedule.Prompt,
-		Description:     schedule.Name,
-		Cadence:         scheduleCadence(schedule),
-		CronExpression:  schedule.CronExpression,
-		RunAt:           schedule.RunAt,
-		Status:          scheduleStatus(schedule, referenceTime),
-		NextRunAt:       schedule.NextRunAt,
-		LastRunAt:       schedule.LastRunAt,
+		ScheduleID:        schedule.ScheduleID,
+		TaskInstruction:   schedule.Prompt,
+		Description:       schedule.Name,
+		Cadence:           scheduleCadence(schedule),
+		Kind:              string(schedule.Kind),
+		IntervalSecond:    schedule.IntervalSecond,
+		CronExpression:    schedule.CronExpression,
+		RunAt:             schedule.RunAt,
+		TimeZone:          schedule.TimeZone,
+		ExpiresAt:         schedule.ExpiresAt,
+		MaxRunCount:       schedule.MaxRunCount,
+		CompletedRunCount: schedule.CompletedRunCount,
+		FailureCount:      schedule.FailureCount,
+		Status:            scheduleStatus(schedule, referenceTime),
+		NextRunAt:         schedule.NextRunAt,
+		LastRunAt:         schedule.LastRunAt,
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -386,7 +387,7 @@ func (repository *scheduleListRepositoryStub) UpsertSchedule(schedule task.Sched
 func (repository *scheduleListRepositoryStub) UpdateSchedule(request task.ScheduleUpdateRequest) (task.ScheduleUpdateResult, error) {
 	repository.updateRequest = request
 	for index, schedule := range repository.schedules {
-		if schedule.ScheduleID != request.ScheduleID || schedule.CreatorPersonID != request.RequesterPersonID || schedule.NextRunAt == nil {
+		if schedule.ScheduleID != request.ScheduleID || schedule.CreatorPersonID != request.RequesterPersonID {
 			continue
 		}
 		updatedSchedule := schedule
@@ -454,6 +455,8 @@ func postScheduleTool(handler ScheduleHandler, path string, body string) *httpte
 		handler.HandleToolCreate(responseRecorder, request)
 	case "/admin/api/schedule/tool-update":
 		handler.HandleToolUpdate(responseRecorder, request)
+	case "/admin/api/schedule/tool-delete":
+		handler.HandleToolDelete(responseRecorder, request)
 	default:
 		handler.HandleToolCancel(responseRecorder, request)
 	}
@@ -489,6 +492,7 @@ func TestScheduleToolWritesFailClosedWithoutSignedPrincipal(t *testing.T) {
 			"/admin/api/schedule/tool-create": `{"taskInstruction":"brief me","kind":"once","platform":"buzz","conversationID":"channel-1","replyTargetID":"post-1"}`,
 			"/admin/api/schedule/tool-update": `{"scheduleHint":"schedule-1","description":"새 이름"}`,
 			"/admin/api/schedule/tool-cancel": `{"scheduleHints":["schedule-1"]}`,
+			"/admin/api/schedule/tool-delete": `{"scheduleHints":["schedule-1"]}`,
 		} {
 			responseRecorder := postScheduleTool(handler, path, body)
 			if responseRecorder.Code != http.StatusForbidden {
@@ -700,6 +704,7 @@ func TestScheduleToolWritesNeverReachAColleaguesSchedule(t *testing.T) {
 	for path, body := range map[string]string{
 		"/admin/api/schedule/tool-update": `{"scheduleHint":"schedule-colleague","description":"새 이름"}`,
 		"/admin/api/schedule/tool-cancel": `{"scheduleHints":["schedule-colleague"]}`,
+		"/admin/api/schedule/tool-delete": `{"scheduleHints":["schedule-colleague"]}`,
 	} {
 		responseRecorder := postScheduleTool(handler, path, body)
 		if responseRecorder.Code != http.StatusConflict {
@@ -718,8 +723,56 @@ func TestScheduleToolWritesNeverReachAColleaguesSchedule(t *testing.T) {
 	if responseRecorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want %d: %s", responseRecorder.Code, http.StatusConflict, responseRecorder.Body.String())
 	}
-	if repository.updateRequest.RequesterPersonID != "" || repository.cancelRequest.RequesterPersonID != "" {
+	if repository.updateRequest.RequesterPersonID != "" || repository.cancelRequest.RequesterPersonID != "" || repository.deleteRequest.RequesterPersonID != "" {
 		t.Fatalf("a colleague's schedule reached the repository: %+v", repository)
+	}
+}
+
+func closedScheduleFixture(scheduleID string, description string) task.Schedule {
+	closed := ownScheduleFixture(scheduleID, "person-이샘플", description)
+	ranAt := time.Now().UTC().Add(-time.Hour)
+	closed.Kind, closed.IntervalSecond = task.ScheduleKindOnce, 0
+	closed.RunAt, closed.LastRunAt, closed.ExpiresAt, closed.NextRunAt = &ranAt, &ranAt, &ranAt, nil
+	return closed
+}
+
+func TestAClosedScheduleOpensAgainByItsIDAndNotByItsDescription(t *testing.T) {
+	repository := &scheduleListRepositoryStub{schedules: []task.Schedule{closedScheduleFixture("schedule-closed", "지난 점검")}}
+	handler := scheduleWriteHandler(repository, "person-이샘플")
+
+	if answer := postScheduleTool(handler, "/admin/api/schedule/tool-update", `{"scheduleHint":"지난 점검","runAt":"2099-01-01T00:00:00Z"}`); answer.Code != http.StatusConflict {
+		t.Fatalf("a description reached a closed schedule: %d %s", answer.Code, answer.Body.String())
+	}
+	if answer := postScheduleTool(handler, "/admin/api/schedule/tool-update", `{"scheduleHint":"schedule-closed","description":"새 이름"}`); answer.Code != http.StatusBadRequest || !strings.Contains(answer.Body.String(), "runAt") {
+		t.Fatalf("a closed schedule with no next run answered %d %s", answer.Code, answer.Body.String())
+	}
+	answer := postScheduleTool(handler, "/admin/api/schedule/tool-update", `{"scheduleHint":"schedule-closed","runAt":"2099-01-01T00:00:00Z"}`)
+	if answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), `"nextRunAt":"2099-01-01T00:00:00Z"`) {
+		t.Fatalf("the exact ID answered %d %s", answer.Code, answer.Body.String())
+	}
+}
+
+func TestAClosedScheduleDoesNotOpenPastTheLimit(t *testing.T) {
+	repository := &scheduleListRepositoryStub{schedules: []task.Schedule{closedScheduleFixture("schedule-closed", "지난 점검")}}
+	for index := range task.MaximumOpenScheduleCountPerPerson {
+		repository.schedules = append(repository.schedules, ownScheduleFixture("schedule-"+strconv.Itoa(index), "person-이샘플", "점검"))
+	}
+	answer := postScheduleTool(scheduleWriteHandler(repository, "person-이샘플"), "/admin/api/schedule/tool-update", `{"scheduleHint":"schedule-closed","runAt":"2099-01-01T00:00:00Z"}`)
+	if answer.Code != http.StatusBadRequest || !strings.Contains(answer.Body.String(), "open schedules") {
+		t.Fatalf("one schedule too many answered %d %s", answer.Code, answer.Body.String())
+	}
+}
+
+func TestScheduleToolDeleteRemovesAClosedScheduleToo(t *testing.T) {
+	repository := &scheduleListRepositoryStub{schedules: []task.Schedule{
+		closedScheduleFixture("schedule-closed", "지난 점검"),
+		ownScheduleFixture("schedule-open", "person-이샘플", "일일 점검"),
+	}}
+	answer := postScheduleTool(scheduleWriteHandler(repository, "person-이샘플"), "/admin/api/schedule/tool-delete", `{"scheduleHints":["지난 점검","schedule-open"]}`)
+
+	var deleted scheduleToolDeleteResult
+	if errorValue := json.Unmarshal(answer.Body.Bytes(), &deleted); errorValue != nil || strings.Join(deleted.ScheduleIDs, " ") != "schedule-closed schedule-open" || len(repository.schedules) != 0 {
+		t.Fatalf("answered %d %s and left %+v", answer.Code, answer.Body.String(), repository.schedules)
 	}
 }
 

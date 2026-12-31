@@ -46,7 +46,7 @@ func questionsSettledByTheGate(taskRunService *task.TaskRunService) *gateSettled
 	return &gateSettledQuestions{gate: approvalgate.New(taskRunService)}
 }
 
-func (questions *gateSettledQuestions) AnswerParkedQuestionAsOperator(ctx context.Context, taskRunID string, signal agentcontract.ApprovalSignal) (approvalgate.AnswerSettlement, error) {
+func (questions *gateSettledQuestions) AnswerParkedQuestionAsOperator(ctx context.Context, taskRunID string, holdID string, signal agentcontract.ApprovalSignal) (approvalgate.AnswerSettlement, error) {
 	questions.answers = append(questions.answers, signal)
 	optionKey := approvalgate.RejectOptionKey
 	if signal == agentcontract.ApprovalSignalApprove {

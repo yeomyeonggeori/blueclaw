@@ -31,6 +31,7 @@ var (
 	errRequesterCannotBeReached = errors.New("there is no conversation the requester can be asked in")
 	ErrHoldOffersChoices        = errors.New("this hold asks the requester to pick an option, so only the requester can approve it; it can be rejected")
 	ErrRunIsNotParked           = errors.New("this run is not parked on a question")
+	ErrRunHoldsAnotherCall      = errors.New("this run no longer waits on the call that was answered; read the run again for the one it waits on now")
 )
 
 type postedQuestionRecord struct {
@@ -327,11 +328,14 @@ func (connectorRuntime *ConnectorRuntime) approvalRequestOf(parked parkedRun) mc
 	}
 }
 
-func (connectorRuntime *ConnectorRuntime) AnswerParkedQuestionAsOperator(ctx context.Context, taskRunID string, signal agentcontract.ApprovalSignal) (approvalgate.AnswerSettlement, error) {
+func (connectorRuntime *ConnectorRuntime) AnswerParkedQuestionAsOperator(ctx context.Context, taskRunID string, holdID string, signal agentcontract.ApprovalSignal) (approvalgate.AnswerSettlement, error) {
 	taskRun, _ := connectorRuntime.taskRunService.FindTaskRun(taskRunID)
 	parked, isParked := connectorRuntime.parkedRunOf(taskRun)
 	if !isParked {
 		return approvalgate.AnswerSettlement{}, ErrRunIsNotParked
+	}
+	if holdID != "" && parked.hold.ID != holdID {
+		return approvalgate.AnswerSettlement{}, ErrRunHoldsAnotherCall
 	}
 	optionKey, errorValue := operatorOptionKey(parked.hold, signal)
 	if errorValue != nil {

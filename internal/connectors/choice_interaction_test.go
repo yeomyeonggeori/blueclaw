@@ -192,7 +192,7 @@ func TestAReplyTheReaderCouldNotReadIsTreatedAsPickingNone(t *testing.T) {
 func TestAnOperatorAnswerClosesTheCardToo(t *testing.T) {
 	asked := askApprovalInTheDirectMessage(t, &countingReplyReader{})
 
-	if _, errorValue := asked.fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), asked.taskRun.TaskRunID, agentcontract.ApprovalSignalReject); errorValue != nil {
+	if _, errorValue := asked.fixture.connectorRuntime.AnswerParkedQuestionAsOperator(context.Background(), asked.taskRun.TaskRunID, "", agentcontract.ApprovalSignalReject); errorValue != nil {
 		t.Fatalf("the operator's answer was not taken: %v", errorValue)
 	}
 

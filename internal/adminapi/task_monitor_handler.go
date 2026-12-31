@@ -29,11 +29,12 @@ const maxDailyCostTaskRunLimit = 1000
 
 type taskRunListItem struct {
 	task.TaskRun
-	RequesterDisplayName   string  `json:"requesterDisplayName,omitempty"`
-	LLMCostUSD             float64 `json:"llmCostUSD,omitempty"`
-	LLMCallCount           int     `json:"llmCallCount,omitempty"`
-	HasUndeliveredQuestion bool    `json:"hasUndeliveredQuestion,omitempty"`
-	IsContentWithheld      bool    `json:"isContentWithheld,omitempty"`
+	RequesterDisplayName   string        `json:"requesterDisplayName,omitempty"`
+	LLMCostUSD             float64       `json:"llmCostUSD,omitempty"`
+	LLMCallCount           int           `json:"llmCallCount,omitempty"`
+	HasUndeliveredQuestion bool          `json:"hasUndeliveredQuestion,omitempty"`
+	IsContentWithheld      bool          `json:"isContentWithheld,omitempty"`
+	HeldCall               *heldCallView `json:"heldCall,omitempty"`
 }
 
 type taskRunCostSummary struct {
@@ -65,12 +66,16 @@ func (taskMonitorHandler TaskMonitorHandler) HandleListTaskRun(responseWriter ht
 	viewer := viewerNamedBy(request, taskMonitorHandler.IdentityService)
 	query := request.URL.Query()
 	filteredTaskRuns := selectTaskRunList(taskMonitorHandler.TaskRunService.ListTaskRun(), query.Get("status"), viewer)
-	pagedTaskRuns := pageTaskRunList(filteredTaskRuns, query.Get("offset"), query.Get("limit"))
+	page, errorValue := pageOfRuns(filteredTaskRuns, query.Get("cursor"), query.Get("offset"), query.Get("limit"))
+	if errorValue != nil {
+		http.Error(responseWriter, errorValue.Error(), http.StatusBadRequest)
+		return
+	}
 	costSummaries := map[string]taskRunCostSummary{}
 	if isRequested(query.Get("includeCost")) {
-		costSummaries = taskMonitorHandler.taskRunCostSummaries(pagedTaskRuns)
+		costSummaries = taskMonitorHandler.taskRunCostSummaries(page.taskRuns)
 	}
-	decoratedTaskRuns := taskMonitorHandler.decorateTaskRunList(pagedTaskRuns, costSummaries, viewer)
+	decoratedTaskRuns := taskMonitorHandler.decorateTaskRunList(page.taskRuns, costSummaries, viewer)
 
 	if !isRequested(query.Get("includeTotal")) {
 		writeJSON(responseWriter, http.StatusOK, decoratedTaskRuns)
@@ -79,6 +84,9 @@ func (taskMonitorHandler TaskMonitorHandler) HandleListTaskRun(responseWriter ht
 	responseBody := map[string]any{
 		"taskRuns":   decoratedTaskRuns,
 		"totalCount": len(filteredTaskRuns),
+	}
+	if page.nextCursor != "" {
+		responseBody["nextCursor"] = page.nextCursor
 	}
 	if isRequested(query.Get("includeCost")) {
 		costTaskRunLimit := dailyCostTaskRunLimit(query.Get("dailyCostTaskRunLimit"))
@@ -199,21 +207,19 @@ func (taskMonitorHandler TaskMonitorHandler) sharingAnswersOf(taskRuns []task.Ta
 
 func (taskMonitorHandler TaskMonitorHandler) decorateTaskRunWithCost(recordedTaskRun task.TaskRun, costSummary taskRunCostSummary, viewer runViewer, taskEvents []task.TaskEvent) taskRunListItem {
 	taskRun, isContentWithheld := viewer.runOf(recordedTaskRun, taskEvents)
-	return taskRunListItem{
+	awaited := taskMonitorHandler.awaitedAnswerOf(taskRun)
+	listed := taskRunListItem{
 		TaskRun:                taskRun,
 		IsContentWithheld:      isContentWithheld,
 		RequesterDisplayName:   taskMonitorHandler.resolveRequesterDisplayName(taskRun.RequesterPersonID),
 		LLMCostUSD:             costSummary.CostUSD,
 		LLMCallCount:           costSummary.LLMCallCount,
-		HasUndeliveredQuestion: taskMonitorHandler.hasUndeliveredQuestion(taskRun),
+		HasUndeliveredQuestion: awaited.isUndelivered,
 	}
-}
-
-func (taskMonitorHandler TaskMonitorHandler) hasUndeliveredQuestion(taskRun task.TaskRun) bool {
-	if taskMonitorHandler.TaskEventService == nil || !taskRun.Status.IsAwaitingAnAnswer() {
-		return false
+	if !isContentWithheld {
+		listed.HeldCall = awaited.heldCall
 	}
-	return taskRunHasUndeliveredQuestion(taskMonitorHandler.TaskEventService.ListTaskEvent(taskRun.TaskRunID))
+	return listed
 }
 
 func taskRunHasUndeliveredQuestion(taskEvents []task.TaskEvent) bool {
@@ -315,8 +321,8 @@ func selectTaskRunList(taskRuns []task.TaskRun, status string, viewer runViewer)
 	selectedTaskRuns := slices.DeleteFunc(slices.Clone(filterTaskRunListByStatus(taskRuns, strings.TrimSpace(status))), func(taskRun task.TaskRun) bool {
 		return !viewer.seesRun(taskRun)
 	})
-	sort.Slice(selectedTaskRuns, func(leftIndex int, rightIndex int) bool {
-		return selectedTaskRuns[leftIndex].CreatedAt.After(selectedTaskRuns[rightIndex].CreatedAt)
+	slices.SortFunc(selectedTaskRuns, func(left task.TaskRun, right task.TaskRun) int {
+		return compareNewestFirst(positionOfRun(left), positionOfRun(right))
 	})
 	return selectedTaskRuns
 }

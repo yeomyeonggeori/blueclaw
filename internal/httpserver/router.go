@@ -107,6 +107,7 @@ func NewRouter(routerDependencies RouterDependencies) http.Handler {
 	multiplexer.HandleFunc("POST /admin/api/schedule/tool-create", routerDependencies.ScheduleHandler.HandleToolCreate)
 	multiplexer.HandleFunc("POST /admin/api/schedule/tool-update", routerDependencies.ScheduleHandler.HandleToolUpdate)
 	multiplexer.HandleFunc("POST /admin/api/schedule/tool-cancel", routerDependencies.ScheduleHandler.HandleToolCancel)
+	multiplexer.HandleFunc("POST /admin/api/schedule/tool-delete", routerDependencies.ScheduleHandler.HandleToolDelete)
 	multiplexer.HandleFunc("POST /admin/api/schedule/cancel", routerDependencies.ScheduleHandler.HandleCancel)
 	multiplexer.HandleFunc("POST /admin/api/schedule/delete", routerDependencies.ScheduleHandler.HandleDelete)
 	multiplexer.HandleFunc("POST /admin/api/schedule/update", routerDependencies.ScheduleHandler.HandleUpdate)

@@ -1,6 +1,7 @@
 package task
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -25,19 +26,17 @@ type ScheduleHintResolution struct {
 	Candidates []ScheduleCandidate
 }
 
-func OpenSchedulesCreatedBy(schedules []Schedule, creatorPersonID string, referenceTime time.Time) []Schedule {
+func SchedulesCreatedBy(schedules []Schedule, creatorPersonID string) []Schedule {
 	creator := strings.TrimSpace(creatorPersonID)
-	own := []Schedule{}
-	for _, schedule := range schedules {
-		if strings.TrimSpace(schedule.CreatorPersonID) != creator {
-			continue
-		}
-		if scheduleStatus(schedule, referenceTime) == "expired" {
-			continue
-		}
-		own = append(own, schedule)
-	}
-	return own
+	return slices.DeleteFunc(slices.Clone(schedules), func(schedule Schedule) bool {
+		return strings.TrimSpace(schedule.CreatorPersonID) != creator
+	})
+}
+
+func OpenSchedulesCreatedBy(schedules []Schedule, creatorPersonID string, referenceTime time.Time) []Schedule {
+	return slices.DeleteFunc(SchedulesCreatedBy(schedules, creatorPersonID), func(schedule Schedule) bool {
+		return scheduleStatus(schedule, referenceTime) == "expired"
+	})
 }
 
 func ResolveScheduleHint(hint string, schedules []Schedule) ScheduleHintResolution {
@@ -57,6 +56,16 @@ func ResolveScheduleHint(hint string, schedules []Schedule) ScheduleHintResoluti
 		return resolution
 	}
 	return ScheduleHintResolution{Outcome: ScheduleHintNotFound, Candidates: []ScheduleCandidate{}}
+}
+
+func ResolveScheduleHintAmong(hint string, everySchedule []Schedule, describable []Schedule) ScheduleHintResolution {
+	trimmedHint := strings.TrimSpace(hint)
+	for _, schedule := range everySchedule {
+		if trimmedHint != "" && schedule.ScheduleID == trimmedHint {
+			return ScheduleHintResolution{Outcome: ScheduleHintResolved, Match: schedule}
+		}
+	}
+	return ResolveScheduleHint(hint, describable)
 }
 
 func ScheduleCandidatesOf(schedules []Schedule) []ScheduleCandidate {
