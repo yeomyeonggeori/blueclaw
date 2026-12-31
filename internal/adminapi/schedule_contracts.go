@@ -56,6 +56,8 @@ var scheduleToolCancelInputSchema = json.RawMessage(`{
 	"additionalProperties": false
 }`)
 
+var scheduleToolDeleteInputSchema = scheduleToolCancelInputSchema
+
 var scheduleToolMutationOutputSchema = json.RawMessage(`{
 	"type": "object",
 	"properties": {

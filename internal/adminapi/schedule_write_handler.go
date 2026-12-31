@@ -55,14 +55,23 @@ type scheduleToolCancelRequest struct {
 	ScheduleHints []string `json:"scheduleHints"`
 }
 
-type cancelledScheduleItem struct {
+type scheduleToolDeleteRequest struct {
+	ScheduleHints []string `json:"scheduleHints"`
+}
+
+type changedScheduleItem struct {
 	ScheduleID  string `json:"scheduleID"`
 	Description string `json:"description"`
 }
 
 type scheduleToolCancelResult struct {
-	ScheduleIDs []string                `json:"scheduleIDs"`
-	Cancelled   []cancelledScheduleItem `json:"cancelled"`
+	ScheduleIDs []string              `json:"scheduleIDs"`
+	Cancelled   []changedScheduleItem `json:"cancelled"`
+}
+
+type scheduleToolDeleteResult struct {
+	ScheduleIDs []string              `json:"scheduleIDs"`
+	Deleted     []changedScheduleItem `json:"deleted"`
 }
 
 type scheduleHintConflict struct {
@@ -141,14 +150,19 @@ func (scheduleHandler ScheduleHandler) HandleToolUpdate(responseWriter http.Resp
 		return
 	}
 	referenceTime := time.Now().UTC()
-	ownSchedules, errorValue := scheduleHandler.ownOpenSchedules(creatorPersonID, referenceTime)
+	ownSchedules, errorValue := scheduleHandler.everyScheduleCreatedBy(creatorPersonID, referenceTime)
 	if errorValue != nil {
 		http.Error(responseWriter, errorValue.Error(), http.StatusInternalServerError)
 		return
 	}
-	resolution := task.ResolveScheduleHint(input.ScheduleHint, ownSchedules)
+	openSchedules := task.OpenSchedulesCreatedBy(ownSchedules, creatorPersonID, referenceTime)
+	resolution := task.ResolveScheduleHintAmong(input.ScheduleHint, ownSchedules, openSchedules)
 	if resolution.Outcome != task.ScheduleHintResolved {
 		writeScheduleHintConflict(responseWriter, "scheduleHint", input.ScheduleHint, resolution)
+		return
+	}
+	if errorValue := task.RefuseToOpenOneTooMany(resolution.Match, openSchedules); errorValue != nil {
+		writeScheduleWriteError(responseWriter, errorValue)
 		return
 	}
 	result, errorValue := scheduleHandler.ListRepository.UpdateSchedule(task.ScheduleUpdateRequest{
@@ -201,9 +215,51 @@ func (scheduleHandler ScheduleHandler) HandleToolCancel(responseWriter http.Resp
 		return
 	}
 	writeJSON(responseWriter, http.StatusOK, scheduleToolCancelResult{
-		ScheduleIDs: cancelledScheduleIDs(result.Schedules),
-		Cancelled:   cancelledScheduleItems(result.Schedules),
+		ScheduleIDs: changedScheduleIDs(result.Schedules),
+		Cancelled:   changedScheduleItems(result.Schedules),
 	})
+}
+
+func (scheduleHandler ScheduleHandler) HandleToolDelete(responseWriter http.ResponseWriter, request *http.Request) {
+	creatorPersonID, isReady := scheduleHandler.readyForScheduleWrite(responseWriter, request)
+	if !isReady {
+		return
+	}
+	var input scheduleToolDeleteRequest
+	if errorValue := decodeScheduleToolRequest(request, scheduleToolDeleteInputSchema, &input); errorValue != nil {
+		http.Error(responseWriter, errorValue.Error(), http.StatusBadRequest)
+		return
+	}
+	ownSchedules, errorValue := scheduleHandler.everyScheduleCreatedBy(creatorPersonID, time.Now().UTC())
+	if errorValue != nil {
+		http.Error(responseWriter, errorValue.Error(), http.StatusInternalServerError)
+		return
+	}
+	scheduleIDs, unresolvedHint, resolution := resolveEveryScheduleHint(input.ScheduleHints, ownSchedules)
+	if unresolvedHint != "" {
+		writeScheduleHintConflict(responseWriter, "scheduleHints", unresolvedHint, resolution)
+		return
+	}
+	deleted, errorValue := scheduleHandler.deleteOwnSchedules(scheduleIDs, creatorPersonID)
+	if errorValue != nil {
+		http.Error(responseWriter, errorValue.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(responseWriter, http.StatusOK, scheduleToolDeleteResult{ScheduleIDs: changedScheduleIDs(deleted), Deleted: changedScheduleItems(deleted)})
+}
+
+func (scheduleHandler ScheduleHandler) deleteOwnSchedules(scheduleIDs []string, creatorPersonID string) ([]task.Schedule, error) {
+	deleted := []task.Schedule{}
+	for _, scheduleID := range scheduleIDs {
+		result, errorValue := scheduleHandler.ListRepository.DeleteSchedule(task.ScheduleDeleteRequest{ScheduleID: scheduleID, RequesterPersonID: creatorPersonID})
+		if errorValue != nil {
+			return nil, errorValue
+		}
+		if result.IsFound {
+			deleted = append(deleted, result.Schedule)
+		}
+	}
+	return deleted, nil
 }
 
 func resolveEveryScheduleHint(hints []string, ownSchedules []task.Schedule) ([]string, string, task.ScheduleHintResolution) {
@@ -223,7 +279,7 @@ func resolveEveryScheduleHint(hints []string, ownSchedules []task.Schedule) ([]s
 	return scheduleIDs, "", task.ScheduleHintResolution{}
 }
 
-func cancelledScheduleIDs(schedules []task.Schedule) []string {
+func changedScheduleIDs(schedules []task.Schedule) []string {
 	scheduleIDs := make([]string, 0, len(schedules))
 	for _, schedule := range schedules {
 		scheduleIDs = append(scheduleIDs, schedule.ScheduleID)
@@ -231,10 +287,10 @@ func cancelledScheduleIDs(schedules []task.Schedule) []string {
 	return scheduleIDs
 }
 
-func cancelledScheduleItems(schedules []task.Schedule) []cancelledScheduleItem {
-	items := make([]cancelledScheduleItem, 0, len(schedules))
+func changedScheduleItems(schedules []task.Schedule) []changedScheduleItem {
+	items := make([]changedScheduleItem, 0, len(schedules))
 	for _, schedule := range schedules {
-		items = append(items, cancelledScheduleItem{
+		items = append(items, changedScheduleItem{
 			ScheduleID:  schedule.ScheduleID,
 			Description: schedule.Name,
 		})

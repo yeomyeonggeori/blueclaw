@@ -125,8 +125,6 @@ FROM schedule
 WHERE schedule_id = $1
   AND NOT EXISTS (SELECT 1 FROM briefing_schedule WHERE schedule_id = schedule.schedule_id)
   AND creator_person_id = $2
-  AND next_run_at IS NOT NULL
-  AND (expires_at IS NULL OR expires_at > now())
 FOR UPDATE`, scheduleID, requesterPersonID)
 	schedule, errorValue := scanSchedule(row)
 	if errors.Is(errorValue, sql.ErrNoRows) {

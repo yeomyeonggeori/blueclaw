@@ -18,7 +18,7 @@ var (
 	ErrScheduleExpiresAtInvalid        = errors.New("expiresAt must be a future RFC3339 timestamp")
 	ErrScheduleRepeatPolicyRequired    = errors.New("interval and cron schedules require repeatPolicy finite or unbounded")
 	ErrScheduleFiniteBoundRequired     = errors.New("finite interval and cron schedules require expiresAt or maxRunCount")
-	ErrScheduleNoFutureRun             = errors.New("task schedule has no future run")
+	ErrScheduleNoFutureRun             = errors.New("the schedule has no future run; name when it runs next with runAt, expiresAt, maxRunCount or repeatPolicy unbounded")
 )
 
 type ScheduleCreateInput struct {
@@ -278,10 +278,41 @@ func applyScheduleUpdateCadence(schedule Schedule, input ScheduleUpdateInput, re
 		schedule.MaxRunCount = *input.MaxRunCount
 	}
 	normalizeScheduleCadenceFields(&schedule)
+	schedule = scheduleOpenedAgain(withoutBoundsWhenUnbounded(schedule, input), input, referenceTime)
 	if errorValue := validateScheduleRepeatPolicy(schedule, scheduleRepeatPolicyOf(input)); errorValue != nil {
 		return Schedule{}, errorValue
 	}
 	return schedule, nil
+}
+
+func withoutBoundsWhenUnbounded(schedule Schedule, input ScheduleUpdateInput) Schedule {
+	if scheduleRepeatPolicyOf(input) != "unbounded" {
+		return schedule
+	}
+	if input.ExpiresAt == nil {
+		schedule.ExpiresAt = nil
+	}
+	if input.MaxRunCount == nil {
+		schedule.MaxRunCount = 0
+	}
+	return schedule
+}
+
+func scheduleOpenedAgain(schedule Schedule, input ScheduleUpdateInput, referenceTime time.Time) Schedule {
+	if schedule.NextRunAt != nil && !scheduleExpired(schedule, referenceTime) {
+		return schedule
+	}
+	if input.MaxRunCount != nil {
+		schedule.CompletedRunCount = 0
+	}
+	if schedule.Kind != ScheduleKindOnce || input.RunAt == nil {
+		return schedule
+	}
+	schedule.LastRunAt = nil
+	if input.ExpiresAt == nil {
+		schedule.ExpiresAt = nil
+	}
+	return schedule
 }
 
 func initializedScheduleWithFutureRun(schedule Schedule, referenceTime time.Time) (Schedule, error) {
