@@ -124,7 +124,7 @@ export const personCapabilities: Record<string, PersonCapability> = {
 	},
 	"person.read_state.mark_all": async (gateway, body) => {
 		const request = parsePersonRequest(body);
-		return { conversationIDs: await gateway.markEveryConversationRead(request.actor) };
+		return { conversationIDs: await gateway.markConversationsRead(request.actor, request.conversationIDs) };
 	},
 	"person.inbox.list": async (gateway, body, agentExternalID) => {
 		const request = parsePersonRequest(body);

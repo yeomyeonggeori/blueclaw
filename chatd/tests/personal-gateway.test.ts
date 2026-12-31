@@ -505,7 +505,7 @@ describe("person.read_state.mark_all", () => {
 			mattermost: {
 				platform: "mattermost",
 				credentialKind: "mattermost-token",
-				markEveryConversationRead: async (actor: { secret: string }) => {
+				markConversationsRead: async (actor: { secret: string }) => {
 					readers.push(actor.secret);
 					return ["channel-1", "channel-2"];
 				},

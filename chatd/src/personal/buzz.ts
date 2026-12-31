@@ -13,10 +13,10 @@ import { MalformedRequest } from "./parse.ts";
 import { addReactionAsUser, removeReactionAsUser } from "../adapters/buzz/user-reactions.ts";
 import { mentionTags } from "../adapters/buzz/user-mentions.ts";
 import { answerTags } from "../adapters/buzz/ask-tags.ts";
-import type { AnsweredChoice, PersonalAsk } from "../choice.ts";
-import { cardPressOf } from "../card-press.ts";
+import type { AnsweredChoice } from "../choice.ts";
+import { withWhatEachOptionSends } from "../card-press.ts";
 import { emojiTagsFor, listCustomEmojiAsUser, normalizedShortcode, shortcodesIn, type CustomEmoji } from "../adapters/buzz/user-emoji.ts";
-import { listActivityAsUser, markEverythingReadAsUser, type ActivityRow } from "../adapters/buzz/personal-read.ts";
+import { listActivityAsUser, markConversationsReadAsUser, type ActivityRow } from "../adapters/buzz/personal-read.ts";
 import { RelayRequestRefused } from "../adapters/buzz/relay-request.ts";
 import { readThroughAsUser } from "../adapters/buzz/read-through.ts";
 import { announceTypingAsUser } from "../adapters/buzz/user-typing.ts";
@@ -110,12 +110,6 @@ function createdAtOf(send: PersonalSend | undefined, nowSeconds: number): number
 	const sentAtSeconds = Math.floor(send.sentAt.getTime() / 1000);
 	const secondsAgo = nowSeconds - sentAtSeconds;
 	return secondsAgo >= 0 && secondsAgo <= publisherClockAllowanceSeconds ? sentAtSeconds : undefined;
-}
-
-function withWhatEachOptionSends(ask: PersonalAsk): PersonalAsk {
-	const { card } = ask;
-	if (!card) return ask;
-	return { ...ask, options: ask.options.map((option) => ({ ...option, press: cardPressOf(card, option.key) })) };
 }
 
 function ownKeyFirst(
@@ -402,9 +396,9 @@ class BuzzPersonalGateway implements PersonalGateway {
 		});
 	}
 
-	async markEveryConversationRead(actor: ActorCredential): Promise<string[]> {
+	async markConversationsRead(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<string[]> {
 		this.require(actor);
-		return await markEverythingReadAsUser(this.settings.relayURL, actor.secret);
+		return await markConversationsReadAsUser(this.settings.relayURL, actor.secret, conversationIDs);
 	}
 
 	async listInbox(actor: ActorCredential, page: PersonalInboxPage): Promise<PersonalInbox> {

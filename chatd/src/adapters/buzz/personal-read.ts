@@ -51,12 +51,17 @@ export async function markReadThroughAsUser(
 	return rows.find((row) => row.channelID === context.channelID && row.threadRootID === context.threadRootID);
 }
 
-export async function markEverythingReadAsUser(relayURL: string, userSecretHex: string): Promise<string[]> {
+export async function markConversationsReadAsUser(
+	relayURL: string,
+	userSecretHex: string,
+	channelIDs?: readonly string[],
+): Promise<string[]> {
 	const [activity, unreadMentions] = await Promise.all([
 		listActivityAsUser(relayURL, userSecretHex),
 		listUnreadMentionsAsUser(relayURL, userSecretHex),
 	]);
-	const unread = firstRowPerContext([...activity.filter((row) => row.isUnread), ...unreadMentions]);
+	const isNamed = (row: ActivityRow) => channelIDs === undefined || channelIDs.includes(row.channelID);
+	const unread = firstRowPerContext([...activity.filter((row) => row.isUnread), ...unreadMentions].filter(isNamed));
 	const intents = unread.flatMap((row) => (row.latestMessage ? [markThrough(row, row.latestMessage.id)] : []));
 	for (let start = 0; start < intents.length; start += mostIntentsPerWrite) {
 		await writeIntents(relayURL, userSecretHex, intents.slice(start, start + mostIntentsPerWrite));

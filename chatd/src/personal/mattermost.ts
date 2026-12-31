@@ -266,8 +266,8 @@ class MattermostPersonalGateway implements PersonalGateway {
 		throw new UnsupportedByPlatform(this.platform, "mark a conversation read");
 	}
 
-	async markEveryConversationRead(): Promise<string[]> {
-		throw new UnsupportedByPlatform(this.platform, "mark every conversation read");
+	async markConversationsRead(): Promise<string[]> {
+		throw new UnsupportedByPlatform(this.platform, "mark conversations read");
 	}
 
 	async listInbox(): Promise<PersonalInbox> {

@@ -13,10 +13,20 @@ import {
 	sendChannelMessageAsUser,
 	sendDirectMessageAsUser,
 	sendTags,
+	type UserMessage,
 } from "./adapters/buzz/user-session.ts";
 import { mentionTags, type UserMentions } from "./adapters/buzz/user-mentions.ts";
+import {
+	decodeChannelWindowCursor,
+	encodeChannelWindowCursor,
+	readChannelWindowAsUser,
+	type ChannelWindowCursor,
+} from "./adapters/buzz/channel-window.ts";
+import { publisherClockAllowanceSeconds } from "./adapters/buzz/publisher-clock.ts";
+import { personalMessageOf } from "./personal/personal-message.ts";
 import { encodeHistoryCursor } from "./visible-context.ts";
 import { CardRefused, compileCard, type CardAction } from "./card.ts";
+import { withWhatEachOptionSends } from "./card-press.ts";
 import { buildVisibleContext, decodeHistoryCursor } from "./visible-context.ts";
 import {
 	parseAttachmentImportRequest,
@@ -59,6 +69,7 @@ import { MalformedRequest } from "./personal/parse.ts";
 import {
 	decodeMessageSearchCursor,
 	encodeMessageSearchCursor,
+	firstMessageSearchPage,
 	type MessageSearchPage,
 	messageSearchMostResults,
 } from "./message-search.ts";
@@ -93,6 +104,7 @@ import type {
 	IdentityResolveResponse,
 	IdentitySelfResponse,
 	InputAttachmentDocument,
+	MessageDetails,
 	MessagePostRequest,
 	MessagePostResponse,
 	MessageRepliesResponse,
@@ -860,34 +872,111 @@ async function handleMessageSearch(
 	// An ID names one exact message wherever it lives, so reading by ID needs no
 	// channel; every other search reads a channel's record and must name one.
 	const channelId = hasMessageIDs ? "" : await resolveMessageSearchChannelId(adapter, requestDocument);
+	const readAt = new Date();
 	const requesterSecretHex = await requesterSigningSecret(
 		requestDocument.requesterPubkeyHex,
 		configuration.admindBaseURL,
 		(reason) => new MessageReadRefused(reason),
 	);
-	const found = await withRelayAs(
-		requireBuzzRelayURL(configuration),
-		requesterSecretHex,
-		configuration.buzz?.authTagJSON,
-		(requesterRelay) =>
-			adapter.searchMessages(
-				{
-					channelId,
-					rootEventId: requestDocument.rootMessageID?.trim() || undefined,
-					messageIds: hasMessageIDs ? requestDocument.messageIDs : undefined,
-					authorPubkeyHex: messageSearchAuthorPubkey(adapter, requestDocument),
-					queries: requestDocument.queries ?? [],
-					limit: messageSearchLimit(requestDocument.limit),
-					page: messageSearchPageNamedBy(requestDocument.cursor),
-				},
-				readerOfASearch(adapter.reader, requesterRelay, requestDocument.readAsRequester === true),
-			),
-	);
+	const relayURL = requireBuzzRelayURL(configuration);
+	const found = await withRelayAs(relayURL, requesterSecretHex, configuration.buzz?.authTagJSON, (requesterRelay) => {
+		const reader = readerOfASearch(adapter.reader, requesterRelay, requestDocument.readAsRequester === true);
+		if (requestDocument.threadRootsOnly) {
+			return threadRootsFound(adapter, reader, { relayURL, requesterSecretHex, channelId, requestDocument });
+		}
+		return messagesFound(adapter, reader, { channelId, readAt, requestDocument });
+	});
 	return {
 		channelID: channelId || found.candidates[0]?.channelID || "",
+		agentPubkeyHex: adapter.botPubkey,
+		candidates: found.candidates,
+		nextCursor: found.nextCursor,
+		...(!requestDocument.cursor && { readAt: readAt.toISOString() }),
+		...(requestDocument.changedSince && { withdrawnMessageIDs: found.withdrawnIDs }),
+	};
+}
+
+type MessagesFound = { candidates: MessageSearchCandidateDocument[]; nextCursor?: string; withdrawnIDs: string[] };
+
+async function messagesFound(
+	adapter: BuzzAdapter,
+	reader: QueryingRelay,
+	{ channelId, readAt, requestDocument }: { channelId: string; readAt: Date; requestDocument: MessageSearchRequest },
+): Promise<MessagesFound> {
+	const { changedSince, messageIDs = [] } = requestDocument;
+	const found = await adapter.searchMessages(
+		{
+			channelId,
+			rootEventId: requestDocument.rootMessageID?.trim() || undefined,
+			messageIds: messageIDs.length > 0 ? messageIDs : undefined,
+			authorPubkeyHex: messageSearchAuthorPubkey(adapter, requestDocument),
+			queries: requestDocument.queries ?? [],
+			limit: messageSearchLimit(requestDocument.limit),
+			page: messageSearchPageNamedBy(requestDocument.cursor) ?? (changedSince && firstPageOfChangesUntil(readAt)),
+			changedSinceSeconds: changedSince && secondsOf(changedSince) - publisherClockAllowanceSeconds,
+		},
+		reader,
+	);
+	return {
 		candidates: await messageSearchCandidateDocuments(adapter, found.candidates, requestDocument.requesterPubkeyHex),
 		nextCursor: found.nextPage && encodeMessageSearchCursor(found.nextPage),
+		withdrawnIDs: found.withdrawnIDs,
 	};
+}
+
+type ThreadRootsAsked = {
+	relayURL: string;
+	requesterSecretHex: string;
+	channelId: string;
+	requestDocument: MessageSearchRequest;
+};
+
+async function threadRootsFound(
+	adapter: BuzzAdapter,
+	reader: QueryingRelay,
+	{ relayURL, requesterSecretHex, channelId, requestDocument }: ThreadRootsAsked,
+): Promise<MessagesFound> {
+	const limit = messageSearchLimit(requestDocument.limit);
+	const cursor = channelWindowNamedBy(requestDocument.cursor);
+	const window = await readChannelWindowAsUser(relayURL, requesterSecretHex, channelId, limit, cursor);
+	if (!window.isServed) throw new MessageReadRefused("the person who asked may not read this conversation");
+	const nextCursor = window.nextCursor && encodeChannelWindowCursor(window.nextCursor);
+	if (window.roots.length === 0) return { candidates: [], nextCursor, withdrawnIDs: [] };
+	const found = await adapter.searchMessages(
+		{
+			channelId,
+			messageIds: window.roots.map((root) => root.id),
+			authorPubkeyHex: messageSearchAuthorPubkey(adapter, requestDocument),
+			queries: [],
+			limit,
+		},
+		reader,
+	);
+	const documents = await messageSearchCandidateDocuments(adapter, found.candidates, requestDocument.requesterPubkeyHex);
+	return {
+		candidates: documents.map((document) => ({
+			...document,
+			replyCount: window.replyCountByRoot.get(document.messageID) ?? 0,
+			lastReplyAt: window.lastReplyAtByRoot.get(document.messageID),
+		})),
+		nextCursor,
+		withdrawnIDs: [],
+	};
+}
+
+function channelWindowNamedBy(cursor: string | undefined): ChannelWindowCursor | undefined {
+	if (!cursor?.trim()) return undefined;
+	const window = decodeChannelWindowCursor(cursor.trim());
+	if (!window) throw new MalformedRequest("cursor is not one a message.search answered with");
+	return window;
+}
+
+function firstPageOfChangesUntil(readAt: Date): MessageSearchPage {
+	return { ...firstMessageSearchPage, until: secondsOf(readAt) };
+}
+
+function secondsOf(time: Date): number {
+	return Math.floor(time.getTime() / 1000);
 }
 
 function messageSearchPageNamedBy(cursor: string | undefined): MessageSearchPage | undefined {
@@ -937,9 +1026,24 @@ async function messageSearchCandidateDocuments(
 			candidate.authorPubkeyHex === adapter.botPubkey ||
 			(actorPubkeyHex !== "" && candidate.authorPubkeyHex === actorPubkeyHex);
 		const deletable = editable || (await isElevatedIn(adapter, candidate.channelID, actorPubkeyHex));
-		documents.push({ ...candidate, editable, deletable });
+		const { message, ...found } = candidate;
+		documents.push({ ...found, editable, deletable, ...messageDetailsOf(message, adapter.botPubkey) });
 	}
 	return documents;
+}
+
+function messageDetailsOf(message: UserMessage, agentPubkeyHex: string | undefined): MessageDetails {
+	const { mentions, reactions, attachments, ask, answeredMessageIDs, isCheckpoint, isFailure } = personalMessageOf(message, agentPubkeyHex);
+	return {
+		editedAt: message.editedAt,
+		mentions,
+		reactions,
+		attachments,
+		ask: ask && withWhatEachOptionSends(ask),
+		answeredMessageIDs,
+		isCheckpoint,
+		isFailure,
+	};
 }
 
 function messageSearchLimit(limit: number | undefined): number {

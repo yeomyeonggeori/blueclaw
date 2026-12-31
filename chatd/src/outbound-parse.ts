@@ -1,4 +1,4 @@
-import { MalformedRequest, parseKeptAttachment, parseMentions } from "./personal/parse.ts";
+import { MalformedRequest, optionalTime, parseKeptAttachment, parseMentions } from "./personal/parse.ts";
 import type { AttachmentAlreadyKept } from "./outgoing-attachment.ts";
 import type {
 	AskChoiceOptionDocument,
@@ -245,6 +245,8 @@ export function parseMessageSearchRequest(value: unknown): MessageSearchRequest 
 		),
 		limit: optionalNumber(record, "limit"),
 		cursor: optionalString(record, "cursor"),
+		threadRootsOnly: record.threadRootsOnly === true,
+		changedSince: optionalTime(optionalString(record, "changedSince"), "changedSince"),
 	};
 	return request;
 }

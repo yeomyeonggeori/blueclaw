@@ -24,6 +24,8 @@ const personCapabilityAskedAsTheRequester: Record<string, string> = {
 	"requester.reaction.remove": "person.reaction.remove",
 	"requester.dm.hide": "person.dm.hide",
 	"requester.dm.reveal": "person.dm.reveal",
+	"requester.inbox.list": "person.inbox.list",
+	"requester.emoji.list": "person.emoji.list",
 };
 
 const capabilitiesNamingAnEmoji = new Set(["requester.reaction.add", "requester.reaction.remove"]);

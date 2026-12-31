@@ -1,10 +1,18 @@
+import type { PersonalAsk } from "./choice.ts";
+
 export type CardField = { name: string; choices?: string[] };
 export type CardPress = { values: Record<string, unknown>; fields: CardField[] };
 
 const choosingComponentName = "ChoicePicker";
 const inputComponentNames = new Set(["TextField", choosingComponentName, "DateTimeInput"]);
 
-export function cardPressOf(card: unknown[], key: string): CardPress {
+export function withWhatEachOptionSends(ask: PersonalAsk): PersonalAsk {
+	const { card } = ask;
+	if (!card) return ask;
+	return { ...ask, options: ask.options.map((option) => ({ ...option, press: cardPressOf(card, option.key) })) };
+}
+
+function cardPressOf(card: unknown[], key: string): CardPress {
 	const surface = card.map((message) => recordIn(message, "createSurface")).find((found) => found !== undefined);
 	const components = (Array.isArray(surface?.components) ? surface.components : []).filter(isRecord);
 	const pressed = components

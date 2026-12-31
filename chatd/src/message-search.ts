@@ -104,7 +104,7 @@ export function messageSearchPageAfter(
 	scanned: ScannedMessage[],
 	matchedCount: number,
 	limit: number,
-	scanLimit: number,
+	isScannedToTheEnd: boolean,
 ): MessageSearchPage | undefined {
 	if (scanned.length === 0) return undefined;
 	const answeredCount = page.skip + limit;
@@ -112,7 +112,7 @@ export function messageSearchPageAfter(
 		const newest = Math.max(...scanned.map((message) => message.created_at));
 		return { ...page, until: page.until ?? newest, skip: answeredCount };
 	}
-	if (scanned.length < scanLimit) return undefined;
+	if (isScannedToTheEnd) return undefined;
 	const oldest = Math.min(...scanned.map((message) => message.created_at));
 	return {
 		until: oldest,
@@ -139,7 +139,7 @@ function isCount(value: unknown): value is number {
 	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function parsedJSON(document: string): unknown {
+export function parsedJSON(document: string): unknown {
 	try {
 		return JSON.parse(document);
 	} catch {

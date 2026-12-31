@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import {
 	listActivityAsUser,
 	listUnreadMentionsAsUser,
-	markEverythingReadAsUser,
+	markConversationsReadAsUser,
 	markReadThroughAsUser,
 } from "../src/adapters/buzz/personal-read.ts";
 import { RelayRequestRefused } from "../src/adapters/buzz/relay-request.ts";
@@ -171,7 +171,7 @@ describe("marking every conversation read", () => {
 			threadRow(threadOnlyChannelID, rootID, true, replyID),
 		]);
 
-		const marked = await markEverythingReadAsUser(relayURL, readerSecretHex);
+		const marked = await markConversationsReadAsUser(relayURL, readerSecretHex);
 
 		expect(marked).toEqual([channelID, threadOnlyChannelID]);
 		expect(writesOf(asked)).toEqual([
@@ -190,7 +190,7 @@ describe("marking every conversation read", () => {
 			[mentionRow(mutedChannelID, mention), mentionRow(mutedChannelID, earlierMention), mentionRow(channelID, earlierMention)],
 		);
 
-		await markEverythingReadAsUser(relayURL, readerSecretHex);
+		await markConversationsReadAsUser(relayURL, readerSecretHex);
 
 		expect(writesOf(asked)).toEqual([
 			[
@@ -200,10 +200,26 @@ describe("marking every conversation read", () => {
 		]);
 	});
 
+	test("reads only the conversations named, their threads and mentions included", async () => {
+		const otherChannelID = "22222222-2222-4222-8222-222222222222";
+		answerReads(
+			[channelRow(channelID, true, "1".repeat(64)), threadRow(channelID, rootID, true, replyID), channelRow(otherChannelID, true, "2".repeat(64))],
+			[mentionRow(otherChannelID, "3".repeat(64))],
+		);
+
+		expect(await markConversationsReadAsUser(relayURL, readerSecretHex, [channelID])).toEqual([channelID]);
+		expect(writesOf(asked)).toEqual([
+			[
+				{ type: "mark_through", target: { channel_id: channelID }, message_id: "1".repeat(64) },
+				{ type: "mark_through", target: { channel_id: channelID, root_id: rootID }, message_id: replyID },
+			],
+		]);
+	});
+
 	test("asks nothing of the relay's writes when nothing is unread", async () => {
 		answerReads([channelRow(channelID, false, rootID)]);
 
-		expect(await markEverythingReadAsUser(relayURL, readerSecretHex)).toEqual([]);
+		expect(await markConversationsReadAsUser(relayURL, readerSecretHex)).toEqual([]);
 		expect(writesOf(asked)).toEqual([]);
 	});
 
@@ -212,7 +228,7 @@ describe("marking every conversation read", () => {
 			Array.from({ length: 101 }, (_, index) => channelRow(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, true, rootID)),
 		);
 
-		await markEverythingReadAsUser(relayURL, readerSecretHex);
+		await markConversationsReadAsUser(relayURL, readerSecretHex);
 
 		expect(writesOf(asked).map((intents) => intents.length)).toEqual([100, 1]);
 	});
@@ -223,7 +239,7 @@ describe("marking every conversation read", () => {
 				? Response.json({ outcomes: [{ status: "unknown", retryable: true }] })
 				: page([channelRow(channelID, true, rootID)]);
 
-		const refusal = await markEverythingReadAsUser(relayURL, readerSecretHex).catch((failure: unknown) => failure);
+		const refusal = await markConversationsReadAsUser(relayURL, readerSecretHex).catch((failure: unknown) => failure);
 
 		expect(refusal instanceof RelayRequestRefused && refusal.isUnavailable).toBe(true);
 	});

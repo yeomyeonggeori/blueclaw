@@ -476,6 +476,7 @@ export type UserMessage = {
 	authorPubkeyHex: string;
 	body: string;
 	postedAt: string;
+	editedAt?: string;
 	mentions: UserMentions;
 	attachments: UserMessageAttachment[];
 	reactions: UserMessageReaction[];
@@ -586,17 +587,30 @@ export async function channelMessageChangesOf(
 	sinceSeconds: number,
 	limit: number,
 ): Promise<UserMessageChanges> {
+	const changed = await changedMessageEventsOf(relay, channelID, { since: sinceSeconds }, limit);
+	if (!changed) return { messages: [], withdrawnIDs: [], hasMoreSince: true };
+	const messages = await shownMessagesOf(relay, channelID, changed.events);
+	const shownIDs = new Set(messages.map((message) => message.id));
+	return { messages, withdrawnIDs: changed.changedIDs.filter((messageID) => !shownIDs.has(messageID)), hasMoreSince: false };
+}
+
+export type ChangedMessageEvents = { events: BuzzEvent[]; changedIDs: string[] };
+
+export async function changedMessageEventsOf(
+	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
+	channelID: string,
+	span: { since: number; until?: number },
+	limit: number,
+): Promise<ChangedMessageEvents | undefined> {
 	const [posted, changes] = await Promise.all([
-		relay.query({ kinds: [STREAM_MESSAGE_KIND], "#h": [channelID], since: sinceSeconds, limit }),
-		relay.query({ kinds: changeKinds, "#h": [channelID], since: sinceSeconds, limit }),
+		relay.query({ kinds: [STREAM_MESSAGE_KIND], "#h": [channelID], ...span, limit }),
+		relay.query({ kinds: changeKinds, "#h": [channelID], ...span, limit }),
 	]);
-	if (posted.length >= limit || changes.length >= limit) return { messages: [], withdrawnIDs: [], hasMoreSince: true };
+	if (posted.length >= limit || changes.length >= limit) return undefined;
 	const postedIDs = new Set(posted.map((event) => event.id));
 	const changedIDs = await messageIDsChangedBy(relay, changes);
 	const earlier = await messagesByID(relay, channelID, changedIDs.filter((messageID) => !postedIDs.has(messageID)));
-	const messages = await shownMessagesOf(relay, channelID, [...posted, ...earlier]);
-	const shownIDs = new Set(messages.map((message) => message.id));
-	return { messages, withdrawnIDs: changedIDs.filter((messageID) => !shownIDs.has(messageID)), hasMoreSince: false };
+	return { events: [...posted, ...earlier], changedIDs };
 }
 
 async function messageIDsChangedBy(
@@ -630,11 +644,8 @@ export async function readMessageAsUser(request: {
 		const [event] = await relay.query({ ids: [request.messageID], kinds: [STREAM_MESSAGE_KIND], limit: 1 });
 		const channelID = event && firstTagValue(event, "h");
 		if (!event || !channelID) return undefined;
-		const [[message], attachmentTags] = await Promise.all([
-			shownMessagesOf(relay, channelID, [event]),
-			attachmentTagsStandingOn(relay, event),
-		]);
-		return message && { ...message, attachments: attachmentsOfTags(attachmentTags) };
+		const [message] = await shownMessagesOf(relay, channelID, [event]);
+		return message;
 	});
 }
 
@@ -647,29 +658,30 @@ async function messagesByID(
 	return relay.query({ ids: messageIDs, kinds: [STREAM_MESSAGE_KIND], "#h": [channelID] });
 }
 
-async function shownMessagesOf(
+export async function shownMessagesOf(
 	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
 	channelID: string,
 	events: BuzzEvent[],
 ): Promise<UserMessage[]> {
-	const read = [...events]
-		.sort((first, second) => first.created_at - second.created_at)
-		.map((event) => unreactedMessageOf(event, channelID));
-	const messageIDs = read.map((message) => message.id);
+	const oldestFirst = [...events].sort((first, second) => first.created_at - second.created_at);
+	const messageIDs = oldestFirst.map((event) => event.id);
 	const [reacted, editEvents, deleted] = await Promise.all([
 		reactionsTo(relay, messageIDs),
 		editEventsTo(relay, messageIDs),
 		deletionsTo(relay, messageIDs),
 	]);
 	const edited = latestEditByTarget(editEvents);
-	return read
-		.filter((message) => !deleted.has(message.id))
-		.map((message) => {
+	return oldestFirst
+		.filter((event) => !deleted.has(event.id))
+		.map((event) => {
+			const message = unreactedMessageOf(event, channelID);
 			const edit = edited.get(message.id);
 			return {
 				...message,
 				body: edit?.content ?? message.body,
 				mentions: edit ? mentionsOf(edit) : message.mentions,
+				attachments: attachmentsOfTags(attachmentTagsAfter(event, editEvents)),
+				...(edit && { editedAt: new Date(edit.created_at * 1000).toISOString() }),
 				reactions: reacted.get(message.id) ?? [],
 				...askFieldOf(message, editEvents),
 			};
