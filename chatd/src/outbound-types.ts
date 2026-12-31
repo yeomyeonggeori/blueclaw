@@ -1,5 +1,5 @@
 import type { AttachmentAlreadyKept } from "./outgoing-attachment.ts";
-import type { PersonalMentions } from "./personal/gateway.ts";
+import type { PersonalMentions, PersonalMessage } from "./personal/gateway.ts";
 
 import type { VisibleContextMessageDocument } from "./visible-context.ts";
 
@@ -221,9 +221,16 @@ export interface MessageSearchRequest {
 	queries?: string[];
 	limit?: number;
 	cursor?: string;
+	threadRootsOnly?: boolean;
+	changedSince?: Date;
 }
 
-export interface MessageSearchCandidateDocument {
+export type MessageDetails = Pick<
+	PersonalMessage,
+	"editedAt" | "mentions" | "reactions" | "attachments" | "ask" | "answeredMessageIDs" | "isCheckpoint" | "isFailure" | "lastReplyAt"
+>;
+
+export interface MessageSearchCandidateDocument extends MessageDetails {
 	messageID: string;
 	channelID: string;
 	rootMessageID?: string;
@@ -234,12 +241,16 @@ export interface MessageSearchCandidateDocument {
 	createdAt: number;
 	text: string;
 	score: number;
+	replyCount?: number;
 }
 
 export interface MessageSearchResponse {
 	channelID: string;
+	agentPubkeyHex?: string;
 	candidates: MessageSearchCandidateDocument[];
 	nextCursor?: string;
+	readAt?: string;
+	withdrawnMessageIDs?: string[];
 }
 
 export interface InputAttachmentDocument {

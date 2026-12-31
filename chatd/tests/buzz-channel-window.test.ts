@@ -43,6 +43,7 @@ test("the threads of a conversation are its top-level messages, each with when i
 	]);
 	expect(window.roots.map((root) => root.content)).toEqual(["오늘의 브리핑"]);
 	expect(window.lastReplyAtByRoot.get(briefing.id)).toBe("2026-09-21T14:14:20.000Z");
+	expect(window.replyCountByRoot.get(briefing.id)).toBe(2);
 	expect(window.hasMoreBefore).toBe(true);
 });
 

@@ -47,9 +47,12 @@ import {
 	buildMessageBody,
 	ensureUserDirectMessageChannel,
 	attachmentTagsStandingOn,
+	editsTo,
 	latestEditsTo,
 	participantsOf,
 	tagsAnEditCarriesOn,
+	shownMessagesOf,
+	type UserMessage,
 } from "./user-session.ts";
 import { sentOnce } from "./sent-once.ts";
 import { mentionTags, type UserMentions } from "./user-mentions.ts";
@@ -76,7 +79,9 @@ import {
 	messageSearchPageAfter,
 	messageSearchScanLimit,
 	rankBySearchScore,
+	type ScoredCandidate,
 } from "../../message-search.ts";
+import { scanMessages } from "./message-scan.ts";
 import { originOfTags } from "../../mirror/origin.ts";
 import { reactionContentOf } from "../../mirror/reaction-emoji.ts";
 
@@ -90,11 +95,13 @@ export type BuzzMessageSearchRequest = {
 	queries: string[];
 	limit: number;
 	page?: MessageSearchPage;
+	changedSinceSeconds?: number;
 };
 
 export type BuzzMessageSearchResult = {
 	candidates: BuzzMessageSearchCandidate[];
 	nextPage?: MessageSearchPage;
+	withdrawnIDs: string[];
 };
 
 export type BuzzMessageSearchCandidate = {
@@ -106,6 +113,7 @@ export type BuzzMessageSearchCandidate = {
 	createdAt: number;
 	text: string;
 	score: number;
+	message: UserMessage;
 };
 
 export type BuzzMessageEdit = {
@@ -114,6 +122,13 @@ export type BuzzMessageEdit = {
 	mentions?: UserMentions;
 	target?: { event: BuzzEvent; relay: QueryingRelay };
 };
+
+function isAskedFor(event: BuzzEvent, request: BuzzMessageSearchRequest): boolean {
+	if (request.channelId && firstTagValue(event, "h") !== request.channelId) return false;
+	if (request.authorPubkeyHex && event.pubkey !== request.authorPubkeyHex) return false;
+	if (!request.rootEventId) return true;
+	return event.id === request.rootEventId || threadTagsOf(event).rootEventId === request.rootEventId;
+}
 
 function encodeCreatedAtCursor(createdAt: number): string {
 	return String(createdAt);
@@ -1010,32 +1025,25 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 
 	async searchMessages(request: BuzzMessageSearchRequest, reader: QueryingRelay): Promise<BuzzMessageSearchResult> {
 		if (request.messageIds && request.messageIds.length > 0) {
-			return { candidates: await this.searchMessagesById(request, request.messageIds, reader) };
+			return { candidates: await this.searchMessagesById(request, request.messageIds, reader), withdrawnIDs: [] };
 		}
 		const page = request.page ?? firstMessageSearchPage;
-		const scanLimit = Math.max(request.limit * 3, messageSearchScanLimit);
-		const window = page.until === undefined ? {} : { until: page.until };
-		const [events, edits] = await Promise.all([
-			reader.query({ kinds: [STREAM_MESSAGE_KIND], "#h": [request.channelId], limit: scanLimit, ...window }),
-			this.latestEditsIn(request.channelId, scanLimit, reader),
-		]);
-		const deleted = await this.deletedAmong(events, reader);
-		const visible = events.filter((event) => {
-			if (page.seen.includes(event.id)) return false;
-			if (deleted.has(event.id)) return false;
-			if (firstTagValue(event, "h") !== request.channelId) return false;
-			if (request.authorPubkeyHex && event.pubkey !== request.authorPubkeyHex) return false;
-			if (request.rootEventId) {
-				const { rootEventId } = threadTagsOf(event);
-				const belongs = event.id === request.rootEventId || rootEventId === request.rootEventId;
-				if (!belongs) return false;
-			}
-			return true;
+		const scan = await scanMessages(reader, {
+			channelID: request.channelId,
+			rootEventID: request.rootEventId,
+			changedSinceSeconds: request.changedSinceSeconds,
+			until: page.until,
+			limit: Math.max(request.limit * 3, messageSearchScanLimit),
 		});
-		const matched = this.rankedSearchCandidates(visible, { ...request, limit: visible.length }, edits);
+		const deleted = await this.deletedAmong(scan.events, reader);
+		const surviving = scan.events.filter((event) => !deleted.has(event.id));
+		const visible = surviving.filter((event) => !page.seen.includes(event.id) && isAskedFor(event, request));
+		const matched = await this.rankedSearchEvents(visible, request, reader);
+		const survivingIDs = new Set(surviving.map((event) => event.id));
 		return {
-			candidates: matched.slice(page.skip, page.skip + request.limit),
-			nextPage: messageSearchPageAfter(page, events, matched.length, request.limit, scanLimit),
+			candidates: await this.searchCandidatesOf(matched.slice(page.skip, page.skip + request.limit), request.channelId, reader),
+			nextPage: messageSearchPageAfter(page, scan.scanned, matched.length, request.limit, scan.isScannedToTheEnd),
+			withdrawnIDs: scan.changedIDs.filter((messageID) => !survivingIDs.has(messageID)),
 		};
 	}
 
@@ -1047,55 +1055,60 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		messageIds: string[],
 		reader: QueryingRelay,
 	): Promise<BuzzMessageSearchCandidate[]> {
-		const [events, deletions, editEvents] = await Promise.all([
-			reader.query({ kinds: [STREAM_MESSAGE_KIND], ids: messageIds }),
-			reader.query({ kinds: [DELETE_MESSAGE_KIND], "#e": messageIds, limit: messageIds.length * 4 }).catch(() => []),
-			reader.query({ kinds: [EDIT_MESSAGE_KIND], "#e": messageIds, limit: messageIds.length * 32 }).catch(() => []),
-		]);
-		const deleted = new Set(deletions.map((event) => firstTagValue(event, "e")).filter(Boolean));
-		const edits = latestEditContentByTarget(editEvents);
-		const visible = events.filter(
-			(event) =>
-				!deleted.has(event.id) &&
-				(!request.authorPubkeyHex || event.pubkey === request.authorPubkeyHex),
-		);
-		return this.rankedSearchCandidates(visible, request, edits);
+		const events = await reader.query({
+			kinds: [STREAM_MESSAGE_KIND],
+			ids: messageIds,
+			...(request.channelId && { "#h": [request.channelId] }),
+		});
+		const matched = await this.rankedSearchEvents(events.filter((event) => isAskedFor(event, request)), request, reader);
+		return this.searchCandidatesOf(matched.slice(0, request.limit), request.channelId, reader);
 	}
 
-	private rankedSearchCandidates(
+	private async rankedSearchEvents(
 		events: BuzzEvent[],
 		request: BuzzMessageSearchRequest,
-		edits: Map<string, string>,
-	): BuzzMessageSearchCandidate[] {
-		const ranked = rankBySearchScore(
+		reader: QueryingRelay,
+	): Promise<ScoredCandidate<BuzzEvent>[]> {
+		const edits = request.queries.length === 0 ? new Map<string, string>() : await editsTo(reader, events.map((event) => event.id));
+		return rankBySearchScore(
 			events,
 			request.queries,
 			(event) => edits.get(event.id) ?? event.content,
 			(event) => event.created_at,
-			request.limit,
+			events.length,
 		);
-		return ranked.map(({ candidate: event, score }) => ({
-			messageID: event.id,
-			channelID: firstTagValue(event, "h") ?? request.channelId,
-			rootMessageID: threadTagsOf(event).rootEventId,
-			authorPubkeyHex: event.pubkey,
-			authoredByAssistant: event.pubkey === this.relay.pubkeyHex,
-			createdAt: event.created_at * 1000,
-			text: edits.get(event.id) ?? event.content,
-			score,
-		}));
+	}
+
+	private async searchCandidatesOf(
+		scored: ScoredCandidate<BuzzEvent>[],
+		channelId: string,
+		reader: QueryingRelay,
+	): Promise<BuzzMessageSearchCandidate[]> {
+		const shown = await shownMessagesOf(reader, channelId, scored.map(({ candidate }) => candidate));
+		const messageByID = new Map(shown.map((message) => [message.id, message]));
+		return scored.flatMap(({ candidate: event, score }) => {
+			const message = messageByID.get(event.id);
+			if (!message) return [];
+			return [{
+				messageID: event.id,
+				channelID: firstTagValue(event, "h") ?? channelId,
+				rootMessageID: threadTagsOf(event).rootEventId,
+				authorPubkeyHex: event.pubkey,
+				authoredByAssistant: event.pubkey === this.relay.pubkeyHex,
+				createdAt: event.created_at * 1000,
+				text: message.body,
+				score,
+				message,
+			}];
+		});
 	}
 
 	// An edited message is still the event that created it; the edit is an event
 	// of its own carrying what the author now means. The agent narrates its work
 	// by editing one message many times before it holds the answer, so a reader
 	// that ignores edits shows the first draft forever.
-	private async latestEditsIn(
-		channelId: string,
-		limit: number,
-		reader: QueryingRelay = this.relay,
-	): Promise<Map<string, string>> {
-		const events = await reader
+	private async latestEditsIn(channelId: string, limit: number): Promise<Map<string, string>> {
+		const events = await this.relay
 			.query({ kinds: [EDIT_MESSAGE_KIND], "#h": [channelId], limit: Math.max(limit * 3, limit) })
 			.catch(() => []);
 		return latestEditContentByTarget(events);
