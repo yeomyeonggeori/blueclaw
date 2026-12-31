@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
-
-	"github.com/yeomyeonggeori/bluememo"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/identity"
 	"github.com/yeomyeonggeori/blueclaw/internal/memory"
@@ -20,10 +18,12 @@ type MemoryHandler struct {
 }
 
 type memoryFactListResponse struct {
-	PersonID string            `json:"personID"`
-	Layers   []memoryLayerView `json:"layers"`
-	Index    memoryIndexView   `json:"index"`
-	Facts    []memoryFactView  `json:"facts"`
+	PersonID   string            `json:"personID"`
+	Layers     []memoryLayerView `json:"layers"`
+	Index      memoryIndexView   `json:"index"`
+	Facts      []memoryFactView  `json:"facts"`
+	TotalCount int               `json:"totalCount"`
+	NextCursor string            `json:"nextCursor,omitempty"`
 }
 
 // memoryLayerView is one layer of the stack a person's memory stands on,
@@ -91,13 +91,24 @@ func (handler MemoryHandler) HandleListFacts(responseWriter http.ResponseWriter,
 		http.Error(responseWriter, "readerPersonID is required", http.StatusBadRequest)
 		return
 	}
-	limit, _ := strconv.Atoi(request.URL.Query().Get("limit"))
-	views, index, errorValue := handler.readableFacts(request.Context(), personID, limit)
+	readable, index, errorValue := handler.readableFacts(request.Context(), personID, strings.TrimSpace(request.URL.Query().Get("scopeType")))
 	if errorValue != nil {
 		http.Error(responseWriter, errorValue.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(responseWriter, http.StatusOK, memoryFactListResponse{PersonID: personID, Layers: layerViews(handler.scopes(personID)), Index: index, Facts: views})
+	page, errorValue := pageOfFacts(readable, request.URL.Query().Get("cursor"), request.URL.Query().Get("limit"))
+	if errorValue != nil {
+		http.Error(responseWriter, errorValue.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(responseWriter, http.StatusOK, memoryFactListResponse{
+		PersonID:   personID,
+		Layers:     layerViews(handler.scopes(personID)),
+		Index:      index,
+		Facts:      factViews(request.Context(), page.facts),
+		TotalCount: len(readable),
+		NextCursor: page.nextCursor,
+	})
 }
 
 func layerViews(scopes []memory.Scope) []memoryLayerView {
@@ -133,10 +144,10 @@ func (handler MemoryHandler) HandlePreviewRecall(responseWriter http.ResponseWri
 	writeJSON(responseWriter, http.StatusOK, memoryRecallResponse{Facts: views, DegradedReason: recalled.DegradedReason})
 }
 
-func (handler MemoryHandler) readableFacts(ctx context.Context, personID string, limit int) ([]memoryFactView, memoryIndexView, error) {
-	views := []memoryFactView{}
+func (handler MemoryHandler) readableFacts(ctx context.Context, personID string, scopeType string) ([]readableFact, memoryIndexView, error) {
+	readable := []readableFact{}
 	index := memoryIndexView{}
-	held, errorValue := handler.Stores.Held(ctx, handler.scopes(personID))
+	held, errorValue := handler.Stores.Held(ctx, scopesOfType(handler.scopes(personID), scopeType))
 	if errorValue != nil {
 		return nil, index, errorValue
 	}
@@ -156,26 +167,41 @@ func (handler MemoryHandler) readableFacts(ctx context.Context, personID string,
 		index.EmbeddingModel = indexState.EmbeddingModel
 		index.Current += indexState.Current
 		index.Stale += indexState.Stale
-		for _, held := range memories {
-			if limit > 0 && len(views) >= limit {
-				return views, index, nil
-			}
-			views = append(views, handler.factView(ctx, store, held, scope))
+		for _, remembered := range memories {
+			readable = append(readable, readableFact{Memory: remembered, scope: scope, store: store})
 		}
 	}
-	return views, index, nil
+	slices.SortStableFunc(readable, func(left readableFact, right readableFact) int {
+		return compareNewestFactFirst(left.position(), right.position())
+	})
+	return readable, index, nil
 }
 
-func (handler MemoryHandler) factView(ctx context.Context, store *bluememo.Store, held bluememo.Memory, scope memory.Scope) memoryFactView {
-	phrases, errorValue := store.TriggerPhrases(ctx, held.MemoryID)
+func scopesOfType(scopes []memory.Scope, scopeType string) []memory.Scope {
+	if scopeType == "" {
+		return scopes
+	}
+	return slices.DeleteFunc(slices.Clone(scopes), func(scope memory.Scope) bool { return scope.Kind != scopeType })
+}
+
+func factViews(ctx context.Context, facts []readableFact) []memoryFactView {
+	views := make([]memoryFactView, len(facts))
+	for index, fact := range facts {
+		views[index] = factView(ctx, fact)
+	}
+	return views
+}
+
+func factView(ctx context.Context, held readableFact) memoryFactView {
+	phrases, errorValue := held.store.TriggerPhrases(ctx, held.MemoryID)
 	if errorValue != nil {
 		phrases = nil
 	}
 	return memoryFactView{
 		FactID:          held.MemoryID,
 		OriginID:        held.OriginID,
-		ScopeType:       scope.Kind,
-		ScopeID:         scope.ID,
+		ScopeType:       held.scope.Kind,
+		ScopeID:         held.scope.ID,
 		IsStatic:        held.IsStatic,
 		Content:         held.Content,
 		OccurredAt:      held.OccurredAt,

@@ -64,6 +64,38 @@ func TestMemoryHandlerListsOnlyTheFilesThePersonIsShown(t *testing.T) {
 	}
 }
 
+func factsAt(t *testing.T, handler MemoryHandler, query string) memoryFactListResponse {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	handler.HandleListFacts(recorder, httptest.NewRequest(http.MethodGet, "/admin/api/memory/facts?readerPersonID=person-alice&"+query, nil))
+	var response memoryFactListResponse
+	if errorValue := json.Unmarshal(recorder.Body.Bytes(), &response); recorder.Code != http.StatusOK || errorValue != nil {
+		t.Fatalf("%s answered %d: %s", query, recorder.Code, recorder.Body.String())
+	}
+	return response
+}
+
+func TestMemoryHandlerCountsWhatAPageLeavesOut(t *testing.T) {
+	handler := memoryHandlerFixture(t)
+	first := factsAt(t, handler, "limit=1")
+	second := factsAt(t, handler, "limit=1&cursor="+first.NextCursor)
+	if first.TotalCount != 2 || second.TotalCount != 2 || len(first.Facts) != 1 || len(second.Facts) != 1 || first.Facts[0].FactID == second.Facts[0].FactID || second.NextCursor != "" {
+		t.Fatalf("two pages of one answered %+v then %+v", first, second)
+	}
+	recorder := httptest.NewRecorder()
+	handler.HandleListFacts(recorder, httptest.NewRequest(http.MethodGet, "/admin/api/memory/facts?readerPersonID=person-alice&cursor=invented", nil))
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("an invented cursor answered %d", recorder.Code)
+	}
+}
+
+func TestMemoryHandlerListsOneKindOfMemoryAlone(t *testing.T) {
+	shared := factsAt(t, memoryHandlerFixture(t), "scopeType="+memory.ScopeCircle)
+	if shared.TotalCount != 1 || shared.Facts[0].ScopeType != memory.ScopeCircle {
+		t.Fatalf("the circles' memory answered %+v", shared)
+	}
+}
+
 func TestMemoryHandlerRequiresAReader(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	memoryHandlerFixture(t).HandleListFacts(recorder, httptest.NewRequest(http.MethodGet, "/admin/api/memory/facts", nil))

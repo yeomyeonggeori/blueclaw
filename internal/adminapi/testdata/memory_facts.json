@@ -5,6 +5,8 @@
     { "scopeType": "circle", "scopeID": "leadership" },
     { "scopeType": "workspace" }
   ],
+  "totalCount": 4,
+  "nextCursor": "eyJjcmVhdGVkQXQiOiIyMDI2LTEwLTAxVDEwOjAwOjAwWiJ9",
   "index": {
     "embeddingModel": "google/embeddinggemma-2",
     "current": 3,
