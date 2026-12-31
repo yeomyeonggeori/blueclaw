@@ -31,6 +31,19 @@ func SucceededChanges(events []agentcontract.TaskEvent) string {
 	return strings.Join(lines, "\n")
 }
 
+func SucceededChangesSinceLastWord(events []agentcontract.TaskEvent) string {
+	for index := len(events) - 1; index >= 0; index-- {
+		if toldTheRequester(events[index].Name) {
+			return SucceededChanges(events[index+1:])
+		}
+	}
+	return SucceededChanges(events)
+}
+
+func toldTheRequester(eventName string) bool {
+	return eventName == agentcontract.TaskEventAgentReplySent || eventName == agentcontract.TaskEventConfirmationRequested
+}
+
 func changesSomething(sideEffectClass string) bool {
 	switch sideEffectClass {
 	case "", toolcontract.ToolSideEffectNone, toolcontract.ToolSideEffectRead, toolcontract.ToolSideEffectComputation, toolcontract.ToolSideEffectApproval:

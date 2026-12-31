@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/callrecord"
 	"github.com/yeomyeonggeori/blueclaw/internal/mcpserver"
 	"github.com/yeomyeonggeori/bluecollar/approval"
 	"github.com/yeomyeonggeori/blueprotocol/holdrecord"
@@ -67,6 +68,28 @@ func TestTheTurnGateAsksInTheVoiceTheLauncherGives(t *testing.T) {
 
 	if wordingContext := marshalRequestMessages(languageModel.lastRequest); !strings.Contains(wordingContext, "Call them 박예시 님.") {
 		t.Fatalf("the question is asked in the voice the agent speaks to this requester in, got %s", wordingContext)
+	}
+}
+
+func TestAQuestionIsHandedWhatTheRunDidSinceItLastSpoke(t *testing.T) {
+	gate, taskRunService, taskRun := gateFixture(t)
+	languageModel := &wordingLanguageModel{question: "이렇게 보낼까요?"}
+	gate.UseQuestionWorder(approval.NewWorder(languageModel))
+	channelAdd := toolcontract.ToolDescriptor{Name: "channel_add", SideEffectClass: toolcontract.ToolSideEffectExternalWrite}
+	callrecord.Start(taskRunService, taskRun.TaskRunID, channelAdd, json.RawMessage(`{}`)).Finish(toolcontract.ToolSuccess("예시사업 정리"), nil)
+
+	gate.AwaitApproval(context.Background(), approvalRequestFixture(taskRun.TaskRunID))
+	if wordingContext := marshalRequestMessages(languageModel.lastRequest); !strings.Contains(wordingContext, "channel_add succeeded: 예시사업 정리") {
+		t.Fatalf("a channel made on the way to the question is told with it, got %s", wordingContext)
+	}
+
+	recordDecision(taskRunService, taskRun.TaskRunID, holdrecord.DecisionReject)
+	taskRunService.AdvanceTaskRun(taskRun.TaskRunID, "default")
+	secondRequest := approvalRequestFixture(taskRun.TaskRunID)
+	secondRequest.ToolInput = json.RawMessage(`{"eventID":"event-2"}`)
+	gate.AwaitApproval(context.Background(), secondRequest)
+	if wordingContext := marshalRequestMessages(languageModel.lastRequest); !strings.Contains(wordingContext, "event-2") || strings.Contains(wordingContext, "channel_add") {
+		t.Fatalf("the next question does not repeat what the last one told, got %s", wordingContext)
 	}
 }
 

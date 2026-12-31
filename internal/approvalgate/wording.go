@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/yeomyeonggeori/blueclaw/internal/callrecord"
 	"github.com/yeomyeonggeori/blueclaw/internal/mcpserver"
 	"github.com/yeomyeonggeori/blueprotocol/holdrecord"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
@@ -32,6 +33,7 @@ func (gate *Gate) confirmationWording(ctx context.Context, approvalRequest mcpse
 		Input:             approvalRequest.ToolInput,
 		Target:            resolution.Target,
 		Choices:           resolution.Choices,
+		CompletedSummary:  callrecord.SucceededChangesSinceLastWord(gate.taskRunService.ListTaskEvent(strings.TrimSpace(approvalRequest.TaskRunID))),
 	})
 	if wording.Failure != nil {
 		gate.recordWordingFailure(approvalRequest, wording.Failure)
