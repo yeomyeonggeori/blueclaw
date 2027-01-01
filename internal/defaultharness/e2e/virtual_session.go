@@ -5,9 +5,7 @@ package e2e
 import (
 	"archive/zip"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -1115,7 +1113,7 @@ func loadVirtualUserManagedSkills(workspacePath string) []agentcontract.SkillIns
 		if errorValue != nil {
 			continue
 		}
-		skillInstructions = append(skillInstructions, skillInstructionFromBundle(skillBundle))
+		skillInstructions = append(skillInstructions, skillBundle.SkillInstruction())
 	}
 	return skillInstructions
 }
@@ -1359,32 +1357,17 @@ func loadVirtualSkillInstructions(scenario VirtualSessionScenario, workspacePath
 		if errorValue != nil {
 			return nil, errorValue
 		}
-		skillInstructions = append(skillInstructions, skillInstructionFromBundle(skillBundle))
+		skillInstructions = append(skillInstructions, skillBundle.SkillInstruction())
 	}
 	return skillInstructions, nil
 }
 
 func pluginSkillInstructions(pluginSkillsPath string) []agentcontract.SkillInstruction {
 	skillInstructions := []agentcontract.SkillInstruction{}
-	for _, skillBundle := range skill.DiscoverPluginSkills(pluginSkillsPath).Bundles {
-		skillInstructions = append(skillInstructions, skillInstructionFromBundle(skillBundle))
+	for _, skillBundle := range skill.NewSkillRegistry().DiscoverPluginSkills(pluginSkillsPath).Bundles {
+		skillInstructions = append(skillInstructions, skillBundle.SkillInstruction())
 	}
 	return skillInstructions
-}
-
-func skillInstructionFromBundle(skillBundle skill.SkillBundle) agentcontract.SkillInstruction {
-	return agentcontract.SkillInstruction{
-		Name:           skillBundle.Name,
-		Description:    skillBundle.Description,
-		Prompt:         strings.TrimSpace((skill.SkillPromptBuilder{}).BuildSkillPrompt([]skill.SkillBundle{skillBundle})),
-		ToolReferences: skillBundle.ReferencedToolNames(),
-		Source: agentcontract.InstructionSource{
-			Path:      filepath.Join(skillBundle.DirectoryPath, "SKILL.md"),
-			SkillName: skillBundle.Name,
-			ByteSize:  fileSize(filepath.Join(skillBundle.DirectoryPath, "SKILL.md")),
-			SHA256:    fileSHA256(filepath.Join(skillBundle.DirectoryPath, "SKILL.md")),
-		},
-	}
 }
 
 func copyDirectory(sourcePath string, destinationPath string) error {
@@ -1427,23 +1410,6 @@ func copiedFileMode(sourceMode os.FileMode) os.FileMode {
 		return 0700
 	}
 	return 0600
-}
-
-func fileSize(path string) int {
-	information, errorValue := os.Stat(path)
-	if errorValue != nil {
-		return 0
-	}
-	return int(information.Size())
-}
-
-func fileSHA256(path string) string {
-	content, errorValue := os.ReadFile(path)
-	if errorValue != nil {
-		return ""
-	}
-	sum := sha256.Sum256(content)
-	return hex.EncodeToString(sum[:])
 }
 
 func materializeInitialWorkspaceFiles(workspacePath string, documentsByPath map[string]string) error {

@@ -46,7 +46,8 @@ var equipResultSchema = json.RawMessage(`{
 					"description":{"type":"string"}
 				}
 			}
-		}
+		},
+		"unexaminedCount":{"type":"integer","minimum":1}
 	}
 }`)
 
@@ -86,7 +87,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) equip(toolContext context.Context,
 	if errorValue != nil {
 		return toolcontract.ToolFailureResult(toolcontract.FailureDependencyUnavailable, toolcontract.FailureCodes.Unavailable, toolcontract.EquipToolName, "tool selection failed: "+errorValue.Error()), nil
 	}
-	return toolcontract.ToolSuccessData(equippedSummary(equipped), json.RawMessage(MarshalBody(equipped))), nil
+	return toolcontract.ToolSuccessData(equipped.Summary(), json.RawMessage(MarshalBody(equipped))), nil
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) appendSelectionCallRecords(toolContext context.Context, records []agentcontract.LLMCallRecord) {
@@ -97,31 +98,4 @@ func (toolCatalogBuilder *ToolCatalogBuilder) appendSelectionCallRecords(toolCon
 	for _, record := range records {
 		toolCatalogBuilder.taskRunService.AppendLLMCall(taskRunID, record)
 	}
-}
-
-func equippedSummary(equipped agentcontract.EquippedTools) string {
-	lines := []string{}
-	if len(equipped.SelectedTools) > 0 {
-		lines = append(lines, "Callable from your next step:")
-		for _, selectedTool := range equipped.SelectedTools {
-			lines = append(lines, "- "+selectedTool.Name+describedSuffix(selectedTool.Description))
-		}
-	}
-	if len(equipped.SelectedSkills) > 0 {
-		lines = append(lines, "Skills that guide this:")
-		for _, selectedSkill := range equipped.SelectedSkills {
-			lines = append(lines, "- "+selectedSkill.Name+describedSuffix(selectedSkill.Description))
-		}
-	}
-	if len(lines) == 0 {
-		return "No tool or skill in the catalog matches that need."
-	}
-	return strings.Join(lines, "\n")
-}
-
-func describedSuffix(description string) string {
-	if strings.TrimSpace(description) == "" {
-		return ""
-	}
-	return " — " + strings.TrimSpace(description)
 }

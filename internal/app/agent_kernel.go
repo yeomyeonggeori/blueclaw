@@ -15,6 +15,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/llm"
 	"github.com/yeomyeonggeori/blueclaw/internal/persona"
 	"github.com/yeomyeonggeori/blueclaw/internal/security"
+	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/holdrecord"
@@ -24,6 +25,7 @@ import (
 
 type agentKernel struct {
 	instructionBundleLoader           func() agentcontract.InstructionBundle
+	skillRegistry                     *skill.SkillRegistry
 	agentIdentityProvider             func() agentcontract.AgentIdentity
 	agentPersonaProvider              func() persona.Agent
 	languageModelRuntimeConfiguration config.RuntimeConfiguration
@@ -51,7 +53,8 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	logger.Info("application.initializing", "stage", "agent_kernel")
 	capabilityClient := newCapabilityClient(runtimeConfiguration)
 	capabilityRegistry := agentruntime.NewCapabilityRegistry(capabilityClient, capabilityToolDescriptors(runtimeConfiguration.Capabilities.ToolDescriptors))
-	startupInstructions := loadAgentInstructions(runtimeConfiguration)
+	skillRegistry := skill.NewSkillRegistry()
+	startupInstructions := loadAgentInstructions(runtimeConfiguration, skillRegistry)
 	logSkillsThisHostCannotSatisfy(logger, startupInstructions.UnavailableSkills)
 	logRejectedPersonaDocuments(logger, startupInstructions.RejectedDocuments)
 	taskTierLanguageModels, taskModelsError := resolveTaskTierLanguageModelProviders(runtimeConfiguration, logger)
@@ -61,8 +64,9 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	intakeLanguageModel = observedLanguageModel(intakeLanguageModel, recordTasklessCall)
 	kernel := agentKernel{
 		instructionBundleLoader: func() agentcontract.InstructionBundle {
-			return loadAgentInstructionBundle(runtimeConfiguration)
+			return loadAgentInstructionBundle(runtimeConfiguration, skillRegistry)
 		},
+		skillRegistry: skillRegistry,
 		agentIdentityProvider: func() agentcontract.AgentIdentity {
 			return loadAgentIdentity(runtimeConfiguration)
 		},

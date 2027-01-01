@@ -23,6 +23,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/llm"
 	"github.com/yeomyeonggeori/blueclaw/internal/protocolidentity"
 	"github.com/yeomyeonggeori/blueclaw/internal/runtimecontrol"
+	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 	"github.com/yeomyeonggeori/blueclaw/internal/task"
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
@@ -210,7 +211,7 @@ func TestLoadAgentInstructionPromptUsesIdentitySoulAgentsAndSkills(t *testing.T)
 	runtimeConfiguration := config.RuntimeConfiguration{}
 	runtimeConfiguration.Terminal.WorkspaceRootPath = workspacePath
 
-	instructionBundle := loadAgentInstructionBundle(runtimeConfiguration)
+	instructionBundle := loadAgentInstructionBundle(runtimeConfiguration, skill.NewSkillRegistry())
 	for _, expectedFragment := range []string{"Your name is 김인턴.", "\"Intern Kim\"", "@internkim", "Your role: the company's AI intern", "What you hold to:\n- Lead with the result.", "Use agent-browser for web automation."} {
 		if !strings.Contains(instructionBundle.Prompt, expectedFragment) {
 			t.Fatalf("expected instruction prompt to contain %q, got %q", expectedFragment, instructionBundle.Prompt)
@@ -244,7 +245,7 @@ func TestAPersonaDocumentTheSchemaRefusesIsReportedAndLeftOut(t *testing.T) {
 	runtimeConfiguration := config.RuntimeConfiguration{}
 	runtimeConfiguration.Terminal.WorkspaceRootPath = workspacePath
 
-	instructions := loadAgentInstructions(runtimeConfiguration)
+	instructions := loadAgentInstructions(runtimeConfiguration, skill.NewSkillRegistry())
 
 	if strings.Contains(instructions.Bundle.Prompt, "김인턴") {
 		t.Fatalf("expected the refused identity to stay out of the prompt, got %q", instructions.Bundle.Prompt)
@@ -275,7 +276,7 @@ Research helper body.
 	runtimeConfiguration := config.RuntimeConfiguration{}
 	runtimeConfiguration.Terminal.WorkspaceRootPath = workspacePath
 
-	instructionBundle := loadAgentInstructionBundle(runtimeConfiguration)
+	instructionBundle := loadAgentInstructionBundle(runtimeConfiguration, skill.NewSkillRegistry())
 
 	if len(instructionBundle.Skills) != 1 || instructionBundle.Skills[0].Name != "research-helper" {
 		t.Fatalf("expected added user skill to be discovered, got %+v", instructionBundle.Skills)

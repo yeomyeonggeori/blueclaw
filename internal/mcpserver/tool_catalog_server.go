@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yeomyeonggeori/blueclaw/internal/approvalgate/holdrule"
 	"github.com/yeomyeonggeori/blueclaw/internal/callrecord"
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
@@ -20,6 +21,7 @@ type RequesterToolSet struct {
 	RequesterPersonID string
 	TaskRunID         string
 	ToolSet           *toolcontract.ToolSet
+	Skills            []agentcontract.SkillInstruction
 	HarnessSession    HarnessSession
 	ToolAudience      ToolAudience
 	ResponseLanguage  string
@@ -48,6 +50,9 @@ func NewToolCatalogServer(requesterToolSet RequesterToolSet, version string) (*m
 			continue
 		}
 		server.AddTool(tool, invokeThroughToolSet(requesterToolSet, toolDescriptor, tool.OutputSchema != nil))
+	}
+	if requesterToolSet.ToolAudience == ToolAudienceBare {
+		offerSkills(server, requesterToolSet.Skills)
 	}
 	return server, nil
 }
