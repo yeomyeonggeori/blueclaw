@@ -124,7 +124,6 @@ func (toolCatalogBuilder *ToolCatalogBuilder) addSkillTool(toolContext context.C
 	if errorValue != nil {
 		return toolcontract.ToolResult{}, errorValue
 	}
-	toolCatalogBuilder.refreshSkills(toolContext)
 	resultDocument := json.RawMessage(MarshalBody(skillAddResult{
 		Name:          skillName,
 		Path:          toolCatalogBuilder.agentWorkspacePath(filepath.Join(skillDirectoryPath, "SKILL.md")),
@@ -155,7 +154,6 @@ func (toolCatalogBuilder *ToolCatalogBuilder) removeSkillTool(toolContext contex
 	if errorValue := os.RemoveAll(skillDirectoryPath); errorValue != nil {
 		return toolcontract.ToolResult{}, errorValue
 	}
-	toolCatalogBuilder.refreshSkills(toolContext)
 	resultDocument := json.RawMessage(MarshalBody(skillRemoveResult{
 		Name:    skillName,
 		Path:    toolCatalogBuilder.agentWorkspacePath(skillDirectoryPath),
@@ -186,12 +184,6 @@ func (toolCatalogBuilder *ToolCatalogBuilder) validateManageableSkillName(skillN
 
 func (toolCatalogBuilder *ToolCatalogBuilder) isProductionServiceOwnedSkillWorkspace() bool {
 	return filepath.Clean(toolCatalogBuilder.workspaceRootPath) == "/workspace"
-}
-
-func (toolCatalogBuilder *ToolCatalogBuilder) refreshSkills(ctx context.Context) {
-	if toolCatalogBuilder.skillChangeHandler != nil {
-		toolCatalogBuilder.skillChangeHandler(ctx)
-	}
 }
 
 func validateUserManagedSkillName(skillName string) error {

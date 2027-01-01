@@ -62,8 +62,6 @@ type VirtualSessionScenario struct {
 	ProfileName               string
 	ArtifactDirectoryPath     string
 	LanguageModel             llm.LanguageModelProvider
-	EmbeddingProvider         llm.EmbeddingProvider
-	EmbeddingModel            string
 	IntakeLanguageModel       llm.LanguageModelProvider
 	LowLanguageModel          llm.LanguageModelProvider
 	XLowLanguageModel         llm.LanguageModelProvider
@@ -965,11 +963,9 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 		},
 		IntakeLanguageModelProvider: intakeLanguageModel,
 		InstructionBundleLoader:     instructionBundleLoader,
-		EmbeddingProvider:           scenario.EmbeddingProvider,
-		EmbeddingModelName:          scenario.EmbeddingModel,
 		DecisionModel:               scenarioHarnessDecisionModel(scenario, intakeDecisionModel, scenarioLoopDecisionModel(scenario, scriptedModel, changeChecks)),
 	}
-	agentHarness, skillRetriever := virtualSessionAgentHarnessFactory(harnessDependencies)
+	agentHarness := virtualSessionAgentHarnessFactory(harnessDependencies)
 
 	identityService := identity.NewIdentityService(virtualPolicyProjection(scenario.RequesterIsAdmin))
 	runtime := connectors.NewConnectorRuntime(identityService, agentHarness, taskRunService, taskEventService, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})))
@@ -1016,7 +1012,6 @@ func NewVirtualSessionHarness(scenario VirtualSessionScenario) (*VirtualSessionH
 		terminalService,
 		memoryStores,
 		capabilityClient,
-		skillRetriever,
 		instructionBundleLoader,
 		agentHarness,
 	)
@@ -1132,7 +1127,6 @@ func virtualToolCatalogBuilder(
 	terminalService *security.ShellService,
 	memoryStores *memory.Stores,
 	capabilityClient capability.Client,
-	skillRetriever agentcontract.SkillRetriever,
 	instructionBundleLoader func() agentcontract.InstructionBundle,
 	agentHarness agentcontract.Harness,
 ) *agentruntime.ToolCatalogBuilder {
@@ -1143,13 +1137,7 @@ func virtualToolCatalogBuilder(
 	toolCatalogBuilder.UseWorkspaceActorFactory(security.NewDirectWorkspaceActorFactory(terminalService))
 	toolCatalogBuilder.UseTaskRunService(taskRunService)
 	toolCatalogBuilder.UseMemoryStores(memoryStores, nil)
-	toolCatalogBuilder.UseSkillSearch(skillRetriever, instructionBundleLoader)
-	toolCatalogBuilder.UseSkillChangeHandler(func(contextValue context.Context) {
-		if skillRetriever == nil {
-			return
-		}
-		skillRetriever.Refresh(contextValue, instructionBundleLoader().Skills)
-	})
+	toolCatalogBuilder.UseInstructionBundleLoader(instructionBundleLoader)
 	if descriptors := virtualCapabilityToolDescriptors(scenario); len(descriptors) > 0 {
 		toolCatalogBuilder.UseCapabilityToolDescriptors(capabilityClient, descriptors)
 	}

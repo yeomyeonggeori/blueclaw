@@ -16,7 +16,7 @@ func virtualRehearsalStage(dependencies harnessdriver.Dependencies, failureLangu
 		stageRuns, modelCalls := agentruntime.NewRehearsalTaskRuns()
 		stageDependencies := dependencies
 		stageDependencies.TaskRunStore = stageRuns
-		stageHarness, _ := virtualSessionAgentHarnessFactory(stageDependencies)
+		stageHarness := virtualSessionAgentHarnessFactory(stageDependencies)
 		return agentruntime.RehearsalStage{Harness: stageHarness, TaskRunService: stageRuns, LaunchFailureCompleter: launchfailure.NewCompleter(stageRuns, failureLanguageModel), ModelCalls: modelCalls}
 	}
 }

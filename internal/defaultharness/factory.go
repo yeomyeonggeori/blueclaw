@@ -12,7 +12,7 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/model"
 )
 
-type ProcessFor func(dependencies harnessdriver.Dependencies, skillRetriever agentcontract.SkillRetriever) acpharness.AgentProcess
+type ProcessFor func(dependencies harnessdriver.Dependencies) acpharness.AgentProcess
 
 func NewFactory(toolCatalogPublisher acpharness.ToolCatalogPublisher) harnessdriver.Factory {
 	return NewFactoryOverProcess(inProcessAgent)(toolCatalogPublisher)
@@ -24,14 +24,13 @@ func NewFactoryOverProcess(processFor ProcessFor) harnessdriver.ACPFactory {
 	}
 }
 
-func inProcessAgent(dependencies harnessdriver.Dependencies, skillRetriever agentcontract.SkillRetriever) acpharness.AgentProcess {
-	return agentProcess{dependencies: dependencies, skillRetriever: skillRetriever}
+func inProcessAgent(dependencies harnessdriver.Dependencies) acpharness.AgentProcess {
+	return agentProcess{dependencies: dependencies}
 }
 
 func factoryOver(processFor ProcessFor, toolCatalogPublisher acpharness.ToolCatalogPublisher) harnessdriver.Factory {
-	return func(dependencies harnessdriver.Dependencies) (agentcontract.Harness, agentcontract.SkillRetriever) {
-		skillRetriever := newSkillRetriever(dependencies)
-		harness := acpharness.New(processFor(dependencies, skillRetriever), toolCatalogPublisher, dependencies.TaskRunStore)
+	return func(dependencies harnessdriver.Dependencies) agentcontract.Harness {
+		harness := acpharness.New(processFor(dependencies), toolCatalogPublisher, dependencies.TaskRunStore)
 		harness.UseToolAudience(mcpserver.ToolAudienceBare)
 		harness.UseAgentBriefingItself()
 		harness.UsePromptMeta(promptMetaFor(dependencies))
@@ -39,7 +38,7 @@ func factoryOver(processFor ProcessFor, toolCatalogPublisher acpharness.ToolCata
 		harness.UseTurnResultMeta(acpagent.TurnResultMetaKey)
 		harness.UseLedgerExchange(skippedLedgerEventNames(dependencies))
 		harness.UseSteerExtension(acpagent.SteerMethod, steerNotification)
-		return harness, skillRetriever
+		return harness
 	}
 }
 

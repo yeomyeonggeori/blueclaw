@@ -15,8 +15,7 @@ import (
 )
 
 type agentProcess struct {
-	dependencies   harnessdriver.Dependencies
-	skillRetriever agentcontract.SkillRetriever
+	dependencies harnessdriver.Dependencies
 }
 
 func (process agentProcess) Start(ctx context.Context) (io.Writer, io.Reader, func() error, error) {
@@ -43,7 +42,6 @@ func (process agentProcess) optionsFor(request agentcontract.AgentTurnRequest) a
 		LanguageModels:      process.dependencies.TaskTierLanguageModels,
 		DecisionModel:       process.dependencies.DecisionModel,
 		LLMCallRepository:   process.dependencies.LLMCallRepository,
-		Skills:              acpagent.Skills{Retriever: process.skillRetriever},
 		TurnOptions:         turnOptionsOf(process.dependencies.RuntimeConfiguration),
 		RouterLanguageModel: process.dependencies.IntakeLanguageModelProvider,
 	}

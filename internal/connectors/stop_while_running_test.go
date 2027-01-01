@@ -213,7 +213,7 @@ func bundledACPHarness(t *testing.T, taskRunService *task.TaskRunService, langua
 	if errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	harness, _ := factory(harnessdriver.Dependencies{
+	harness := factory(harnessdriver.Dependencies{
 		TaskRunStore:                taskRunService,
 		TaskTierLanguageModels:      agentcontract.TaskTierLanguageModels{XLow: languageModel, Low: languageModel, Medium: languageModel, High: languageModel, XHigh: languageModel, Max: languageModel},
 		IntakeLanguageModelProvider: languageModel,

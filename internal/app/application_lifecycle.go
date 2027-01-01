@@ -26,9 +26,6 @@ func (application *Application) Start() error {
 		return application.serveWithoutStartingWork()
 	}
 	application.startClockWatch()
-	if application.refreshSkillIndex != nil {
-		go application.refreshSkillIndex(context.Background())
-	}
 	application.startLearningCoordinator()
 	application.runtimeLogger.Logger.Info("application.starting", "stage", "log_retention")
 	application.startLogRetentionLoop()

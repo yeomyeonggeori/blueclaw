@@ -42,8 +42,6 @@ type ToolCatalogBuilder struct {
 	taskRunService               *task.TaskRunService
 	taskArtifactService          *task.TaskArtifactService
 	workspaceRootPath            string
-	skillChangeHandler           func(context.Context)
-	skillRetriever               agentcontract.SkillRetriever
 	toolSelector                 agentcontract.ToolSelector
 	instructionBundleLoader      func() agentcontract.InstructionBundle
 	learnedSkillLoader           func(string) []learning.Skill
@@ -209,12 +207,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) UseWorkspaceRootPath(workspaceRoot
 	}
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) UseSkillChangeHandler(skillChangeHandler func(context.Context)) {
-	toolCatalogBuilder.skillChangeHandler = skillChangeHandler
-}
-
-func (toolCatalogBuilder *ToolCatalogBuilder) UseSkillSearch(skillRetriever agentcontract.SkillRetriever, instructionBundleLoader func() agentcontract.InstructionBundle) {
-	toolCatalogBuilder.skillRetriever = skillRetriever
+func (toolCatalogBuilder *ToolCatalogBuilder) UseInstructionBundleLoader(instructionBundleLoader func() agentcontract.InstructionBundle) {
 	toolCatalogBuilder.instructionBundleLoader = instructionBundleLoader
 }
 

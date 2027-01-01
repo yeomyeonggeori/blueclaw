@@ -301,8 +301,3 @@ func instructionSource(path string, skillName string, document []byte) agentcont
 		SHA256:    hex.EncodeToString(hash[:]),
 	}
 }
-
-func skillIndexPath(runtimeConfiguration config.RuntimeConfiguration) string {
-	workspaceRootPath := firstNonEmptyString(runtimeConfiguration.Terminal.WorkspaceRootPath, "/workspace")
-	return filepath.Join(workspaceRootPath, ".blueclaw", "skill-index.json")
-}

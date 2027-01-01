@@ -12,15 +12,12 @@ type Dependencies struct {
 	RuntimeConfiguration        config.RuntimeConfiguration
 	TaskRunStore                taskstate.TaskRunStore
 	InstructionBundleLoader     func() agentcontract.InstructionBundle
-	EmbeddingProvider           model.EmbeddingProvider
-	EmbeddingModelName          string
-	SkillIndexPath              string
 	TaskTierLanguageModels      agentcontract.TaskTierLanguageModels
 	IntakeLanguageModelProvider model.LanguageModelProvider
 	DecisionModel               model.DecisionModel
 	LLMCallRepository           taskstate.LLMCallRepository
 }
 
-type Factory func(Dependencies) (agentcontract.Harness, agentcontract.SkillRetriever)
+type Factory func(Dependencies) agentcontract.Harness
 
 type ACPFactory func(toolCatalogPublisher acpharness.ToolCatalogPublisher) Factory

@@ -21,7 +21,7 @@ var meetingSkill = agentcontract.SkillInstruction{
 
 func aBuilderCarrying(skills ...agentcontract.SkillInstruction) (*ToolCatalogBuilder, *[]WithheldSkills) {
 	toolCatalogBuilder, _ := aBuilderWith(aDescriptor("person_list", capability.AnsweredByRecord))
-	toolCatalogBuilder.UseSkillSearch(&recordingSkillSearchRetriever{}, func() agentcontract.InstructionBundle {
+	toolCatalogBuilder.UseInstructionBundleLoader(func() agentcontract.InstructionBundle {
 		return agentcontract.InstructionBundle{Skills: skills}
 	})
 	reported := []WithheldSkills{}

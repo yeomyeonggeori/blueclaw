@@ -263,65 +263,12 @@ func (languageModel *ScriptedLanguageModel) GenerateStructuredResponse(_ context
 	}
 	response := strings.TrimSpace(languageModel.defaultResponsesBySchema[schemaName])
 	if response == "" {
-		if schemaName == "bluecollar_contract_skill_arbitration" {
-			response, errorValue := defaultContractSkillArbitrationResponse(request)
-			if errorValue != nil {
-				return model.StructuredResponse{}, errorValue
-			}
-			return languageModel.structuredResponse(response), nil
-		}
 		if schemaName == "approval_question" {
 			return languageModel.structuredResponse(defaultApprovalQuestionResponse(request)), nil
 		}
 		return model.StructuredResponse{}, noScriptedResponseError{schemaName: schemaName}
 	}
-	if schemaName == "bluecollar_skill_search_queries" && response == `{"queries":[]}` {
-		return languageModel.structuredResponse(defaultSkillSearchQueriesResponse(request)), nil
-	}
 	return languageModel.structuredResponse(response), nil
-}
-
-func defaultContractSkillArbitrationResponse(request model.StructuredResponseRequest) (string, error) {
-	var schema struct {
-		Properties map[string]struct {
-			Items struct {
-				Enum []string `json:"enum"`
-			} `json:"items"`
-		} `json:"properties"`
-	}
-	if errorValue := json.Unmarshal([]byte(request.StructuredOutputSchema.Document), &schema); errorValue != nil {
-		return "", fmt.Errorf("decode contract skill arbitration schema: %w", errorValue)
-	}
-	skillNames := schema.Properties["selectedSkillNames"].Items.Enum
-	selectedSkillNames := append([]string{}, skillNames...)
-	document, errorValue := json.Marshal(map[string]any{
-		"selectedSkillNames": selectedSkillNames,
-		"rejectedSkillNames": []string{},
-		"unmetPreconditions": []string{},
-		"reason":             "scripted test default",
-	})
-	if errorValue != nil {
-		return "", fmt.Errorf("encode contract skill arbitration fixture: %w", errorValue)
-	}
-	return string(document), nil
-}
-
-func defaultSkillSearchQueriesResponse(request model.StructuredResponseRequest) string {
-	prompt := ""
-	for index := len(request.Messages) - 1; index >= 0; index-- {
-		if request.Messages[index].Role == "user" {
-			prompt = strings.TrimSpace(request.Messages[index].Content)
-			break
-		}
-	}
-	if prompt == "" {
-		return `{"queries":[]}`
-	}
-	document, errorValue := json.Marshal(map[string]any{"queries": []map[string]string{{"description": prompt}}})
-	if errorValue != nil {
-		return `{"queries":[]}`
-	}
-	return string(document)
 }
 
 func (languageModel *ScriptedLanguageModel) popStructuredResponse(request model.StructuredResponseRequest) (string, bool) {
@@ -371,7 +318,6 @@ func copyResponseQueues(responseQueues map[string][]string) map[string][]string 
 
 func mergeDefaultResponses(defaultResponses map[string]string) map[string]string {
 	mergedResponses := map[string]string{
-		"bluecollar_skill_search_queries": `{"queries":[]}`,
 		"bluecollar_execution_plan":       `{"originalInstruction":"scripted test request","summary":"scripted test request","targets":[],"schedule":"","startAt":"","endAt":"","cadence":"","externalSend":false,"thirdPartyExternalSend":false,"repeated":false,"highFrequency":false,"destructive":false,"permissionChange":false,"publicDeploy":false,"paidAction":false,"missingInformation":[],"continuationInstruction":"scripted test request"}`,
 		"bluecollar_confirmation_message": `{"reply":"Understood. I will proceed once it is approved."}`,
 	}

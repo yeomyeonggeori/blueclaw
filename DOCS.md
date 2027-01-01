@@ -362,7 +362,7 @@ A skill whose required environment variables or files are missing is set aside w
 
 ### Progressive disclosure
 
-The prompt carries a compact index of candidate skills, retrieved by BM25 and cached at `.blueclaw/skill-index.json`. The full `SKILL.md` body is injected only for skills selected for the turn whose tools are callable, at most five. The selection is recorded in `agent.instructions_loaded` with each skill's decision and reason and each source's path, size and SHA-256.
+The decision model is asked, for each skill and each message, how likely the skill is to help, from its name and description alone. The prompt carries the `SKILL.md` body of every skill it finds likely whose tools are callable, and of the skills that own a tool it picked. When the agent finds a tool mid-run with `equip`, the skill that explains that tool is read beside it, once, and recorded as `agent.skills_read`. `skill_search` lists every skill the requester may use and reads one by its exact name. The selection is recorded in `agent.instructions_loaded` with each skill's decision and reason and each source's path, size and SHA-256.
 
 Every `SKILL.md` body a turn selects is charged on every step of that turn. Keep a normal skill under 8 KB and a complex artifact skill under 12 KB, and put long references, scripts and assets in `references/`, `scripts/` and `assets/` beside it to be read or run when the task needs them. blueclaw enforces a size limit only on a plugin's `SKILL.md`, as above.
 
