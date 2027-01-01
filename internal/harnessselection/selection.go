@@ -131,7 +131,7 @@ func externalHarnessFactory(harnessConfiguration config.HarnessConfiguration, to
 		Arguments: append([]string{}, harnessConfiguration.AgentArguments...),
 	}
 	publisher := grantingPublisher{endpointURL: toolCatalogEndpoint.URL, resolver: toolCatalogEndpoint.Resolver}
-	return func(dependencies harnessdriver.Dependencies) (agentcontract.Harness, agentcontract.SkillRetriever) {
+	return func(dependencies harnessdriver.Dependencies) agentcontract.Harness {
 		harness := acpharness.New(agentCommand, publisher, dependencies.TaskRunStore)
 		harness.UseToolCatalogBridge(toolCatalogEndpoint.BridgeCommandPath)
 		harness.UseToolCatalogTrust(externalAgentToolCatalogTrust)
@@ -141,7 +141,7 @@ func externalHarnessFactory(harnessConfiguration config.HarnessConfiguration, to
 		harness.UseInstructionBundleLoader(dependencies.InstructionBundleLoader)
 		harness.UseRequesterProcessRunner(processBoundary.Runner, processBoundary.WorkspaceRootPath)
 		harness.UseOutcomeClassifier(turnoutcome.NewClassifier(dependencies.IntakeLanguageModelProvider))
-		return harness, nil
+		return harness
 	}, nil
 }
 
@@ -158,12 +158,12 @@ func commandHarnessFactory(commandHarness CommandHarness, harnessConfiguration c
 	}
 	agentCommand := commandHarness.agentCommandAt(strings.TrimSpace(harnessConfiguration.AgentCommandPath))
 	publisher := grantingPublisher{endpointURL: toolCatalogEndpoint.URL, resolver: toolCatalogEndpoint.Resolver}
-	return func(dependencies harnessdriver.Dependencies) (agentcontract.Harness, agentcontract.SkillRetriever) {
+	return func(dependencies harnessdriver.Dependencies) agentcontract.Harness {
 		harness := cliharness.New(agentCommand, publisher, dependencies.TaskRunStore)
 		harness.UseInstructionBundleLoader(dependencies.InstructionBundleLoader)
 		harness.UseOutcomeClassifier(turnoutcome.NewClassifier(dependencies.IntakeLanguageModelProvider))
 		harness.UseRequesterProcessRunner(processBoundary.Runner, processBoundary.WorkspaceRootPath)
-		return harness, nil
+		return harness
 	}, nil
 }
 

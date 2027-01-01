@@ -64,7 +64,6 @@ type Application struct {
 	protocolIdentityStatus      *protocolidentity.Result
 	protocolIdentityCheckOnce   sync.Once
 	protocolIdentityCheckError  error
-	refreshSkillIndex           func(context.Context)
 	acpSessionServer            *acpsession.Server
 	acpSessionCancel            context.CancelFunc
 	trustedClock                *runtimecontrol.TrustedClock
@@ -236,7 +235,6 @@ func newApplication(components applicationComponents) *Application {
 		protocolIdentityChecker:     components.protocolIdentity.checker,
 		protocolIdentityExpected:    components.protocolIdentity.expected,
 		protocolIdentityStatus:      components.protocolIdentity.status,
-		refreshSkillIndex:           components.kernel.refreshSkillIndex,
 		acpSessionServer:            components.acpSessionServer,
 		trustedClock:                components.trustedClock,
 	}

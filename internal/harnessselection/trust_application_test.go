@@ -87,7 +87,7 @@ func TestTheExternalHarnessOpensItsSessionWithTheTrustLineItsDefinitionDeclares(
 	if errorValue != nil {
 		t.Fatalf("expected the configured external harness: %v", errorValue)
 	}
-	harness, _ := selectedFactory(harnessdriver.Dependencies{})
+	harness := selectedFactory(harnessdriver.Dependencies{})
 
 	_, errorValue = harness.RunTurn(context.Background(), agentcontract.AgentTurnRequest{
 		RequesterIdentity: agentcontract.RequesterIdentity{

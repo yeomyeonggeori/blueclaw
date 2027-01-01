@@ -15,8 +15,8 @@ import (
 )
 
 func bundledFactory() harnessdriver.Factory {
-	return func(harnessdriver.Dependencies) (agentcontract.Harness, agentcontract.SkillRetriever) {
-		return nil, nil
+	return func(harnessdriver.Dependencies) agentcontract.Harness {
+		return nil
 	}
 }
 
@@ -67,7 +67,7 @@ func TestSelectBuildsTheExternalHarnessWhenBothAreConfigured(t *testing.T) {
 	if errorValue != nil {
 		t.Fatalf("expected a configured external harness: %v", errorValue)
 	}
-	harness, _ := selectedFactory(harnessdriver.Dependencies{})
+	harness := selectedFactory(harnessdriver.Dependencies{})
 	if harness == nil {
 		t.Fatal("expected the external harness to be constructed")
 	}
@@ -104,7 +104,7 @@ func TestClaudeCodeIsSelectableAndDeniesItsOwnBuiltinTools(t *testing.T) {
 	if errorValue != nil {
 		t.Fatalf("expected a configured claude-code harness: %v", errorValue)
 	}
-	if harness, _ := selectedFactory(harnessdriver.Dependencies{}); harness == nil {
+	if harness := selectedFactory(harnessdriver.Dependencies{}); harness == nil {
 		t.Fatal("expected the claude-code harness to be constructed")
 	}
 }

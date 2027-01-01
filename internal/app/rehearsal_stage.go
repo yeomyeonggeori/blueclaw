@@ -17,7 +17,7 @@ func rehearsalStageOf(runtimeConfiguration config.RuntimeConfiguration, harnessF
 		stageServices := services
 		stageServices.taskRunService = taskRunService
 		stageServices.repositories.llmCall = nil
-		harness, _ := startAgentHarness(runtimeConfiguration, harnessFactory, kernel, stageServices)
+		harness := startAgentHarness(runtimeConfiguration, harnessFactory, kernel, stageServices)
 		return agentruntime.RehearsalStage{
 			Harness:                harness,
 			TaskRunService:         taskRunService,

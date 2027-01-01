@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"log/slog"
 	"os"
 	"strings"
@@ -40,8 +39,6 @@ type agentKernel struct {
 	harness                           agentcontract.Harness
 	harnessName                       string
 	rehearsalStage                    func() agentruntime.RehearsalStage
-	skillRetriever                    agentcontract.SkillRetriever
-	refreshSkillIndex                 func(context.Context)
 	startupError                      error
 	languageModelError                error
 }
@@ -79,7 +76,7 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 		capabilityClient:                  capabilityClient,
 		capabilityRegistry:                capabilityRegistry,
 	}
-	logger.Info("application.initializing", "stage", "skill_retriever")
+	logger.Info("application.initializing", "stage", "embedding_provider")
 	embeddingProvider, embeddingError := llm.NewConfiguredEmbeddingProvider(runtimeConfiguration)
 	if embeddingError != nil {
 		logger.Error("embedding provider configuration failed", "error", embeddingError.Error())
@@ -94,19 +91,9 @@ func newAgentKernel(runtimeConfiguration config.RuntimeConfiguration, bundledACP
 	harnessFactory, harnessName, selectionError := selectAgentHarness(runtimeConfiguration, bundledACPFactory, kernel, logger)
 	kernel.harnessName = harnessName
 	kernel.startupError = selectionError
-	kernel.harness, kernel.skillRetriever = startAgentHarness(runtimeConfiguration, harnessFactory, kernel, services)
+	kernel.harness = startAgentHarness(runtimeConfiguration, harnessFactory, kernel, services)
 	kernel.rehearsalStage = rehearsalStageOf(runtimeConfiguration, harnessFactory, kernel, services)
-	kernel.refreshSkillIndex = newSkillIndexRefresher(kernel.skillRetriever, kernel.instructionBundleLoader)
 	return kernel
-}
-
-func newSkillIndexRefresher(skillRetriever agentcontract.SkillRetriever, instructionBundleLoader func() agentcontract.InstructionBundle) func(context.Context) {
-	return func(ctx context.Context) {
-		if skillRetriever == nil {
-			return
-		}
-		skillRetriever.Refresh(ctx, instructionBundleLoader().Skills)
-	}
 }
 
 func selectAgentHarness(runtimeConfiguration config.RuntimeConfiguration, bundledACPFactory harnessdriver.ACPFactory, kernel agentKernel, logger *slog.Logger) (harnessdriver.Factory, string, error) {
@@ -129,21 +116,18 @@ func selectAgentHarness(runtimeConfiguration config.RuntimeConfiguration, bundle
 		logger.Error("application.harness.unavailable", "error", harnessSelectionError)
 	}
 	if selectedHarnessFactory == nil {
-		selectedHarnessFactory = func(harnessdriver.Dependencies) (agentcontract.Harness, agentcontract.SkillRetriever) {
-			return nil, nil
+		selectedHarnessFactory = func(harnessdriver.Dependencies) agentcontract.Harness {
+			return nil
 		}
 	}
 	return selectedHarnessFactory, selectedHarnessName, harnessSelectionError
 }
 
-func startAgentHarness(runtimeConfiguration config.RuntimeConfiguration, harnessFactory harnessdriver.Factory, kernel agentKernel, services taskServices) (agentcontract.Harness, agentcontract.SkillRetriever) {
+func startAgentHarness(runtimeConfiguration config.RuntimeConfiguration, harnessFactory harnessdriver.Factory, kernel agentKernel, services taskServices) agentcontract.Harness {
 	return harnessFactory(harnessdriver.Dependencies{
 		RuntimeConfiguration:        runtimeConfiguration,
 		TaskRunStore:                services.taskRunService,
 		InstructionBundleLoader:     kernel.instructionBundleLoader,
-		EmbeddingProvider:           kernel.embeddingClient,
-		EmbeddingModelName:          runtimeConfiguration.LanguageModel.Embedding.Model,
-		SkillIndexPath:              skillIndexPath(runtimeConfiguration),
 		TaskTierLanguageModels:      kernel.taskTierLanguageModels,
 		IntakeLanguageModelProvider: kernel.intakeLanguageModelProvider,
 		DecisionModel:               kernel.decisionModel,

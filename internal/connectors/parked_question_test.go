@@ -53,7 +53,7 @@ type threadAskScript struct {
 }
 
 func startTaskRoute(reason string) string {
-	return `{"route":"start_task","classification":"bounded_task","taskShape":"approval_gated_task","level":"low","requestedOutputFormats":null,"responseLanguage":"ko","reason":"` + reason + `","userFacingReply":""}`
+	return `{"route":"start_task","classification":"bounded_task","taskShape":"approval_gated_task","level":"low","requestedOutputFormats":null,"initialSkillNames":["calendar"],"responseLanguage":"ko","reason":"` + reason + `","userFacingReply":""}`
 }
 
 func answerQuestionRoute(reason string) string {

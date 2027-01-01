@@ -14,76 +14,9 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
-func TestSkillSearchToolUsesSharedRetriever(t *testing.T) {
-	toolCatalogBuilder := NewToolCatalogBuilder()
-	toolCatalogBuilder.UseSkillSearch(skillSearchTestRetriever{}, func() agentcontract.InstructionBundle {
-		return agentcontract.InstructionBundle{Skills: []agentcontract.SkillInstruction{{
-			Name:           "mail",
-			Description:    "Read, search, summarize, reply to, and send email messages.",
-			ToolReferences: []string{"file_read"},
-		}}}
-	})
-	toolRegistry := toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default"})
-
-	result, errorValue := toolRegistry.Invoke(context.Background(), toolcontract.ToolInvocation{
-		ToolName: "skill_search",
-		Input: toolcontract.MarshalToolInput(map[string]any{
-			"queries": []map[string]string{{"description": "Search and read recent email messages."}},
-			"limit":   5,
-		}),
-	})
-	if errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	if result.Failed() {
-		t.Fatalf("expected skill_search success, got %s", result.ContentText())
-	}
-	var resultDocument skillSearchToolOutput
-	if errorValue := json.Unmarshal([]byte(result.ContentText()), &resultDocument); errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	if resultDocument.Mode != skillSearchModeSearch || len(resultDocument.Skills) != 1 || resultDocument.Skills[0].Name != "mail" {
-		t.Fatalf("expected mail skill result, got %+v", resultDocument)
-	}
-	if !containsTestString(resultDocument.Skills[0].ToolReferences, "file_read") {
-		t.Fatalf("expected referenced operations in result, got %+v", resultDocument.Skills[0].ToolReferences)
-	}
-}
-
-func TestSkillSearchToolExactNameIncludesToolReferences(t *testing.T) {
-	toolCatalogBuilder := NewToolCatalogBuilder()
-	toolCatalogBuilder.UseSkillSearch(skillSearchTestRetriever{}, func() agentcontract.InstructionBundle {
-		return agentcontract.InstructionBundle{Skills: []agentcontract.SkillInstruction{{
-			Name:           "office",
-			Description:    "Create office documents.",
-			ToolReferences: []string{"file_read"},
-			Source:         agentcontract.InstructionSource{Path: "skills/office/SKILL.md"},
-		}}}
-	})
-	toolRegistry := toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default"})
-
-	result, errorValue := toolRegistry.Invoke(context.Background(), toolcontract.ToolInvocation{
-		ToolName: "skill_search",
-		Input: toolcontract.MarshalToolInput(map[string]any{
-			"queries": []map[string]string{{"description": "office"}},
-			"limit":   5,
-		}),
-	})
-	if errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	if strings.Contains(result.ContentText(), `"sourcePath"`) || strings.Contains(result.ContentText(), `"score"`) || !strings.Contains(result.ContentText(), "file_read") {
-		t.Fatalf("expected exact skill metadata, got %s", result.ContentText())
-	}
-}
-
-func TestSkillAddCreatesUserManagedSkillAndRefreshes(t *testing.T) {
+func TestSkillAddCreatesUserManagedSkill(t *testing.T) {
 	workspacePath := t.TempDir()
-	refreshCount := 0
 	toolCatalogBuilder := newFileToolTestCatalogBuilder(workspacePath)
-	toolCatalogBuilder.UseSkillChangeHandler(func(context.Context) {
-		refreshCount++
-	})
 	toolRegistry := toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default"})
 
 	result, errorValue := toolRegistry.Invoke(context.Background(), toolcontract.ToolInvocation{
@@ -101,9 +34,6 @@ func TestSkillAddCreatesUserManagedSkillAndRefreshes(t *testing.T) {
 	}
 	if len(result.Output.Data) == 0 {
 		t.Fatal("expected structured skill_add result data")
-	}
-	if refreshCount != 1 {
-		t.Fatalf("expected skill index refresh, got %d", refreshCount)
 	}
 	skillDocumentPath := filepath.Join(workspacePath, ".agents", "skills", "research-helper", "SKILL.md")
 	document, errorValue := os.ReadFile(skillDocumentPath)
@@ -445,12 +375,12 @@ func TestSkillManagementRejectsProductionServiceOwnedWorkspace(t *testing.T) {
 	}
 }
 
-func TestSkillSearchToolListsAllSkillsWithoutQueries(t *testing.T) {
+func TestSkillSearchToolListsAllSkillsWithoutAName(t *testing.T) {
 	toolCatalogBuilder := NewToolCatalogBuilder()
-	toolCatalogBuilder.UseSkillSearch(skillSearchTestRetriever{}, func() agentcontract.InstructionBundle {
+	toolCatalogBuilder.UseInstructionBundleLoader(func() agentcontract.InstructionBundle {
 		return agentcontract.InstructionBundle{Skills: []agentcontract.SkillInstruction{
-			{Name: "mail", Description: "Email skill.", ToolReferences: []string{"file_read"}},
-			{Name: "office", Description: "Create office documents.", ToolReferences: []string{"file_read"}},
+			{Name: "mail", Description: "Email skill.", ToolReferences: []string{"read"}},
+			{Name: "office", Description: "Create office documents.", ToolReferences: []string{"read"}},
 		}}
 	})
 	toolRegistry := toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default"})
@@ -469,19 +399,19 @@ func TestSkillSearchToolListsAllSkillsWithoutQueries(t *testing.T) {
 	if errorValue := json.Unmarshal([]byte(result.ContentText()), &resultDocument); errorValue != nil {
 		t.Fatal(errorValue)
 	}
-	if resultDocument.Mode != skillSearchModeList || resultDocument.TotalCount != 2 || len(resultDocument.Skills) != 2 || resultDocument.Skills[0].Name != "mail" || resultDocument.Skills[1].Name != "office" {
+	if resultDocument.Mode != skillSearchModeList || len(resultDocument.Skills) != 2 || resultDocument.Skills[0].Name != "mail" || resultDocument.Skills[1].Name != "office" {
 		t.Fatalf("expected full skill roster, got %+v", resultDocument.Skills)
 	}
 }
 
 func TestSkillSearchToolNameLookupReturnsPromptBody(t *testing.T) {
 	toolCatalogBuilder := NewToolCatalogBuilder()
-	toolCatalogBuilder.UseSkillSearch(skillSearchTestRetriever{}, func() agentcontract.InstructionBundle {
+	toolCatalogBuilder.UseInstructionBundleLoader(func() agentcontract.InstructionBundle {
 		return agentcontract.InstructionBundle{Skills: []agentcontract.SkillInstruction{{
 			Name:           "office",
 			Description:    "Create office documents.",
 			Prompt:         "Build the document, verify it, and attach promoted outputs.",
-			ToolReferences: []string{"file_read"},
+			ToolReferences: []string{"read"},
 			Source:         agentcontract.InstructionSource{Path: "skills/office/SKILL.md"},
 		}}}
 	})

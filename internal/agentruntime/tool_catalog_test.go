@@ -312,33 +312,6 @@ func (resolver staticAttachmentMaterialResolver) ResolveAttachmentMaterial(conte
 	return resolver.material, nil
 }
 
-type skillSearchTestRetriever struct{}
-
-func (skillSearchTestRetriever) Available(_ agentcontract.AgentRequest, skillInstructions []agentcontract.SkillInstruction) []agentcontract.SkillInstruction {
-	return skillInstructions
-}
-
-func (skillSearchTestRetriever) Retrieve(context.Context, agentcontract.AgentRequest, []agentcontract.SkillInstruction, int) agentcontract.SkillRetrievalResult {
-	return agentcontract.SkillRetrievalResult{}
-}
-
-func (skillSearchTestRetriever) Search(_ context.Context, _ agentcontract.AgentRequest, _ []agentcontract.SkillInstruction, querySet agentcontract.SkillSearchQuerySet, _ int) agentcontract.SkillRetrievalResult {
-	if len(querySet.Queries) == 0 {
-		return agentcontract.SkillRetrievalResult{}
-	}
-	return agentcontract.SkillRetrievalResult{
-		RetrievalMode: "embedding",
-		IndexStatus:   "ready",
-		SelectedCandidates: []agentcontract.SkillCandidate{{
-			Name:   "mail",
-			Score:  0.91,
-			Reason: "embedding_similarity",
-		}},
-	}
-}
-
-func (skillSearchTestRetriever) Refresh(context.Context, []agentcontract.SkillInstruction) {}
-
 func TestBashApprovalIsAskedAboutTheCommandAndNotTheReasonForRunningIt(t *testing.T) {
 	toolSet := newFileToolTestCatalogBuilder(t.TempDir()).BuildToolSet(ToolCatalogRequest{ProfileName: "default"})
 

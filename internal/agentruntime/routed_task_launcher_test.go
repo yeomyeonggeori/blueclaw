@@ -21,6 +21,10 @@ func (stub plannedTurnStub) RunPlannedTurn(ctx context.Context, turnRequest agen
 	return stub.RunTurn(ctx, turnRequest)
 }
 
+func (stub plannedTurnStub) AvailableSkills() []agentcontract.SkillInstruction {
+	return nil
+}
+
 func routedTaskLauncher(harness agentcontract.Harness, taskRunService *task.TaskRunService, toolCatalogBuilder *ToolCatalogBuilder, routerLanguageModel model.LanguageModelProvider) *TaskLauncher {
 	runner, isPlannedRunner := harness.(routedharness.PlannedTurnRunner)
 	if !isPlannedRunner {

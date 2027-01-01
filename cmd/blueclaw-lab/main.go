@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/capability"
@@ -84,8 +83,6 @@ type virtualSessionArguments struct {
 	LanguageModelSocket   string
 	LanguageModelProvider string
 	LanguageModelName     string
-	EmbeddingEndpoint     string
-	EmbeddingModelName    string
 	DecisionEndpoint      string
 	DecisionModelName     string
 	ExecutionMode         string
@@ -141,8 +138,6 @@ func parseVirtualSessionArguments(arguments []string, defaultScenarioName string
 	languageModelSocket := flagSet.String("llm-unix-socket", os.Getenv("BLUECLAW_E2E_LLM_UNIX_SOCKET"), "live LLM capability unix socket path")
 	languageModelProvider := flagSet.String("llm-provider", firstNonEmptyString(os.Getenv("BLUECLAW_E2E_LLM_PROVIDER"), "endpoint"), "live LLM provider: endpoint or capability")
 	languageModelName := flagSet.String("llm-model", os.Getenv("BLUECLAW_E2E_LLM_MODEL"), "live LLM model override")
-	embeddingEndpoint := flagSet.String("embedding-endpoint", os.Getenv("BLUECLAW_E2E_EMBEDDING_ENDPOINT"), "local OpenAI-compatible embedding endpoint")
-	embeddingModelName := flagSet.String("embedding-model", os.Getenv("BLUECLAW_E2E_EMBEDDING_MODEL"), "name the embedding model answers to at its endpoint")
 	decisionEndpoint := flagSet.String("decision-endpoint", firstNonEmptyString(os.Getenv("BLUECLAW_DECISION_ENDPOINT"), decisions.DefaultEndpointURL), "live decision endpoint, which answers intake and the completion check")
 	decisionModelName := flagSet.String("decision-model", os.Getenv("BLUECLAW_DECISION_MODEL"), "name the decision model answers to at its endpoint")
 	executionMode := flagSet.String("llm-execution-mode", firstNonEmptyString(os.Getenv("BLUECLAW_E2E_LLM_EXECUTION_MODE"), "auto"), "live LLM execution mode")
@@ -187,8 +182,6 @@ func parseVirtualSessionArguments(arguments []string, defaultScenarioName string
 		LanguageModelSocket:   *languageModelSocket,
 		LanguageModelProvider: *languageModelProvider,
 		LanguageModelName:     *languageModelName,
-		EmbeddingEndpoint:     strings.TrimSpace(*embeddingEndpoint),
-		EmbeddingModelName:    strings.TrimSpace(*embeddingModelName),
 		DecisionEndpoint:      strings.TrimSpace(*decisionEndpoint),
 		DecisionModelName:     strings.TrimSpace(*decisionModelName),
 		ExecutionMode:         *executionMode,
@@ -218,7 +211,6 @@ func runVirtualSession(ctx context.Context, arguments virtualSessionArguments) e
 	if arguments.ValidateOnly {
 		return nil
 	}
-	var embeddingObserver *observedEmbeddingProvider
 	if arguments.LiveLanguageModel {
 		languageModel, errorValue := createLiveLanguageModel(arguments)
 		if errorValue != nil {
@@ -239,13 +231,6 @@ func runVirtualSession(ctx context.Context, arguments virtualSessionArguments) e
 			return errorValue
 		}
 		scenario.DecisionModel = decisionModel
-		embeddingProvider, errorValue := liveEmbeddingProvider(arguments)
-		if errorValue != nil {
-			return errorValue
-		}
-		embeddingObserver = &observedEmbeddingProvider{provider: embeddingProvider}
-		scenario.EmbeddingProvider = embeddingObserver
-		scenario.EmbeddingModel = arguments.EmbeddingModelName
 		if arguments.RealModelTiers || arguments.MaximumModelTier != "" {
 			configureVirtualScenarioModelTiers(&scenario, arguments.MaximumModelTier, languageModelFactory)
 			if languageModelFactoryError != nil {
@@ -275,98 +260,7 @@ func runVirtualSession(ctx context.Context, arguments virtualSessionArguments) e
 	if evidenceError != nil {
 		return evidenceError
 	}
-	if arguments.LiveLanguageModel && arguments.StrictAssertions && len(scenario.SkillDirectoryPaths) > 0 && embeddingObserver.successfulCallCount.Load() == 0 {
-		return errors.New("strict live scenario did not complete a local embedding call")
-	}
-	if arguments.LiveLanguageModel && arguments.StrictAssertions && len(scenario.SkillDirectoryPaths) > 0 {
-		if errorValue := validateStrictEmbeddingRetrieval(result); errorValue != nil {
-			return errorValue
-		}
-	}
 	return nil
-}
-
-func validateStrictEmbeddingRetrieval(result e2e.VirtualSessionResult) error {
-	foundRetrievalEvidence := false
-	foundReadyEmbedding := false
-	for _, turnResult := range result.TurnResults {
-		for _, event := range turnResult.Events {
-			if event.Name != agentcontract.TaskEventAgentInstructionsLoaded {
-				continue
-			}
-			foundRetrievalEvidence = true
-			var retrieval struct {
-				Mode        string `json:"retrievalMode"`
-				IndexStatus string `json:"indexStatus"`
-			}
-			if errorValue := json.Unmarshal([]byte(event.Body), &retrieval); errorValue != nil {
-				return errors.New("strict live scenario could not verify skill retrieval mode")
-			}
-			switch retrieval.Mode {
-			case "embedding":
-				if retrieval.IndexStatus != "ready" {
-					return fmt.Errorf("strict live scenario used embedding skill retrieval with index status %s", firstNonEmptyString(retrieval.IndexStatus, "unknown"))
-				}
-				foundReadyEmbedding = true
-			case "direct":
-				if retrieval.IndexStatus != "bypassed" {
-					return fmt.Errorf("strict live scenario used direct skill retrieval with index status %s", firstNonEmptyString(retrieval.IndexStatus, "unknown"))
-				}
-			case "structured_query":
-				if retrieval.IndexStatus != "empty_query" {
-					return fmt.Errorf("strict live scenario used structured skill retrieval with index status %s", firstNonEmptyString(retrieval.IndexStatus, "unknown"))
-				}
-			default:
-				return fmt.Errorf("strict live scenario used %s skill retrieval with index status %s", firstNonEmptyString(retrieval.Mode, "unknown"), firstNonEmptyString(retrieval.IndexStatus, "unknown"))
-			}
-		}
-	}
-	if !foundRetrievalEvidence {
-		return errors.New("strict live scenario did not record skill retrieval evidence")
-	}
-	if !foundReadyEmbedding {
-		return errors.New("strict live scenario did not record ready embedding retrieval evidence")
-	}
-	return nil
-}
-
-type observedEmbeddingProvider struct {
-	provider            llm.EmbeddingProvider
-	successfulCallCount atomic.Int64
-}
-
-func (provider *observedEmbeddingProvider) EmbedQuery(ctx context.Context, text string) ([]float32, error) {
-	embedding, errorValue := provider.provider.EmbedQuery(ctx, text)
-	if errorValue == nil && len(embedding) > 0 {
-		provider.successfulCallCount.Add(1)
-	}
-	return embedding, errorValue
-}
-
-func (provider *observedEmbeddingProvider) EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error) {
-	embeddings, errorValue := provider.provider.EmbedDocuments(ctx, texts)
-	if errorValue == nil && len(embeddings) > 0 {
-		provider.successfulCallCount.Add(1)
-	}
-	return embeddings, errorValue
-}
-
-func liveEmbeddingProvider(arguments virtualSessionArguments) (llm.EmbeddingProvider, error) {
-	if embeddingEndpoint := strings.TrimSpace(arguments.EmbeddingEndpoint); embeddingEndpoint != "" {
-		return openaicompatible.Endpoint{
-			URL:       embeddingEndpoint,
-			ModelName: arguments.EmbeddingModelName,
-		}.EmbeddingProvider()
-	}
-	return llm.CapabilityEmbeddingClient{
-		CapabilityClient: capability.NewClient(capability.Configuration{
-			Endpoint:       endpointForVirtualSession(arguments),
-			UnixSocketPath: arguments.LanguageModelSocket,
-		}),
-		ModelName:        firstNonEmptyString(arguments.EmbeddingModelName, llm.DefaultEmbeddingModelName),
-		ExecutionMode:    arguments.ExecutionMode,
-		OutputDimensions: llm.DefaultEmbeddingDimensions,
-	}, nil
 }
 
 func printVirtualSessionResult(result e2e.VirtualSessionResult) {

@@ -15,44 +15,22 @@ import (
 )
 
 const (
-	skillSearchModeList   = "list"
-	skillSearchModeSearch = "search"
-	skillSearchModeName   = "name"
-
-	maximumSkillSearchListCount   = 20
-	maximumSkillSearchResultCount = 8
-	defaultSkillSearchResultCount = 5
+	skillSearchModeList = "list"
+	skillSearchModeName = "name"
 )
 
 var skillSearchInputSchema = json.RawMessage(`{
 	"type":"object",
 	"properties":{
-		"queries":{
-			"type":"array",
-			"maxItems":5,
-			"items":{
-				"type":"object",
-				"properties":{
-					"description":{"type":"string","pattern":"\\S"}
-				},
-				"required":["description"],
-				"additionalProperties":false
-			}
-		},
-		"limit":{"type":"integer","minimum":1,"maximum":20},
-		"name":{"type":"string","pattern":"\\S"}
+		"name":{"type":"string","pattern":"\\S","description":"The exact name of one skill to read in full. Leave it out to list every skill."}
 	},
-	"additionalProperties":false,
-	"allOf":[
-		{"not":{"required":["name","queries"]}},
-		{"not":{"required":["name","limit"]}}
-	]
+	"additionalProperties":false
 }`)
 
 var skillSearchResultSchema = json.RawMessage(`{
 	"type":"object",
 	"properties":{
-		"mode":{"type":"string","enum":["list","search","name"]},
+		"mode":{"type":"string","enum":["list","name"]},
 		"skills":{
 			"type":"array",
 			"items":{
@@ -68,11 +46,9 @@ var skillSearchResultSchema = json.RawMessage(`{
 				"required":["name","description","toolReferences"],
 				"additionalProperties":false
 			}
-		},
-		"totalCount":{"type":"integer","minimum":0},
-		"hasMore":{"type":"boolean"}
+		}
 	},
-	"required":["mode","skills","totalCount","hasMore"],
+	"required":["mode","skills"],
 	"additionalProperties":false,
 	"allOf":[
 		{
@@ -83,14 +59,12 @@ var skillSearchResultSchema = json.RawMessage(`{
 						"minItems":1,
 						"maxItems":1,
 						"items":{"required":["prompt","sourcePath","promptTruncated"]}
-					},
-					"totalCount":{"const":1},
-					"hasMore":{"const":false}
+					}
 				}
 			}
 		},
 		{
-			"if":{"properties":{"mode":{"enum":["list","search"]}},"required":["mode"]},
+			"if":{"properties":{"mode":{"const":"list"}},"required":["mode"]},
 			"then":{
 				"properties":{
 					"skills":{
@@ -111,16 +85,12 @@ var skillSearchResultSchema = json.RawMessage(`{
 }`)
 
 type skillSearchToolInput struct {
-	Queries []agentcontract.SkillSearchQuery `json:"queries"`
-	Limit   int                              `json:"limit"`
-	Name    string                           `json:"name"`
+	Name string `json:"name"`
 }
 
 type skillSearchToolOutput struct {
-	Mode       string                  `json:"mode"`
-	Skills     []skillSearchResultItem `json:"skills"`
-	TotalCount int                     `json:"totalCount"`
-	HasMore    bool                    `json:"hasMore"`
+	Mode   string                  `json:"mode"`
+	Skills []skillSearchResultItem `json:"skills"`
 }
 
 type skillSearchResultItem struct {
@@ -133,33 +103,38 @@ type skillSearchResultItem struct {
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) registerSkillSearchTool(toolRegistry *toolcontract.ToolSet, handlerContext toolHandlerContext, availableToolSet *toolcontract.ToolSet) {
-	if toolCatalogBuilder.skillRetriever == nil || toolCatalogBuilder.instructionBundleLoader == nil {
+	if toolCatalogBuilder.instructionBundleLoader == nil {
 		return
 	}
 	toolcontract.RegisterToolFunction(toolRegistry, toolcontract.ToolFunction[skillSearchToolInput, toolcontract.ToolResult]{
 		Definition: toolcontract.ToolDefinition{
 			Name:        toolcontract.SkillSearchToolName,
-			Description: "Search available Blueclaw skills by concise skill-need descriptions. Call with no queries to list available skills. Call with name to fetch one available skill by exact name and include its full instructions.",
+			Description: "Read the skills this workspace has: instructions for a kind of work. Call with no name to list every skill with what it is for. Call with a name to read that skill in full.",
 			InputSchema: skillSearchInputSchema,
 		},
-		Handler: func(toolContext context.Context, input skillSearchToolInput) (toolcontract.ToolResult, error) {
-			return toolCatalogBuilder.searchSkills(toolContext, input, handlerContext, availableToolSet)
+		Handler: func(_ context.Context, input skillSearchToolInput) (toolcontract.ToolResult, error) {
+			return toolCatalogBuilder.searchSkills(input, handlerContext, availableToolSet), nil
 		},
 		Result: toolcontract.IdentityToolResult,
 	})
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) searchSkills(toolContext context.Context, input skillSearchToolInput, handlerContext toolHandlerContext, availableToolSet *toolcontract.ToolSet) (toolcontract.ToolResult, error) {
-	availableInstructions := toolCatalogBuilder.skillRetriever.Available(agentcontract.AgentRequest{ToolSet: availableToolSet}, toolCatalogBuilder.skillsFor(handlerContext.request))
+func (toolCatalogBuilder *ToolCatalogBuilder) searchSkills(input skillSearchToolInput, handlerContext toolHandlerContext, availableToolSet *toolcontract.ToolSet) toolcontract.ToolResult {
+	reachableSkills := skillsReachableWith(availableToolSet, toolCatalogBuilder.skillsFor(handlerContext.request))
 	if strings.TrimSpace(input.Name) != "" {
-		return skillSearchNameResult(availableInstructions, input.Name), nil
+		return skillSearchNameResult(reachableSkills, input.Name)
 	}
-	if len(input.Queries) == 0 {
-		return successfulSkillSearchResult(listSkillSearchResult(availableInstructions, input.Limit)), nil
+	return successfulSkillSearchResult(listSkillSearchResult(reachableSkills))
+}
+
+func skillsReachableWith(toolSet *toolcontract.ToolSet, skillInstructions []agentcontract.SkillInstruction) []agentcontract.SkillInstruction {
+	reachableSkills := []agentcontract.SkillInstruction{}
+	for _, skillInstruction := range skillInstructions {
+		if skillInstruction.IsReachableWith(toolSet) {
+			reachableSkills = append(reachableSkills, skillInstruction)
+		}
 	}
-	retrievalResult := toolCatalogBuilder.searchSkillInstructions(toolContext, input, handlerContext, availableToolSet, availableInstructions)
-	retrievalResult = includeExactSkillNameMatches(availableInstructions, input.Queries, retrievalResult)
-	return successfulSkillSearchResult(searchSkillSearchResult(availableInstructions, retrievalResult, searchSkillResultLimit(input.Limit))), nil
+	return reachableSkills
 }
 
 func (toolCatalogBuilder *ToolCatalogBuilder) learnedSkillsFor(request ToolCatalogRequest) []learning.Skill {
@@ -228,36 +203,12 @@ func mergeLearnedSkillInstructions(installed, learned []agentcontract.SkillInstr
 	return merged
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) searchSkillInstructions(toolContext context.Context, input skillSearchToolInput, handlerContext toolHandlerContext, availableToolSet *toolcontract.ToolSet, skillInstructions []agentcontract.SkillInstruction) agentcontract.SkillRetrievalResult {
-	request := agentcontract.AgentRequest{
-		ProfileName:    handlerContext.request.ProfileName,
-		Prompt:         handlerContext.request.Prompt,
-		VisibleContext: handlerContext.request.VisibleContext,
-		RequesterIdentity: agentcontract.RequesterIdentity{
-			RequesterPersonID: handlerContext.request.RequesterPersonID,
-			RequesterName:     handlerContext.request.RequesterName,
-		},
-		ToolSet: availableToolSet,
-	}
-	querySet := agentcontract.SkillSearchQuerySet{Queries: append([]agentcontract.SkillSearchQuery{}, input.Queries...)}
-	return toolCatalogBuilder.skillRetriever.Search(toolContext, request, skillInstructions, querySet, maximumSkillSearchResultCount)
-}
-
-func listSkillSearchResult(skillInstructions []agentcontract.SkillInstruction, requestedLimit int) skillSearchToolOutput {
-	limit := requestedLimit
-	if limit == 0 || limit > maximumSkillSearchListCount {
-		limit = maximumSkillSearchListCount
-	}
-	items := make([]skillSearchResultItem, 0, min(limit, len(skillInstructions)))
-	for _, skillInstruction := range skillInstructions[:min(limit, len(skillInstructions))] {
+func listSkillSearchResult(skillInstructions []agentcontract.SkillInstruction) skillSearchToolOutput {
+	items := make([]skillSearchResultItem, 0, len(skillInstructions))
+	for _, skillInstruction := range skillInstructions {
 		items = append(items, publicSkillSearchItem(skillInstruction))
 	}
-	return skillSearchToolOutput{
-		Mode:       skillSearchModeList,
-		Skills:     items,
-		TotalCount: len(skillInstructions),
-		HasMore:    len(skillInstructions) > len(items),
-	}
+	return skillSearchToolOutput{Mode: skillSearchModeList, Skills: items}
 }
 
 func skillSearchNameResult(skillInstructions []agentcontract.SkillInstruction, name string) toolcontract.ToolResult {
@@ -270,39 +221,7 @@ func skillSearchNameResult(skillInstructions []agentcontract.SkillInstruction, n
 	item.Prompt = prompt
 	item.SourcePath = stableSkillSourcePath(skillInstruction)
 	item.PromptTruncated = booleanPointer(isTruncated)
-	return successfulSkillSearchResult(skillSearchToolOutput{
-		Mode:       skillSearchModeName,
-		Skills:     []skillSearchResultItem{item},
-		TotalCount: 1,
-	})
-}
-
-func searchSkillSearchResult(skillInstructions []agentcontract.SkillInstruction, retrievalResult agentcontract.SkillRetrievalResult, limit int) skillSearchToolOutput {
-	boundedCandidates := retrievalResult.SelectedCandidates[:min(maximumSkillSearchResultCount, len(retrievalResult.SelectedCandidates))]
-	items := make([]skillSearchResultItem, 0, min(limit, len(boundedCandidates)))
-	seenNames := map[string]bool{}
-	totalCount := 0
-	for _, candidate := range boundedCandidates {
-		skillInstruction, isFound := findSkillInstructionByName(skillInstructions, candidate.Name)
-		if !isFound {
-			continue
-		}
-		normalizedName := strings.ToLower(strings.TrimSpace(skillInstruction.Name))
-		if seenNames[normalizedName] {
-			continue
-		}
-		seenNames[normalizedName] = true
-		totalCount++
-		if len(items) < limit {
-			items = append(items, publicSkillSearchItem(skillInstruction))
-		}
-	}
-	return skillSearchToolOutput{
-		Mode:       skillSearchModeSearch,
-		Skills:     items,
-		TotalCount: totalCount,
-		HasMore:    totalCount > len(items),
-	}
+	return successfulSkillSearchResult(skillSearchToolOutput{Mode: skillSearchModeName, Skills: []skillSearchResultItem{item}})
 }
 
 func publicSkillSearchItem(skillInstruction agentcontract.SkillInstruction) skillSearchResultItem {
@@ -325,33 +244,6 @@ func normalizedSkillToolReferences(toolReferences []string) []string {
 		normalizedReferences = append(normalizedReferences, normalizedReference)
 	}
 	return normalizedReferences
-}
-
-func includeExactSkillNameMatches(skillInstructions []agentcontract.SkillInstruction, queries []agentcontract.SkillSearchQuery, retrievalResult agentcontract.SkillRetrievalResult) agentcontract.SkillRetrievalResult {
-	for _, query := range queries {
-		skillInstruction, isFound := findSkillInstructionByName(skillInstructions, query.Description)
-		if !isFound {
-			continue
-		}
-		retrievalResult.SelectedCandidates = prependSkillCandidate(retrievalResult.SelectedCandidates, agentcontract.SkillCandidate{
-			Name:   skillInstruction.Name,
-			Score:  1,
-			Reason: "exact_name_match",
-			Source: skillInstruction.Source,
-		})
-	}
-	return retrievalResult
-}
-
-func prependSkillCandidate(candidates []agentcontract.SkillCandidate, candidate agentcontract.SkillCandidate) []agentcontract.SkillCandidate {
-	result := []agentcontract.SkillCandidate{candidate}
-	for _, existingCandidate := range candidates {
-		if strings.EqualFold(strings.TrimSpace(existingCandidate.Name), strings.TrimSpace(candidate.Name)) {
-			continue
-		}
-		result = append(result, existingCandidate)
-	}
-	return result
 }
 
 func findSkillInstructionByName(skillInstructions []agentcontract.SkillInstruction, name string) (agentcontract.SkillInstruction, bool) {
@@ -397,13 +289,6 @@ func stableSkillSourcePath(skillInstruction agentcontract.SkillInstruction) stri
 func isPluginSkillSourcePath(sourcePath string) bool {
 	pluginSkillRootPath := PluginSkillRootPath()
 	return pluginSkillRootPath != "" && strings.HasPrefix(filepath.Clean(sourcePath), filepath.Clean(pluginSkillRootPath)+string(filepath.Separator))
-}
-
-func searchSkillResultLimit(requestedLimit int) int {
-	if requestedLimit <= 0 {
-		return defaultSkillSearchResultCount
-	}
-	return min(requestedLimit, maximumSkillSearchResultCount)
 }
 
 func successfulSkillSearchResult(output skillSearchToolOutput) toolcontract.ToolResult {

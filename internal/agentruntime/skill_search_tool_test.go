@@ -12,49 +12,7 @@ import (
 	"github.com/yeomyeonggeori/blueprotocol/toolcontract"
 )
 
-type recordingSkillSearchRetriever struct {
-	instructions []agentcontract.SkillInstruction
-	limit        int
-	candidates   []agentcontract.SkillCandidate
-}
-
-func (retriever *recordingSkillSearchRetriever) Available(request agentcontract.AgentRequest, skillInstructions []agentcontract.SkillInstruction) []agentcontract.SkillInstruction {
-	availableInstructions := []agentcontract.SkillInstruction{}
-	for _, skillInstruction := range skillInstructions {
-		if !skillInstructionToolReferencesAreReachable(request, skillInstruction) {
-			continue
-		}
-		availableInstructions = append(availableInstructions, skillInstruction)
-	}
-	return availableInstructions
-}
-
-func skillInstructionToolReferencesAreReachable(request agentcontract.AgentRequest, skillInstruction agentcontract.SkillInstruction) bool {
-	for _, toolReference := range skillInstruction.ToolReferences {
-		if !request.ToolSet.IsAllowed(toolReference) && !request.ToolSet.CanExpose(toolReference) {
-			return false
-		}
-	}
-	return true
-}
-
-func (retriever *recordingSkillSearchRetriever) Retrieve(context.Context, agentcontract.AgentRequest, []agentcontract.SkillInstruction, int) agentcontract.SkillRetrievalResult {
-	return agentcontract.SkillRetrievalResult{}
-}
-
-func (retriever *recordingSkillSearchRetriever) Search(_ context.Context, _ agentcontract.AgentRequest, instructions []agentcontract.SkillInstruction, _ agentcontract.SkillSearchQuerySet, limit int) agentcontract.SkillRetrievalResult {
-	retriever.instructions = append([]agentcontract.SkillInstruction{}, instructions...)
-	retriever.limit = limit
-	return agentcontract.SkillRetrievalResult{
-		CandidateCount:     len(retriever.candidates),
-		SelectedCandidates: append([]agentcontract.SkillCandidate{}, retriever.candidates...),
-	}
-}
-
-func (retriever *recordingSkillSearchRetriever) Refresh(context.Context, []agentcontract.SkillInstruction) {
-}
-
-func TestSkillSearchListModeIsBoundedAndStructured(t *testing.T) {
+func TestSkillSearchListsEverySkillWithoutItsBody(t *testing.T) {
 	instructions := make([]agentcontract.SkillInstruction, 0, 25)
 	for index := 0; index < 25; index++ {
 		instructions = append(instructions, agentcontract.SkillInstruction{
@@ -62,12 +20,12 @@ func TestSkillSearchListModeIsBoundedAndStructured(t *testing.T) {
 			Description: fmt.Sprintf("Skill %02d", index),
 		})
 	}
-	toolSet := canonicalSkillSearchToolSet(&recordingSkillSearchRetriever{}, instructions)
+	toolSet := canonicalSkillSearchToolSet(instructions)
 
 	result := invokeSkillSearch(t, toolSet, json.RawMessage(`{}`))
 
-	if result.Mode != skillSearchModeList || len(result.Skills) != 20 || result.TotalCount != 25 || !result.HasMore {
-		t.Fatalf("expected bounded list result, got %+v", result)
+	if result.Mode != skillSearchModeList || len(result.Skills) != len(instructions) {
+		t.Fatalf("a skill missing from the list is one nobody can find, got %+v", result)
 	}
 	for _, skill := range result.Skills {
 		if skill.ToolReferences == nil {
@@ -79,51 +37,9 @@ func TestSkillSearchListModeIsBoundedAndStructured(t *testing.T) {
 	}
 }
 
-func TestSkillSearchSearchModeCapsRetrieverAndPublicResults(t *testing.T) {
-	instructions := make([]agentcontract.SkillInstruction, 0, 10)
-	candidates := make([]agentcontract.SkillCandidate, 0, 10)
-	for index := 0; index < 10; index++ {
-		name := fmt.Sprintf("skill-%02d", index)
-		instructions = append(instructions, agentcontract.SkillInstruction{Name: name, Description: name})
-		candidates = append(candidates, agentcontract.SkillCandidate{Name: name, Score: float64(10 - index)})
-	}
-	retriever := &recordingSkillSearchRetriever{candidates: candidates}
-	toolSet := canonicalSkillSearchToolSet(retriever, instructions)
-
-	result := invokeSkillSearch(t, toolSet, json.RawMessage(`{"queries":[{"description":"Find a useful skill"}],"limit":20}`))
-
-	if retriever.limit != 8 || len(result.Skills) != 8 {
-		t.Fatalf("expected search bound of eight, retrieverLimit=%d result=%+v", retriever.limit, result)
-	}
-	if result.Mode != skillSearchModeSearch || result.TotalCount != 8 || result.HasMore {
-		t.Fatalf("expected structured search pagination, got %+v", result)
-	}
-	document := decodeSkillSearchDocument(t, result)
-	firstSkill := document["skills"].([]any)[0].(map[string]any)
-	assertExactKeys(t, firstSkill, "name", "description", "toolReferences")
-}
-
-func TestSkillSearchSearchModeSlicesBoundedMatchesByRequestedLimit(t *testing.T) {
-	instructions := make([]agentcontract.SkillInstruction, 0, 10)
-	candidates := make([]agentcontract.SkillCandidate, 0, 10)
-	for index := 0; index < 10; index++ {
-		name := fmt.Sprintf("skill-%02d", index)
-		instructions = append(instructions, agentcontract.SkillInstruction{Name: name, Description: name})
-		candidates = append(candidates, agentcontract.SkillCandidate{Name: name, Score: float64(10 - index)})
-	}
-	retriever := &recordingSkillSearchRetriever{candidates: candidates}
-	toolSet := canonicalSkillSearchToolSet(retriever, instructions)
-
-	result := invokeSkillSearch(t, toolSet, json.RawMessage(`{"queries":[{"description":"Find a useful skill"}],"limit":2}`))
-
-	if retriever.limit != 8 || result.TotalCount != 8 || len(result.Skills) != 2 || !result.HasMore {
-		t.Fatalf("expected two of eight bounded matches, retrieverLimit=%d result=%+v", retriever.limit, result)
-	}
-}
-
 func TestSkillSearchNameModeReturnsCanonicalPromptMetadata(t *testing.T) {
 	longPrompt := strings.Repeat("a", maximumSkillSearchPromptLength+1)
-	toolSet := canonicalSkillSearchToolSet(&recordingSkillSearchRetriever{}, []agentcontract.SkillInstruction{{
+	toolSet := canonicalSkillSearchToolSet([]agentcontract.SkillInstruction{{
 		Name:           "office",
 		Description:    "Create office documents.",
 		Prompt:         longPrompt,
@@ -133,7 +49,7 @@ func TestSkillSearchNameModeReturnsCanonicalPromptMetadata(t *testing.T) {
 
 	result := invokeSkillSearch(t, toolSet, json.RawMessage(`{"name":"OFFICE"}`))
 
-	if result.Mode != skillSearchModeName || len(result.Skills) != 1 || result.TotalCount != 1 || result.HasMore {
+	if result.Mode != skillSearchModeName || len(result.Skills) != 1 {
 		t.Fatalf("expected one exact case-insensitive name result, got %+v", result)
 	}
 	skill := result.Skills[0]
@@ -151,7 +67,7 @@ func TestSkillSearchNameModeReturnsCanonicalPromptMetadata(t *testing.T) {
 func TestSkillSearchNameModeGivesAPluginSkillItsOwnPath(t *testing.T) {
 	t.Setenv("BLUECLAW_PLUGIN_SKILLS_PATH", "/opt/internkim/plugins")
 	pluginSkillPath := "/opt/internkim/plugins/scheduling-kit/skills/meeting-link/SKILL.md"
-	toolSet := canonicalSkillSearchToolSet(&recordingSkillSearchRetriever{}, []agentcontract.SkillInstruction{{
+	toolSet := canonicalSkillSearchToolSet([]agentcontract.SkillInstruction{{
 		Name:        "scheduling-kit:meeting-link",
 		Description: "Shares a video meeting link.",
 		Prompt:      "Plugin body.",
@@ -166,10 +82,9 @@ func TestSkillSearchNameModeGivesAPluginSkillItsOwnPath(t *testing.T) {
 }
 
 func TestSkillSearchLoadsOnlyCurrentRequestersLearnedSkills(t *testing.T) {
-	retriever := &recordingSkillSearchRetriever{}
 	var requestedAudience string
 	toolCatalogBuilder := NewToolCatalogBuilder()
-	toolCatalogBuilder.UseSkillSearch(retriever, func() agentcontract.InstructionBundle {
+	toolCatalogBuilder.UseInstructionBundleLoader(func() agentcontract.InstructionBundle {
 		return agentcontract.InstructionBundle{Skills: []agentcontract.SkillInstruction{{Name: "installed", Description: "Installed skill", Prompt: "Installed instructions."}}}
 	})
 	toolCatalogBuilder.UseLearnedSkillLoader(func(audience string) []learning.Skill {
@@ -190,29 +105,25 @@ func TestSkillSearchLoadsOnlyCurrentRequestersLearnedSkills(t *testing.T) {
 	if result.Skills[0].Prompt != "Version two instructions." || result.Skills[0].SourcePath != "learned://person:person-1/learned-procedure/SKILL.md" {
 		t.Fatalf("unexpected learned skill result: %+v", result.Skills)
 	}
-	if _, isFound := findSkillInstructionByName(retriever.instructions, "person-2-secret"); isFound {
-		t.Fatal("another person's learned skill was exposed")
+	for _, listed := range invokeSkillSearch(t, toolSet, json.RawMessage(`{}`)).Skills {
+		if listed.Name == "learned/person-2-secret" {
+			t.Fatal("another person's learned skill was exposed")
+		}
 	}
 	if unrehearsed, _ := toolSet.Invoke(context.Background(), toolcontract.ToolInvocation{ToolName: toolcontract.SkillSearchToolName, Input: json.RawMessage(`{"name":"learned/never-rehearsed"}`)}); !unrehearsed.Failed() {
 		t.Fatal("a learned skill that never passed a rehearsal was offered through skill_search")
 	}
 }
 
-func TestSkillSearchRejectsConflictingAndMalformedInputs(t *testing.T) {
+func TestSkillSearchRejectsMalformedInputs(t *testing.T) {
 	testCases := []json.RawMessage{
-		json.RawMessage(`{"name":"mail","queries":[]}`),
-		json.RawMessage(`{"name":"mail","limit":1}`),
 		json.RawMessage(`{"name":"   "}`),
-		json.RawMessage(`{"queries":[{"description":"   "}]}`),
-		json.RawMessage(`{"queries":[{"description":"one"},{"description":"two"},{"description":"three"},{"description":"four"},{"description":"five"},{"description":"six"}]}`),
-		json.RawMessage(`{"queries":[{"description":"mail","extra":true}]}`),
-		json.RawMessage(`{"limit":0}`),
-		json.RawMessage(`{"limit":21}`),
-		json.RawMessage(`{"unknown":true}`),
+		json.RawMessage(`{"name":"mail","limit":1}`),
+		json.RawMessage(`{"queries":[{"description":"mail"}]}`),
 	}
 	for _, input := range testCases {
 		t.Run(string(input), func(t *testing.T) {
-			toolSet := canonicalSkillSearchToolSet(&recordingSkillSearchRetriever{}, nil)
+			toolSet := canonicalSkillSearchToolSet(nil)
 
 			result, errorValue := toolSet.Invoke(context.Background(), toolcontract.ToolInvocation{
 				ToolName: toolcontract.SkillSearchToolName,
@@ -234,23 +145,11 @@ func TestSkillSearchFiltersUnavailableToolReferencesBeforeEveryMode(t *testing.T
 		{Name: "available", Description: "Available skill.", ToolReferences: []string{"read"}},
 		{Name: "unavailable", Description: "Unavailable skill.", ToolReferences: []string{"missing.tool"}},
 	}
-	retriever := &recordingSkillSearchRetriever{candidates: []agentcontract.SkillCandidate{
-		{Name: "unavailable", Score: 1},
-		{Name: "available", Score: 0.5},
-	}}
-	toolSet := canonicalSkillSearchToolSet(retriever, instructions)
+	toolSet := canonicalSkillSearchToolSet(instructions)
 
 	listResult := invokeSkillSearch(t, toolSet, json.RawMessage(`{}`))
 	if len(listResult.Skills) != 1 || listResult.Skills[0].Name != "available" {
 		t.Fatalf("expected unavailable skill filtered from list, got %+v", listResult)
-	}
-
-	searchResult := invokeSkillSearch(t, toolSet, json.RawMessage(`{"queries":[{"description":"unavailable"}]}`))
-	if len(retriever.instructions) != 1 || retriever.instructions[0].Name != "available" {
-		t.Fatalf("expected retriever to receive one filtered catalog, got %+v", retriever.instructions)
-	}
-	if len(searchResult.Skills) != 1 || searchResult.Skills[0].Name != "available" {
-		t.Fatalf("expected unavailable candidate and exact injection blocked, got %+v", searchResult)
 	}
 
 	result, errorValue := toolSet.Invoke(context.Background(), toolcontract.ToolInvocation{
@@ -266,7 +165,7 @@ func TestSkillSearchFiltersUnavailableToolReferencesBeforeEveryMode(t *testing.T
 }
 
 func TestSkillSearchNameModeRejectsCaseInsensitiveNameCollision(t *testing.T) {
-	toolSet := canonicalSkillSearchToolSet(&recordingSkillSearchRetriever{}, []agentcontract.SkillInstruction{
+	toolSet := canonicalSkillSearchToolSet([]agentcontract.SkillInstruction{
 		{Name: "mail", Description: "First."},
 		{Name: "MAIL", Description: "Second."},
 	})
@@ -286,9 +185,9 @@ func TestSkillSearchNameModeRejectsCaseInsensitiveNameCollision(t *testing.T) {
 
 func TestSkillSearchResultContractRejectsMalformedOutput(t *testing.T) {
 	testCases := []json.RawMessage{
-		json.RawMessage(`{"mode":"list","skills":null,"totalCount":0,"hasMore":false}`),
-		json.RawMessage(`{"mode":"name","skills":[{"name":"mail","description":"Mail","toolReferences":[]}],"totalCount":1,"hasMore":false}`),
-		json.RawMessage(`{"mode":"search","skills":[{"name":"mail","description":"Mail","toolReferences":[],"prompt":"private"}],"totalCount":1,"hasMore":false}`),
+		json.RawMessage(`{"mode":"list","skills":null}`),
+		json.RawMessage(`{"mode":"name","skills":[{"name":"mail","description":"Mail","toolReferences":[]}]}`),
+		json.RawMessage(`{"mode":"list","skills":[{"name":"mail","description":"Mail","toolReferences":[],"prompt":"private"}]}`),
 	}
 	for _, document := range testCases {
 		t.Run(string(document), func(t *testing.T) {
@@ -320,9 +219,9 @@ func TestSkillSearchResultContractRejectsMalformedOutput(t *testing.T) {
 	}
 }
 
-func canonicalSkillSearchToolSet(retriever agentcontract.SkillRetriever, instructions []agentcontract.SkillInstruction) *toolcontract.ToolSet {
+func canonicalSkillSearchToolSet(instructions []agentcontract.SkillInstruction) *toolcontract.ToolSet {
 	toolCatalogBuilder := NewToolCatalogBuilder()
-	toolCatalogBuilder.UseSkillSearch(retriever, func() agentcontract.InstructionBundle {
+	toolCatalogBuilder.UseInstructionBundleLoader(func() agentcontract.InstructionBundle {
 		return agentcontract.InstructionBundle{Skills: instructions}
 	})
 	return toolCatalogBuilder.BuildToolSet(ToolCatalogRequest{ProfileName: "default"})
@@ -345,17 +244,4 @@ func invokeSkillSearch(t *testing.T, toolSet *toolcontract.ToolSet, input json.R
 		t.Fatal(errorValue)
 	}
 	return output
-}
-
-func decodeSkillSearchDocument(t *testing.T, output skillSearchToolOutput) map[string]any {
-	t.Helper()
-	document, errorValue := json.Marshal(output)
-	if errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	var decoded map[string]any
-	if errorValue := json.Unmarshal(document, &decoded); errorValue != nil {
-		t.Fatal(errorValue)
-	}
-	return decoded
 }

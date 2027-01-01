@@ -57,12 +57,11 @@ func newToolCatalogBuilder(runtimeConfiguration config.RuntimeConfiguration, ker
 	})
 	warmCapabilityRegistry(kernel.capabilityRegistry)
 	toolCatalogBuilder.UseAllowedToolNamesByProfile(deriveAllowedToolNamesByProfile(runtimeConfiguration), agentruntime.AlwaysAllowedToolNames())
-	toolCatalogBuilder.UseSkillSearch(kernel.skillRetriever, kernel.instructionBundleLoader)
+	toolCatalogBuilder.UseInstructionBundleLoader(kernel.instructionBundleLoader)
 	toolCatalogBuilder.UseTerminalService(kernel.terminalService)
 	toolCatalogBuilder.UseTaskRunService(services.taskRunService)
 	toolCatalogBuilder.UseTaskArtifactService(services.taskArtifactService)
 	toolCatalogBuilder.UseWorkspaceRootPath(runtimeConfiguration.Terminal.WorkspaceRootPath)
-	toolCatalogBuilder.UseSkillChangeHandler(kernel.refreshSkillIndex)
 	toolCatalogBuilder.UseScriptHost(kernel.toolCatalog.scriptHost, scriptHostURL(runtimeConfiguration))
 	toolCatalogBuilder.UseScriptModels(kernel.decisionModel, kernel.taskTierLanguageModels.Medium)
 	if memoryComponents.stores != nil {

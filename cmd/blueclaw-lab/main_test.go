@@ -29,31 +29,6 @@ import (
 
 const fakeDecisionsPath = "/decisions"
 
-func TestValidateStrictEmbeddingRetrievalRequiresReadyEmbeddingMode(t *testing.T) {
-	validResult := e2e.VirtualSessionResult{TurnResults: []e2e.VirtualTurnResult{{Events: []task.TaskEvent{
-		{Name: "agent.instructions_loaded", Body: `{"retrievalMode":"embedding","indexStatus":"ready"}`},
-		{Name: "agent.instructions_loaded", Body: `{"retrievalMode":"direct","indexStatus":"bypassed"}`},
-		{Name: "agent.instructions_loaded", Body: `{"retrievalMode":"structured_query","indexStatus":"empty_query"}`},
-	}}}}
-	if errorValue := validateStrictEmbeddingRetrieval(validResult); errorValue != nil {
-		t.Fatalf("expected ready embedding retrieval, got %v", errorValue)
-	}
-	fallbackResult := e2e.VirtualSessionResult{TurnResults: []e2e.VirtualTurnResult{{Events: []task.TaskEvent{{
-		Name: "agent.instructions_loaded",
-		Body: `{"retrievalMode":"bm25_fallback","indexStatus":"query_failed"}`,
-	}}}}}
-	if errorValue := validateStrictEmbeddingRetrieval(fallbackResult); errorValue == nil {
-		t.Fatal("expected BM25 fallback to fail strict live embedding verification")
-	}
-	directOnlyResult := e2e.VirtualSessionResult{TurnResults: []e2e.VirtualTurnResult{{Events: []task.TaskEvent{{
-		Name: "agent.instructions_loaded",
-		Body: `{"retrievalMode":"direct","indexStatus":"bypassed"}`,
-	}}}}}
-	if errorValue := validateStrictEmbeddingRetrieval(directOnlyResult); errorValue == nil {
-		t.Fatal("expected direct-only retrieval to fail strict live embedding verification")
-	}
-}
-
 func TestBuildVirtualTurnMetricsRecordsEfficiencyWithoutThresholds(t *testing.T) {
 	turnResult := e2e.VirtualTurnResult{
 		TaskRunID: "task-1",
@@ -253,8 +228,6 @@ func schemaNameForToolName(toolName string) string {
 
 func fakeModelContentForSchema(schemaName string) string {
 	switch schemaName {
-	case "bluecollar_skill_search_queries":
-		return `{"queries":[]}`
 	case "bluecollar_turn_router":
 		return `{"route":"answer_question","classification":"quick_reply","taskShape":"immediate_reply","level":"xlow","requestedOutputFormats":null,"requiredEvidence":[],"initialToolNames":[],"responseLanguage":"ko","reason":"fake live router","userFacingReply":"","priorTaskReference":"none"}`
 	case "bluecollar_agent_turn_action":

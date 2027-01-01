@@ -35,7 +35,7 @@ func TestSelectedExternalHarnessPublishesTheRequesterCatalogAtTheRoutedEndpoint(
 	if errorValue != nil {
 		t.Fatalf("expected the configured external harness: %v", errorValue)
 	}
-	if harness, _ := selectedFactory(harnessdriver.Dependencies{}); harness == nil {
+	if harness := selectedFactory(harnessdriver.Dependencies{}); harness == nil {
 		t.Fatal("expected a harness")
 	}
 

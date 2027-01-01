@@ -17,7 +17,6 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/acpharness"
 	"github.com/yeomyeonggeori/blueclaw/internal/defaultharness"
 	"github.com/yeomyeonggeori/blueclaw/internal/harnessdriver"
-	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
 )
 
 const (
@@ -182,7 +181,7 @@ func buildBluecollarACP(t *testing.T) string {
 
 func externalProcessFactory(t *testing.T, binaryPath string) harnessdriver.Factory {
 	t.Helper()
-	processFor := func(dependencies harnessdriver.Dependencies, _ agentcontract.SkillRetriever) acpharness.AgentProcess {
+	processFor := func(dependencies harnessdriver.Dependencies) acpharness.AgentProcess {
 		endpoint := scenarioModelEndpoint{languageModel: dependencies.TaskTierLanguageModels.Low, decisionModel: dependencies.DecisionModel}
 		server := httptest.NewServer(endpoint.handler())
 		t.Cleanup(server.Close)
