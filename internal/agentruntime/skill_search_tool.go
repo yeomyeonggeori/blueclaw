@@ -19,10 +19,12 @@ const (
 	skillSearchModeName = "name"
 )
 
+const maximumSkillListByteCount = 30000
+
 var skillSearchInputSchema = json.RawMessage(`{
 	"type":"object",
 	"properties":{
-		"name":{"type":"string","pattern":"\\S","description":"The exact name of one skill to read in full. Leave it out to list every skill."}
+		"name":{"type":"string","pattern":"\\S","description":"The exact name of one skill to read in full. Leave it out to list the skills."}
 	},
 	"additionalProperties":false
 }`)
@@ -31,6 +33,7 @@ var skillSearchResultSchema = json.RawMessage(`{
 	"type":"object",
 	"properties":{
 		"mode":{"type":"string","enum":["list","name"]},
+		"omittedSkillCount":{"type":"integer","minimum":1},
 		"skills":{
 			"type":"array",
 			"items":{
@@ -89,8 +92,9 @@ type skillSearchToolInput struct {
 }
 
 type skillSearchToolOutput struct {
-	Mode   string                  `json:"mode"`
-	Skills []skillSearchResultItem `json:"skills"`
+	Mode              string                  `json:"mode"`
+	Skills            []skillSearchResultItem `json:"skills"`
+	OmittedSkillCount int                     `json:"omittedSkillCount,omitempty"`
 }
 
 type skillSearchResultItem struct {
@@ -109,7 +113,7 @@ func (toolCatalogBuilder *ToolCatalogBuilder) registerSkillSearchTool(toolRegist
 	toolcontract.RegisterToolFunction(toolRegistry, toolcontract.ToolFunction[skillSearchToolInput, toolcontract.ToolResult]{
 		Definition: toolcontract.ToolDefinition{
 			Name:        toolcontract.SkillSearchToolName,
-			Description: "Read the skills this workspace has: instructions for a kind of work. Call with no name to list every skill with what it is for. Call with a name to read that skill in full.",
+			Description: "Read the skills this workspace has: instructions for a kind of work. Call with no name to list the skills with what each is for; omittedSkillCount says how many more there are than one list holds, and equip finds the one a need calls for among all of them. Call with a name to read that skill in full.",
 			InputSchema: skillSearchInputSchema,
 		},
 		Handler: func(_ context.Context, input skillSearchToolInput) (toolcontract.ToolResult, error) {
@@ -188,27 +192,35 @@ func learnedSkillInstructions(skills []learning.Skill) []agentcontract.SkillInst
 
 func mergeLearnedSkillInstructions(installed, learned []agentcontract.SkillInstruction) []agentcontract.SkillInstruction {
 	merged := append([]agentcontract.SkillInstruction{}, installed...)
+	isMerged := map[string]bool{}
+	for _, installedInstruction := range installed {
+		isMerged[foldedSkillName(installedInstruction)] = true
+	}
 	for _, learnedInstruction := range learned {
-		found := false
-		for _, installedInstruction := range merged {
-			if strings.EqualFold(strings.TrimSpace(installedInstruction.Name), strings.TrimSpace(learnedInstruction.Name)) {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if name := foldedSkillName(learnedInstruction); !isMerged[name] {
+			isMerged[name] = true
 			merged = append(merged, learnedInstruction)
 		}
 	}
 	return merged
 }
 
+func foldedSkillName(skillInstruction agentcontract.SkillInstruction) string {
+	return strings.ToLower(strings.TrimSpace(skillInstruction.Name))
+}
+
 func listSkillSearchResult(skillInstructions []agentcontract.SkillInstruction) skillSearchToolOutput {
-	items := make([]skillSearchResultItem, 0, len(skillInstructions))
+	items := []skillSearchResultItem{}
+	byteCount := 0
 	for _, skillInstruction := range skillInstructions {
-		items = append(items, publicSkillSearchItem(skillInstruction))
+		item := publicSkillSearchItem(skillInstruction)
+		byteCount += len(MarshalBody(item))
+		if byteCount > maximumSkillListByteCount {
+			break
+		}
+		items = append(items, item)
 	}
-	return skillSearchToolOutput{Mode: skillSearchModeList, Skills: items}
+	return skillSearchToolOutput{Mode: skillSearchModeList, Skills: items, OmittedSkillCount: len(skillInstructions) - len(items)}
 }
 
 func skillSearchNameResult(skillInstructions []agentcontract.SkillInstruction, name string) toolcontract.ToolResult {

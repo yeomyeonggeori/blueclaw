@@ -1,7 +1,6 @@
 package agentruntime
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
@@ -25,11 +24,11 @@ func (toolCatalogBuilder *ToolCatalogBuilder) installedSkillsFor(request ToolCat
 	if toolCatalogBuilder.instructionBundleLoader == nil {
 		return nil
 	}
-	offeredToolNames := toolCatalogBuilder.offeredToolNames(request)
+	isOffered := toolCatalogBuilder.offeredToolNames(request)
 	followableSkills := []agentcontract.SkillInstruction{}
 	missingToolNamesBySkill := map[string][]string{}
 	for _, skillInstruction := range toolCatalogBuilder.instructionBundleLoader().Skills {
-		missingToolNames := toolNamesNotOffered(skillInstruction.ToolReferences, offeredToolNames)
+		missingToolNames := toolNamesNotOffered(skillInstruction.ToolReferences, isOffered)
 		if len(missingToolNames) > 0 {
 			missingToolNamesBySkill[skillInstruction.Name] = missingToolNames
 			continue
@@ -40,22 +39,25 @@ func (toolCatalogBuilder *ToolCatalogBuilder) installedSkillsFor(request ToolCat
 	return followableSkills
 }
 
-func (toolCatalogBuilder *ToolCatalogBuilder) offeredToolNames(request ToolCatalogRequest) []string {
-	offeredToolNames := append(KernelToolNames(), LocalToolNames()...)
+func (toolCatalogBuilder *ToolCatalogBuilder) offeredToolNames(request ToolCatalogRequest) map[string]bool {
+	isOffered := map[string]bool{}
+	for _, toolName := range append(KernelToolNames(), LocalToolNames()...) {
+		isOffered[toolName] = true
+	}
 	descriptors := append(toolCatalogBuilder.capabilityToolDefinitions(), toolCatalogBuilder.discoveredRecordTools(request)...)
 	for _, catalog := range request.ExternalCatalogs {
 		descriptors = append(descriptors, toolCatalogBuilder.discoveredExternalTools(request, catalog)...)
 	}
 	for _, descriptor := range descriptors {
-		offeredToolNames = append(offeredToolNames, modelNameOf(descriptor))
+		isOffered[modelNameOf(descriptor)] = true
 	}
-	return offeredToolNames
+	return isOffered
 }
 
-func toolNamesNotOffered(toolNames []string, offeredToolNames []string) []string {
+func toolNamesNotOffered(toolNames []string, isOffered map[string]bool) []string {
 	missingToolNames := []string{}
 	for _, toolName := range toolNames {
-		if trimmedToolName := strings.TrimSpace(toolName); trimmedToolName != "" && !slices.Contains(offeredToolNames, trimmedToolName) {
+		if trimmedToolName := strings.TrimSpace(toolName); trimmedToolName != "" && !isOffered[trimmedToolName] {
 			missingToolNames = append(missingToolNames, trimmedToolName)
 		}
 	}

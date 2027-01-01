@@ -11,11 +11,11 @@ catalog, so they appear here as one row with no description.
 |---|---:|---|
 | `(named by the device catalog)` | 0 | `capability_tools.go` |
 | `AskInputToolName` | 382 | `ask_tools.go` |
-| `EquipToolName` | 245 | `equip_tool.go` |
+| `EquipToolName` | 315 | `equip_tool.go` |
 | `FileDeliverToolName` | 150 | `file_tools.go` |
 | `PlanToolName` | 472 | `plan_tool.go` |
 | `ReadToolName` | 294 | `file_tools.go` |
-| `SkillSearchToolName` | 172 | `skill_search_tool.go` |
+| `SkillSearchToolName` | 301 | `skill_search_tool.go` |
 | `bash` | 47 | `shell_tools.go` |
 | `conversation_history` | 85 | `tool_catalog.go` |
 | `edit` | 331 | `file_tools.go` |
@@ -29,4 +29,4 @@ catalog, so they appear here as one row with no description.
 | `skill_remove` | 67 | `skill_management.go` |
 | `write` | 239 | `file_tools.go` |
 
-19 tools, 4537 bytes of description in total.
+19 tools, 4736 bytes of description in total.

@@ -76,12 +76,11 @@ func (fixture toolResultFixture) agentRunThatReadTheMail(personID string) agentc
 		`{"action":"reply","final":true,"message":"메모로 남겼습니다.","goalStatus":"satisfied","goalSatisfied":true}`,
 	}}})
 	startTask := turnclassification.TurnDecision{
-		Route:             agentcontract.TurnRouteStartTask,
-		Classification:    agentcontract.IntakeClassificationBoundedTask,
-		TaskShape:         agentcontract.TaskShapeMaintenanceTask,
-		TaskLevel:         agentcontract.TaskLevelLow,
-		InitialToolNames:  []string{"gmail__search_threads", "note_create"},
-		ExpectedToolCount: agentcontract.ExpectedToolCountSeveral,
+		Route:            agentcontract.TurnRouteStartTask,
+		Classification:   agentcontract.IntakeClassificationBoundedTask,
+		TaskShape:        agentcontract.TaskShapeMaintenanceTask,
+		TaskLevel:        agentcontract.TaskLevelLow,
+		InitialToolNames: []string{"gmail__search_threads", "note_create"},
 	}
 	result, errorValue := kernel.RunPlannedTurn(context.Background(), agentcontract.AgentTurnRequest{
 		RequesterIdentity: agentcontract.RequesterIdentity{RequesterPersonID: personID},

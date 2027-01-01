@@ -15,12 +15,12 @@ import (
 type ProcessFor func(dependencies harnessdriver.Dependencies) acpharness.AgentProcess
 
 func NewFactory(toolCatalogPublisher acpharness.ToolCatalogPublisher) harnessdriver.Factory {
-	return NewFactoryOverProcess(inProcessAgent)(toolCatalogPublisher)
+	return factoryOver(inProcessAgent, toolCatalogPublisher, withoutSkills)
 }
 
 func NewFactoryOverProcess(processFor ProcessFor) harnessdriver.ACPFactory {
 	return func(toolCatalogPublisher acpharness.ToolCatalogPublisher) harnessdriver.Factory {
-		return factoryOver(processFor, toolCatalogPublisher)
+		return factoryOver(processFor, toolCatalogPublisher, withSkillsOffered)
 	}
 }
 
@@ -28,12 +28,12 @@ func inProcessAgent(dependencies harnessdriver.Dependencies) acpharness.AgentPro
 	return agentProcess{dependencies: dependencies}
 }
 
-func factoryOver(processFor ProcessFor, toolCatalogPublisher acpharness.ToolCatalogPublisher) harnessdriver.Factory {
+func factoryOver(processFor ProcessFor, toolCatalogPublisher acpharness.ToolCatalogPublisher, bundleFor bundleForTurn) harnessdriver.Factory {
 	return func(dependencies harnessdriver.Dependencies) agentcontract.Harness {
 		harness := acpharness.New(processFor(dependencies), toolCatalogPublisher, dependencies.TaskRunStore)
 		harness.UseToolAudience(mcpserver.ToolAudienceBare)
 		harness.UseAgentBriefingItself()
-		harness.UsePromptMeta(promptMetaFor(dependencies))
+		harness.UsePromptMeta(promptMetaFor(dependencies, bundleFor))
 		harness.UseCheckpointMarker(acpagent.CheckpointMetaKey)
 		harness.UseTurnResultMeta(acpagent.TurnResultMetaKey)
 		harness.UseLedgerExchange(skippedLedgerEventNames(dependencies))
@@ -46,21 +46,29 @@ func steerNotification(sessionID acp.SessionId, steer acpharness.SteerRequest) a
 	return acpagent.SteerNotification{SessionID: sessionID, Instruction: steer.Instruction, Reason: steer.Reason, MessageID: steer.MessageID}
 }
 
-func promptMetaFor(dependencies harnessdriver.Dependencies) func(agentcontract.AgentTurnRequest) map[string]any {
+func promptMetaFor(dependencies harnessdriver.Dependencies, bundleFor bundleForTurn) func(agentcontract.AgentTurnRequest) map[string]any {
 	return func(request agentcontract.AgentTurnRequest) map[string]any {
 		promptMeta := map[string]any{acpagent.TurnRequestMetaKey: handedOverRequest(request)}
 		if request.ExistingTaskRunID != "" {
 			promptMeta[acpagent.TaskRunMetaKey] = request.ExistingTaskRunID
 		}
 		if dependencies.InstructionBundleLoader != nil {
-			promptMeta[acpagent.InstructionBundleMetaKey] = bundleOffering(dependencies.InstructionBundleLoader(), request.AvailableSkills)
+			promptMeta[acpagent.InstructionBundleMetaKey] = bundleFor(dependencies.InstructionBundleLoader(), request)
 		}
 		return promptMeta
 	}
 }
 
-func bundleOffering(bundle agentcontract.InstructionBundle, availableSkills []agentcontract.SkillInstruction) agentcontract.InstructionBundle {
-	bundle.Skills = availableSkills
+type bundleForTurn func(bundle agentcontract.InstructionBundle, request agentcontract.AgentTurnRequest) agentcontract.InstructionBundle
+
+func withSkillsOffered(bundle agentcontract.InstructionBundle, request agentcontract.AgentTurnRequest) agentcontract.InstructionBundle {
+	bundle.Skills = request.AvailableSkills
+	return bundle
+}
+
+// acp-go-sdk v0.13.5 closes the connection on a message over 10 MiB (maxBufSize in connection.go).
+func withoutSkills(bundle agentcontract.InstructionBundle, _ agentcontract.AgentTurnRequest) agentcontract.InstructionBundle {
+	bundle.Skills = nil
 	return bundle
 }
 

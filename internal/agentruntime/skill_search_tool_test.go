@@ -37,6 +37,22 @@ func TestSkillSearchListsEverySkillWithoutItsBody(t *testing.T) {
 	}
 }
 
+func TestAListTooLongToReadSaysHowManySkillsItLeavesOut(t *testing.T) {
+	instructions := make([]agentcontract.SkillInstruction, 0, 4000)
+	for index := range 4000 {
+		instructions = append(instructions, agentcontract.SkillInstruction{Name: fmt.Sprintf("skill-%04d", index), Description: strings.Repeat("what it is for ", 10)})
+	}
+
+	result := invokeSkillSearch(t, canonicalSkillSearchToolSet(instructions), json.RawMessage(`{}`))
+
+	if len(result.Skills) == 0 || result.OmittedSkillCount != len(instructions)-len(result.Skills) {
+		t.Fatalf("expected the list and the number left out to add up to %d, got %d and %d", len(instructions), len(result.Skills), result.OmittedSkillCount)
+	}
+	if byteCount := len(MarshalBody(result)); byteCount > maximumSkillListByteCount+1000 {
+		t.Fatalf("expected a bounded list, got %d bytes", byteCount)
+	}
+}
+
 func TestSkillSearchNameModeReturnsCanonicalPromptMetadata(t *testing.T) {
 	longPrompt := strings.Repeat("a", maximumSkillSearchPromptLength+1)
 	toolSet := canonicalSkillSearchToolSet([]agentcontract.SkillInstruction{{

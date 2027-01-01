@@ -649,6 +649,7 @@ func ScheduleLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSe
 func CalendarEventLifecycleAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                  "calendar_event_lifecycle_acceptance",
+		RouterSkillNames:      []string{"calendar"},
 		ArtifactDirectoryPath: artifactDirectoryPath,
 		Skills:                []agentcontract.SkillInstruction{calendarSkill()},
 		AllowedTools:          append(agentruntime.KernelToolNames(), "event_add", "event_update", "event_delete"),
@@ -714,6 +715,7 @@ func CalendarEventLifecycleAcceptanceScenario(artifactDirectoryPath string) Virt
 func CalendarFalseFinishRecoveryAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                  "calendar_false_finish_recovery_acceptance",
+		RouterSkillNames:      []string{"calendar"},
 		ArtifactDirectoryPath: artifactDirectoryPath,
 		Skills:                []agentcontract.SkillInstruction{calendarSkill()},
 		AllowedTools:          []string{"conversation_history", "memory_search", "event_add"},
@@ -751,6 +753,7 @@ func CalendarFalseFinishRecoveryAcceptanceScenario(artifactDirectoryPath string)
 func CalendarChangeAlreadyInPlaceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                  "calendar_change_already_in_place",
+		RouterSkillNames:      []string{"calendar"},
 		ArtifactDirectoryPath: artifactDirectoryPath,
 		Skills:                []agentcontract.SkillInstruction{calendarSkill()},
 		AllowedTools:          append(agentruntime.KernelToolNames(), "event_add", "event_list", "event_update"),
@@ -799,6 +802,7 @@ func CalendarChangeAlreadyInPlaceScenario(artifactDirectoryPath string) VirtualS
 func CalendarReadQuestionWithWriteHintScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                  "calendar_read_question_with_write_hint",
+		RouterSkillNames:      []string{"calendar"},
 		ArtifactDirectoryPath: artifactDirectoryPath,
 		Skills:                []agentcontract.SkillInstruction{calendarSkill()},
 		AllowedTools:          []string{"conversation_history", "memory_search", "event_list", "event_add"},
@@ -827,6 +831,7 @@ func CalendarReadQuestionWithWriteHintScenario(artifactDirectoryPath string) Vir
 func AmbientDutyCalendarAcceptanceScenario(artifactDirectoryPath string) VirtualSessionScenario {
 	return VirtualSessionScenario{
 		Name:                   "ambient_duty_calendar_acceptance",
+		RouterSkillNames:       []string{"calendar"},
 		ArtifactDirectoryPath:  artifactDirectoryPath,
 		RouterRequiredEvidence: []string{"event_add"},
 		AddressingResponse:     `{"target":"human","shouldRespond":false,"dutyMatch":true,"dutyName":"calendar_upkeep","dutyConfidence":0.93}`,

@@ -96,19 +96,15 @@ func (catalog *Catalog) DiscoverTools(ctx context.Context, requesterEmail string
 	if errorValue != nil {
 		return nil, errorValue
 	}
-	listed, errorValue := session.ListTools(ctx, &sdkmcp.ListToolsParams{Meta: requesterMeta(requesterEmail)})
-	if errorValue != nil {
-		catalog.forget(session)
-		return nil, errorValue
-	}
-
-	descriptors := make([]capability.ToolDescriptor, 0, len(listed.Tools))
-	for _, tool := range listed.Tools {
-		descriptor, isCarried := descriptorCarriedBy(tool)
-		if !isCarried {
-			continue
+	descriptors := []capability.ToolDescriptor{}
+	for tool, errorValue := range session.Tools(ctx, &sdkmcp.ListToolsParams{Meta: requesterMeta(requesterEmail)}) {
+		if errorValue != nil {
+			catalog.forget(session)
+			return nil, errorValue
 		}
-		descriptors = append(descriptors, descriptor)
+		if descriptor, isCarried := descriptorCarriedBy(tool); isCarried {
+			descriptors = append(descriptors, descriptor)
+		}
 	}
 	return descriptors, nil
 }

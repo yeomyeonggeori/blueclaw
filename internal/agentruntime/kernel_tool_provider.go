@@ -600,7 +600,7 @@ func newKernelToolProvider(toolCatalogBuilder *ToolCatalogBuilder, handlerContex
 	toolCatalogBuilder.registerFileTools(handlerToolSet, handlerContext)
 	toolCatalogBuilder.registerSkillSearchTool(handlerToolSet, handlerContext, availableToolSet)
 	toolCatalogBuilder.registerPlanTool(handlerToolSet)
-	toolCatalogBuilder.registerEquipTool(handlerToolSet, availableToolSet)
+	toolCatalogBuilder.registerEquipTool(handlerToolSet, handlerContext.request, availableToolSet)
 	return kernelToolProvider{handlerToolSet: handlerToolSet}
 }
 
