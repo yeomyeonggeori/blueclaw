@@ -39,12 +39,11 @@ func RunStdioCatalogBridge(ctx context.Context, endpointURL string, sessionToken
 	}
 	defer upstream.Close()
 
-	toolList, errorValue := upstream.ListTools(ctx, nil)
-	if errorValue != nil {
-		return errorValue
-	}
 	server := mcp.NewServer(&mcp.Implementation{Name: toolCatalogServerName, Version: "bridge"}, nil)
-	for _, tool := range toolList.Tools {
+	for tool, errorValue := range upstream.Tools(ctx, nil) {
+		if errorValue != nil {
+			return errorValue
+		}
 		server.AddTool(tool, forwardToolCall(upstream, tool.Name))
 	}
 	return server.Run(ctx, &mcp.StdioTransport{})

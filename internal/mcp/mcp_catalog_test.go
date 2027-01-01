@@ -72,7 +72,7 @@ func aCatalogOnAServer(t *testing.T) (*Catalog, *carriedMessages) {
 	t.Helper()
 	carried := &carriedMessages{}
 
-	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "internkim", Version: "1"}, nil)
+	server := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "internkim", Version: "1"}, &sdkmcp.ServerOptions{PageSize: 1})
 	server.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 		return func(ctx context.Context, method string, request sdkmcp.Request) (sdkmcp.Result, error) {
 			switch asked := request.(type) {

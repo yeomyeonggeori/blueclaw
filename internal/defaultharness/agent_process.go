@@ -44,5 +44,6 @@ func (process agentProcess) optionsFor(request agentcontract.AgentTurnRequest) a
 		LLMCallRepository:   process.dependencies.LLMCallRepository,
 		TurnOptions:         turnOptionsOf(process.dependencies.RuntimeConfiguration),
 		RouterLanguageModel: process.dependencies.IntakeLanguageModelProvider,
+		AvailableSkills:     request.AvailableSkills,
 	}
 }

@@ -10,8 +10,8 @@ import (
 
 type namedToolSelector struct{}
 
-func (namedToolSelector) SelectToolNames(context.Context, agentcontract.ToolSelectionNeed) ([]agentcontract.SelectedTool, error) {
-	return nil, nil
+func (namedToolSelector) Equip(context.Context, agentcontract.ToolSelectionNeed) (agentcontract.EquippedTools, error) {
+	return agentcontract.EquippedTools{}, nil
 }
 
 type unusedDecisionModel struct{}
