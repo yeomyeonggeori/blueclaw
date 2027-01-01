@@ -1,10 +1,14 @@
 package skill
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+const documentFileName = "SKILL.md"
 
 type SkillLoader struct{}
 
@@ -27,8 +31,7 @@ func ParseDocument(document string) (SkillBundle, error) {
 }
 
 func (skillLoader SkillLoader) LoadSkillBundle(directoryPath string) (SkillBundle, error) {
-	documentPath := filepath.Join(directoryPath, "SKILL.md")
-	document, errorValue := os.ReadFile(documentPath)
+	document, errorValue := os.ReadFile(filepath.Join(directoryPath, documentFileName))
 	if errorValue != nil {
 		return SkillBundle{}, errorValue
 	}
@@ -53,7 +56,14 @@ func bundleFromDocument(directoryPath string, document string) SkillBundle {
 		DeliveryCheck:                metadata.DeliveryCheck,
 		Instruction:                  strings.TrimSpace(instruction),
 		DirectoryPath:                directoryPath,
+		ByteSize:                     len(document),
+		SHA256:                       hexadecimalSHA256(document),
 	}
+}
+
+func hexadecimalSHA256(document string) string {
+	digest := sha256.Sum256([]byte(document))
+	return hex.EncodeToString(digest[:])
 }
 
 type skillMetadata struct {

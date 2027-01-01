@@ -8,6 +8,7 @@ import (
 
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
 	"github.com/yeomyeonggeori/blueclaw/internal/httpserver"
+	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 )
 
 func TestDeliveredPersonaReachesIdentityAndInstructionReaders(t *testing.T) {
@@ -27,7 +28,7 @@ func TestDeliveredPersonaReachesIdentityAndInstructionReaders(t *testing.T) {
 	if identity.Name != "샘플봇" || identity.Handle != "samplebot" {
 		t.Fatalf("delivered identity did not reach the runtime: %+v", identity)
 	}
-	bundle := loadAgentInstructionBundle(runtimeConfiguration)
+	bundle := loadAgentInstructionBundle(runtimeConfiguration, skill.NewSkillRegistry())
 	if !strings.Contains(bundle.Prompt, "샘플봇") || !strings.Contains(bundle.Prompt, "Verify outcomes.") {
 		t.Fatalf("delivered persona did not reach instructions: %s", bundle.Prompt)
 	}

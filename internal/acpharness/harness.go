@@ -161,6 +161,7 @@ func (harness *Harness) RunTurn(ctx context.Context, request agentcontract.Agent
 		RequesterPersonID:     request.RequesterPersonID,
 		TaskRunID:             request.ExistingTaskRunID,
 		ToolSet:               request.ToolSet,
+		Skills:                request.AvailableSkills,
 		ResponseLanguage:      request.ResponseLanguage,
 		Prompt:                request.Prompt,
 		ToolAudience:          harness.toolAudience,

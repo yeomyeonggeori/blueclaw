@@ -5,7 +5,6 @@ package defaultharness
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -58,7 +57,7 @@ func TestThePromptMetaNamesTheRunAndHandsOverTheRequestTheAgentBriefsItselfFrom(
 		},
 	}
 
-	meta := promptMetaFor(harnessdriver.Dependencies{}, withSkillsOffered)(request)
+	meta := promptMetaFor(harnessdriver.Dependencies{})(request)
 
 	if meta[acpagent.TaskRunMetaKey] != "run-7" {
 		t.Fatalf("the agent adopts the run the host named, got %+v", meta)
@@ -79,7 +78,7 @@ func TestThePromptMetaNamesTheRunAndHandsOverTheRequestTheAgentBriefsItselfFrom(
 }
 
 func TestATurnWithNoRunNamesNoneToTheAgent(t *testing.T) {
-	if _, isNamed := promptMetaFor(harnessdriver.Dependencies{}, withSkillsOffered)(agentcontract.AgentTurnRequest{})[acpagent.TaskRunMetaKey]; isNamed {
+	if _, isNamed := promptMetaFor(harnessdriver.Dependencies{})(agentcontract.AgentTurnRequest{})[acpagent.TaskRunMetaKey]; isNamed {
 		t.Fatal("an empty run name would make the agent adopt a run called nothing")
 	}
 }
@@ -99,23 +98,14 @@ func TestTheCallsTableIsMirroredOnlyWhenTheAgentDoesNotWriteItsOwn(t *testing.T)
 	}
 }
 
-func TestThousandsOfSkillsReachTheBundledAgentWithoutCrossingItsConnection(t *testing.T) {
-	const connectionMessageByteLimit = 10 * 1024 * 1024
-	skills := []agentcontract.SkillInstruction{}
-	for index := range 4000 {
-		skills = append(skills, agentcontract.SkillInstruction{Name: fmt.Sprintf("skill-%d", index), Prompt: strings.Repeat("do it this way ", 250)})
-	}
+func TestTheAgentsConnectionCarriesTheCompanysRulesAndNoSkill(t *testing.T) {
 	dependencies := harnessdriver.Dependencies{InstructionBundleLoader: func() agentcontract.InstructionBundle {
-		return agentcontract.InstructionBundle{Prompt: "the company's rules", Skills: skills}
+		return agentcontract.InstructionBundle{Prompt: "the company's rules", Skills: []agentcontract.SkillInstruction{{Name: "office", Prompt: "THE WHOLE TEXT"}}}
 	}}
-	request := agentcontract.AgentTurnRequest{AvailableSkills: skills}
 
-	document, errorValue := json.Marshal(promptMetaFor(dependencies, withoutSkills)(request))
+	document, errorValue := json.Marshal(promptMetaFor(dependencies)(agentcontract.AgentTurnRequest{AvailableSkills: dependencies.InstructionBundleLoader().Skills}))
 
-	if errorValue != nil || len(document) > connectionMessageByteLimit || !strings.Contains(string(document), "the company's rules") {
-		t.Fatalf("one message over the limit ends the session, so every turn of a company with this many skills would fail: %v, %d bytes", errorValue, len(document))
-	}
-	if handedOver := (agentProcess{dependencies: dependencies}).optionsFor(request).AvailableSkills; len(handedOver) != len(skills) {
-		t.Fatalf("expected the agent to be given every skill, got %d", len(handedOver))
+	if errorValue != nil || !strings.Contains(string(document), "the company's rules") || strings.Contains(string(document), "office") {
+		t.Fatalf("one message over the connection's limit ends the session, and skills are what would take it there: %v, %s", errorValue, document)
 	}
 }

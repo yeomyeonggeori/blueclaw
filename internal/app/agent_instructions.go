@@ -44,11 +44,11 @@ type agentInstructions struct {
 	RejectedDocuments []instructionDocument
 }
 
-func loadAgentInstructionBundle(runtimeConfiguration config.RuntimeConfiguration) agentcontract.InstructionBundle {
-	return loadAgentInstructions(runtimeConfiguration).Bundle
+func loadAgentInstructionBundle(runtimeConfiguration config.RuntimeConfiguration, skillRegistry *skill.SkillRegistry) agentcontract.InstructionBundle {
+	return loadAgentInstructions(runtimeConfiguration, skillRegistry).Bundle
 }
 
-func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration) agentInstructions {
+func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration, skillRegistry *skill.SkillRegistry) agentInstructions {
 	parts := []string{}
 	sources := []agentcontract.InstructionSource{}
 	skillInstructions := []agentcontract.SkillInstruction{}
@@ -72,9 +72,9 @@ func loadAgentInstructions(runtimeConfiguration config.RuntimeConfiguration) age
 			parts = append(parts, instructionDocument)
 			sources = append(sources, instructionSource)
 		}
-		discoveredSkillSets = append(discoveredSkillSets, readSkillInstructions(rootPath, agentruntime.BundledSkillRootPath(rootPath)))
+		discoveredSkillSets = append(discoveredSkillSets, readSkillInstructions(skillRegistry, rootPath, agentruntime.BundledSkillRootPath(rootPath)))
 	}
-	discoveredSkillSets = append(discoveredSkillSets, readPluginSkillInstructions(agentruntime.PluginSkillRootPath()))
+	discoveredSkillSets = append(discoveredSkillSets, readPluginSkillInstructions(skillRegistry, agentruntime.PluginSkillRootPath()))
 	for _, discovered := range discoveredSkillSets {
 		for _, skillInstruction := range discovered.Selectable {
 			skillName := strings.TrimSpace(skillInstruction.Name)
@@ -156,16 +156,16 @@ func readInstructionDocuments(rootPath string) []instructionDocument {
 	documents := []instructionDocument{}
 	if identityPath, document, identity, errorValue := readIdentityDocument(rootPath); document != nil {
 		if errorValue != nil {
-			documents = append(documents, instructionDocument{Prompt: "", Source: instructionSource(identityPath, "", document), Error: errorValue})
+			documents = append(documents, instructionDocument{Prompt: "", Source: instructionSource(identityPath, document), Error: errorValue})
 		} else {
-			documents = append(documents, instructionDocument{Prompt: persona.RenderIdentityInstruction(identity), Source: instructionSource(identityPath, "", document)})
+			documents = append(documents, instructionDocument{Prompt: persona.RenderIdentityInstruction(identity), Source: instructionSource(identityPath, document)})
 		}
 	}
 	if soulPath, document, soul, errorValue := readSoulDocument(rootPath); document != nil {
 		if errorValue != nil {
-			documents = append(documents, instructionDocument{Source: instructionSource(soulPath, "", document), Error: errorValue})
+			documents = append(documents, instructionDocument{Source: instructionSource(soulPath, document), Error: errorValue})
 		} else {
-			documents = append(documents, instructionDocument{Prompt: persona.RenderSoulInstruction(soul), Source: instructionSource(soulPath, "", document)})
+			documents = append(documents, instructionDocument{Prompt: persona.RenderSoulInstruction(soul), Source: instructionSource(soulPath, document)})
 		}
 	}
 	return documents
@@ -210,7 +210,7 @@ func readLegacyInstructionDocument(rootPath string) (string, agentcontract.Instr
 		path := filepath.Join(rootPath, fileName)
 		document, errorValue := os.ReadFile(path)
 		if errorValue == nil && strings.TrimSpace(string(document)) != "" {
-			return strings.TrimSpace(string(document)), instructionSource(path, "", document)
+			return strings.TrimSpace(string(document)), instructionSource(path, document)
 		}
 	}
 	return "", agentcontract.InstructionSource{}
@@ -221,9 +221,8 @@ type discoveredSkills struct {
 	Unavailable []skill.UnavailableSkill
 }
 
-func readSkillInstructions(rootPath string, bundledSkillsPath string) discoveredSkills {
+func readSkillInstructions(skillRegistry *skill.SkillRegistry, rootPath string, bundledSkillsPath string) discoveredSkills {
 	discovered := discoveredSkills{Selectable: []agentcontract.SkillInstruction{}, Unavailable: []skill.UnavailableSkill{}}
-	skillRegistry := skill.NewSkillRegistry()
 	for _, skillRoot := range []string{filepath.Join(rootPath, ".agents", "skills"), bundledSkillsPath} {
 		discoveredSkillBundles, errorValue := skillRegistry.DiscoverSkill(skillRoot)
 		if errorValue != nil {
@@ -234,38 +233,27 @@ func readSkillInstructions(rootPath string, bundledSkillsPath string) discovered
 	return discovered
 }
 
-func readPluginSkillInstructions(pluginSkillsPath string) discoveredSkills {
-	pluginSkills := skill.DiscoverPluginSkills(pluginSkillsPath)
+func readPluginSkillInstructions(skillRegistry *skill.SkillRegistry, pluginSkillsPath string) discoveredSkills {
+	pluginSkills := skillRegistry.DiscoverPluginSkills(pluginSkillsPath)
 	discovered := discoveredSkills{Selectable: []agentcontract.SkillInstruction{}, Unavailable: pluginSkills.Oversized}
 	return discovered.including(pluginSkills.Bundles)
 }
 
 func (discovered discoveredSkills) including(skillBundles []skill.SkillBundle) discoveredSkills {
 	for _, skillBundle := range skillBundles {
-		documentPath := filepath.Join(skillBundle.DirectoryPath, "SKILL.md")
-		document, readError := os.ReadFile(documentPath)
-		if readError != nil {
-			continue
-		}
 		missingVariableNames := skillBundle.MissingEnvironmentVariables()
 		missingAnyFilePaths := skillBundle.MissingAnyFilePaths()
 		if len(missingVariableNames) > 0 || len(missingAnyFilePaths) > 0 {
 			discovered.Unavailable = append(discovered.Unavailable, skill.UnavailableSkill{
 				Name:                        skillBundle.Name,
 				Description:                 skillBundle.Description,
-				Path:                        documentPath,
+				Path:                        skillBundle.DocumentPath(),
 				MissingEnvironmentVariables: missingVariableNames,
 				MissingAnyFilePaths:         missingAnyFilePaths,
 			})
 			continue
 		}
-		discovered.Selectable = append(discovered.Selectable, agentcontract.SkillInstruction{
-			Name:           skillBundle.Name,
-			Description:    skillBundle.Description,
-			Prompt:         strings.TrimSpace((skill.SkillPromptBuilder{}).BuildSkillPrompt([]skill.SkillBundle{skillBundle})),
-			ToolReferences: skillBundle.ReferencedToolNames(),
-			Source:         instructionSource(documentPath, skillBundle.Name, document),
-		})
+		discovered.Selectable = append(discovered.Selectable, skillBundle.SkillInstruction())
 	}
 	return discovered
 }
@@ -292,12 +280,11 @@ func loadAgentPersona(runtimeConfiguration config.RuntimeConfiguration) persona.
 	return persona.Agent{}
 }
 
-func instructionSource(path string, skillName string, document []byte) agentcontract.InstructionSource {
+func instructionSource(path string, document []byte) agentcontract.InstructionSource {
 	hash := sha256.Sum256(document)
 	return agentcontract.InstructionSource{
-		Path:      path,
-		SkillName: skillName,
-		ByteSize:  len(document),
-		SHA256:    hex.EncodeToString(hash[:]),
+		Path:     path,
+		ByteSize: len(document),
+		SHA256:   hex.EncodeToString(hash[:]),
 	}
 }

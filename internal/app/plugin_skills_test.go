@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
+	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 )
 
 func writeSkillDocument(t *testing.T, skillDirectoryPath string, document string) {
@@ -31,7 +32,7 @@ func TestPluginSkillsJoinTheBundledSkillsUnderTheirPluginsName(t *testing.T) {
 	runtimeConfiguration := config.RuntimeConfiguration{}
 	runtimeConfiguration.Terminal.WorkspaceRootPath = t.TempDir()
 
-	instructions := loadAgentInstructions(runtimeConfiguration)
+	instructions := loadAgentInstructions(runtimeConfiguration, skill.NewSkillRegistry())
 
 	names := skillNames(instructions)
 	if !slices.Contains(names, "calendar") || !slices.Contains(names, "scheduling-kit:calendar") {
@@ -61,7 +62,7 @@ func TestTheHostLeavesASkillsToolsForTheSessionToJudge(t *testing.T) {
 	runtimeConfiguration := config.RuntimeConfiguration{}
 	runtimeConfiguration.Terminal.WorkspaceRootPath = t.TempDir()
 
-	instructions := loadAgentInstructions(runtimeConfiguration)
+	instructions := loadAgentInstructions(runtimeConfiguration, skill.NewSkillRegistry())
 
 	if !slices.Contains(skillNames(instructions), "scheduling-kit:meeting") || len(instructions.UnavailableSkills) != 0 {
 		t.Fatalf("a tool only a session carries kept its skill from every session, offered %v and set aside %+v", skillNames(instructions), instructions.UnavailableSkills)

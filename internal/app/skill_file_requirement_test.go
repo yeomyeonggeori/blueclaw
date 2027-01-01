@@ -35,7 +35,7 @@ Write the PDF.
 func TestASkillWhoseDeclaredFileIsAbsentIsLeftOutOfThePrompt(t *testing.T) {
 	absentFontPath := filepath.Join(t.TempDir(), "NanumGothic.ttf")
 
-	discovered := readSkillInstructions(t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath}))
+	discovered := readSkillInstructions(skill.NewSkillRegistry(), t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath}))
 
 	if len(discovered.Selectable) != 0 {
 		t.Fatalf("a skill that would write the wrong file must not be offered, got %+v", discovered.Selectable)
@@ -57,7 +57,7 @@ func TestASkillWhoseDeclaredFileIsThereStaysSelectable(t *testing.T) {
 	}
 	absentFontPath := filepath.Join(fontDirectory, "NanumGothic.ttf")
 
-	discovered := readSkillInstructions(t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath, presentFontPath}))
+	discovered := readSkillInstructions(skill.NewSkillRegistry(), t.TempDir(), skillsRootDeclaringAFont(t, []string{absentFontPath, presentFontPath}))
 
 	if len(discovered.Unavailable) != 0 {
 		t.Fatalf("one of the alternatives being there is enough, got %+v", discovered.Unavailable)

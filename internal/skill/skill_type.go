@@ -1,5 +1,12 @@
 package skill
 
+import (
+	"path/filepath"
+	"strings"
+
+	"github.com/yeomyeonggeori/blueprotocol/agentcontract"
+)
+
 type ToolReference string
 
 type SkillBundle struct {
@@ -11,6 +18,27 @@ type SkillBundle struct {
 	DeliveryCheck                string          `json:"deliveryCheck,omitempty"`
 	Instruction                  string          `json:"instruction"`
 	DirectoryPath                string          `json:"directoryPath"`
+	ByteSize                     int             `json:"byteSize"`
+	SHA256                       string          `json:"sha256"`
+}
+
+func (skillBundle SkillBundle) SkillInstruction() agentcontract.SkillInstruction {
+	return agentcontract.SkillInstruction{
+		Name:           skillBundle.Name,
+		Description:    skillBundle.Description,
+		Prompt:         strings.TrimSpace((SkillPromptBuilder{}).BuildSkillPrompt([]SkillBundle{skillBundle})),
+		ToolReferences: skillBundle.ReferencedToolNames(),
+		Source: agentcontract.InstructionSource{
+			Path:      skillBundle.DocumentPath(),
+			SkillName: skillBundle.Name,
+			ByteSize:  skillBundle.ByteSize,
+			SHA256:    skillBundle.SHA256,
+		},
+	}
+}
+
+func (skillBundle SkillBundle) DocumentPath() string {
+	return filepath.Join(skillBundle.DirectoryPath, documentFileName)
 }
 
 func (skillBundle SkillBundle) ReferencedToolNames() []string {

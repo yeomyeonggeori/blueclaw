@@ -2,7 +2,6 @@ package skill
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -15,78 +14,55 @@ type PluginSkills struct {
 	Oversized []UnavailableSkill
 }
 
-func DiscoverPluginSkills(pluginsRootPath string) PluginSkills {
+func (skillRegistry *SkillRegistry) DiscoverPluginSkills(pluginsRootPath string) PluginSkills {
 	discovered := PluginSkills{Bundles: []SkillBundle{}, Oversized: []UnavailableSkill{}}
 	if strings.TrimSpace(pluginsRootPath) == "" {
 		return discovered
 	}
-	pluginEntries, errorValue := os.ReadDir(pluginsRootPath)
+	pluginPaths, errorValue := directoriesIn(pluginsRootPath)
 	if errorValue != nil {
 		return discovered
 	}
-	for _, pluginEntry := range pluginEntries {
-		if !pluginEntry.IsDir() {
+	for _, pluginPath := range pluginPaths {
+		documents, errorValue := skillRegistry.documentsUnder(filepath.Join(pluginPath, "skills"), maximumDocumentBytes)
+		if errorValue != nil {
 			continue
 		}
-		discovered = discovered.including(discoverSkillsOfPlugin(pluginEntry.Name(), filepath.Join(pluginsRootPath, pluginEntry.Name(), "skills")))
+		for _, document := range documents {
+			discovered = discovered.including(filepath.Base(pluginPath), document)
+		}
 	}
 	return discovered
 }
 
-func discoverSkillsOfPlugin(pluginName string, skillsRootPath string) PluginSkills {
-	discovered := PluginSkills{Bundles: []SkillBundle{}, Oversized: []UnavailableSkill{}}
-	skillEntries, errorValue := os.ReadDir(skillsRootPath)
-	if errorValue != nil {
+func (discovered PluginSkills) including(pluginName string, document skillDocument) PluginSkills {
+	if excess := document.excess(); excess != "" {
+		discovered.Oversized = append(discovered.Oversized, UnavailableSkill{
+			Name:                        pluginSkillName(pluginName, filepath.Base(document.directoryPath)),
+			Path:                        filepath.Join(document.directoryPath, documentFileName),
+			MissingEnvironmentVariables: []string{},
+			OversizedDocument:           excess,
+		})
 		return discovered
 	}
-	for _, skillEntry := range skillEntries {
-		if !skillEntry.IsDir() {
-			continue
-		}
-		discovered = discovered.including(loadPluginSkill(pluginName, filepath.Join(skillsRootPath, skillEntry.Name())))
-	}
-	return discovered
-}
-
-func loadPluginSkill(pluginName string, directoryPath string) PluginSkills {
-	documentPath := filepath.Join(directoryPath, "SKILL.md")
-	information, errorValue := os.Stat(documentPath)
-	if errorValue != nil || !information.Mode().IsRegular() {
-		return PluginSkills{}
-	}
-	if information.Size() > maximumDocumentBytes {
-		return oversizedPluginSkill(pluginName, directoryPath, fmt.Sprintf("%d bytes, over the %d byte limit", information.Size(), maximumDocumentBytes))
-	}
-	document, errorValue := os.ReadFile(documentPath)
-	if errorValue != nil {
-		return PluginSkills{}
-	}
-	if lineCount := documentLineCount(string(document)); lineCount > maximumDocumentLines {
-		return oversizedPluginSkill(pluginName, directoryPath, fmt.Sprintf("%d lines, over the %d line limit", lineCount, maximumDocumentLines))
-	}
-	bundle := bundleFromDocument(directoryPath, string(document))
+	bundle := document.bundle
 	bundle.Name = pluginSkillName(pluginName, bundle.Name)
-	return PluginSkills{Bundles: []SkillBundle{bundle}}
+	discovered.Bundles = append(discovered.Bundles, bundle)
+	return discovered
 }
 
-func oversizedPluginSkill(pluginName string, directoryPath string, excess string) PluginSkills {
-	return PluginSkills{Oversized: []UnavailableSkill{{
-		Name:                        pluginSkillName(pluginName, filepath.Base(directoryPath)),
-		Path:                        filepath.Join(directoryPath, "SKILL.md"),
-		MissingEnvironmentVariables: []string{},
-		OversizedDocument:           excess,
-	}}}
+func (document skillDocument) excess() string {
+	if document.information.Size() > maximumDocumentBytes {
+		return fmt.Sprintf("%d bytes, over the %d byte limit", document.information.Size(), maximumDocumentBytes)
+	}
+	if document.lineCount > maximumDocumentLines {
+		return fmt.Sprintf("%d lines, over the %d line limit", document.lineCount, maximumDocumentLines)
+	}
+	return ""
 }
 
 func pluginSkillName(pluginName string, skillName string) string {
 	return pluginName + ":" + skillName
-}
-
-func (discovered PluginSkills) including(other PluginSkills) PluginSkills {
-	return PluginSkills{
-		Bundles:   append(discovered.Bundles, other.Bundles...),
-		Oversized: append(discovered.Oversized, other.Oversized...),
-	}
 }
 
 func documentLineCount(document string) int {

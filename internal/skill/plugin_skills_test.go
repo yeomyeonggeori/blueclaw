@@ -38,7 +38,7 @@ func TestAPluginSkillIsNamedForThePluginThatShipsIt(t *testing.T) {
 		t.Fatal(errorValue)
 	}
 
-	discovered := DiscoverPluginSkills(pluginsRootPath)
+	discovered := NewSkillRegistry().DiscoverPluginSkills(pluginsRootPath)
 
 	names := bundleNames(discovered.Bundles)
 	if strings.Join(names, ",") != "scheduling-kit:meeting-link,video-kit:meeting-link" {
@@ -61,7 +61,7 @@ func TestAPluginSkillOverTheDocumentBudgetIsRefusedWhole(t *testing.T) {
 	writePluginSkill(t, pluginsRootPath, "scheduling-kit", "bytes-over-limit", atTheByteLimit+"a")
 	writePluginSkill(t, pluginsRootPath, "scheduling-kit", "lines-over-limit", pluginSkillDocument("lines-over-limit", strings.Repeat("line\n", maximumDocumentLines)))
 
-	discovered := DiscoverPluginSkills(pluginsRootPath)
+	discovered := NewSkillRegistry().DiscoverPluginSkills(pluginsRootPath)
 
 	if strings.Join(bundleNames(discovered.Bundles), ",") != "scheduling-kit:bytes-at-limit" {
 		t.Fatalf("expected only the skill within the budget, got %v", bundleNames(discovered.Bundles))
@@ -84,7 +84,7 @@ func TestAPluginSkillOverTheDocumentBudgetIsRefusedWhole(t *testing.T) {
 }
 
 func TestNoPluginRootMeansNoPluginSkills(t *testing.T) {
-	discovered := DiscoverPluginSkills("")
+	discovered := NewSkillRegistry().DiscoverPluginSkills("")
 
 	if len(discovered.Bundles) != 0 || len(discovered.Oversized) != 0 {
 		t.Fatalf("expected nothing without a plugin root, got %+v", discovered)

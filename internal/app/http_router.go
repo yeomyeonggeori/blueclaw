@@ -13,6 +13,7 @@ import (
 	"github.com/yeomyeonggeori/blueclaw/internal/runsharing"
 	"github.com/yeomyeonggeori/blueclaw/internal/runtimecontrol"
 	"github.com/yeomyeonggeori/blueclaw/internal/sessionquery"
+	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 	"github.com/yeomyeonggeori/blueclaw/internal/store/postgres"
 	"github.com/yeomyeonggeori/blueclaw/internal/userapi"
 )
@@ -37,7 +38,7 @@ func newRouterDependencies(components applicationComponents) httpserver.RouterDe
 		TaskSearchHandler:     adminapi.TaskSearchHandler{SessionQuery: sessionquery.New(services.taskRunService)},
 		TaskRunHandler:        newTaskRunHandler(runtimeConfiguration, services, directory, components.taskLauncher, components.taskIntakeController),
 		HarnessStatusHandler:  newHarnessStatusHandler(runtimeConfiguration, kernel.harnessName),
-		SkillInventoryHandler: newSkillInventoryHandler(runtimeConfiguration),
+		SkillInventoryHandler: newSkillInventoryHandler(runtimeConfiguration, kernel.skillRegistry),
 		LearningHandler:       newLearningHandler(components),
 		ToolInventoryHandler:  adminapi.ToolInventoryHandler{ToolCatalogBuilder: components.toolCatalogBuilder},
 		TaskApprovalHandler:   newTaskApprovalHandler(services, directory, components.taskLauncher, components.connectorRuntime),
@@ -185,9 +186,9 @@ func newHarnessStatusHandler(runtimeConfiguration config.RuntimeConfiguration, h
 	}}
 }
 
-func newSkillInventoryHandler(runtimeConfiguration config.RuntimeConfiguration) adminapi.SkillInventoryHandler {
+func newSkillInventoryHandler(runtimeConfiguration config.RuntimeConfiguration, skillRegistry *skill.SkillRegistry) adminapi.SkillInventoryHandler {
 	return adminapi.SkillInventoryHandler{InventoryLoader: func() adminapi.SkillInventory {
-		instructions := loadAgentInstructions(runtimeConfiguration)
+		instructions := loadAgentInstructions(runtimeConfiguration, skillRegistry)
 		return adminapi.SkillInventory{Loaded: instructions.Bundle.Skills, Unavailable: instructions.UnavailableSkills}
 	}}
 }

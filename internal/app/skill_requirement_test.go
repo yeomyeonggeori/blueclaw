@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/config"
+	"github.com/yeomyeonggeori/blueclaw/internal/skill"
 )
 
 const skillRequiringAToken = `---
@@ -31,7 +32,7 @@ func instructionsForSkillRequiringAToken(t *testing.T) agentInstructions {
 	t.Setenv("BLUECLAW_BUNDLED_SKILLS_PATH", deliveredSkillsPath)
 	runtimeConfiguration := config.RuntimeConfiguration{}
 	runtimeConfiguration.Terminal.WorkspaceRootPath = t.TempDir()
-	return loadAgentInstructions(runtimeConfiguration)
+	return loadAgentInstructions(runtimeConfiguration, skill.NewSkillRegistry())
 }
 
 func skillNames(instructions agentInstructions) []string {

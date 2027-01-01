@@ -27,7 +27,7 @@ func workspaceSkillInstruction(skillName string) agentcontract.SkillInstruction 
 	if errorValue != nil {
 		panic(fmt.Errorf("load root workspace skill %q: %w", skillName, errorValue))
 	}
-	return skillInstructionFromBundle(skillBundle)
+	return skillBundle.SkillInstruction()
 }
 
 // ScenarioSkillNames are the skills these scenarios drive. They are the host's
