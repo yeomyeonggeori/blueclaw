@@ -85,7 +85,7 @@ import {
 	ReadRefused,
 } from "./gateway.ts";
 import { createBuzzArrivalWatch, type BuzzArrivalWatch } from "./buzz-arrival-watch.ts";
-import { personalAttachmentsOf, personalMessageOf } from "./personal-message.ts";
+import { personalMatchOf, personalMessageOf } from "./personal-message.ts";
 
 export type BuzzPersonalSettings = {
 	relayURL: string;
@@ -414,15 +414,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 		const items = inbox.items.map((item) => ({
 			reason: item.reason,
 			isUnread: item.isUnread,
-			message: {
-				id: item.message.id,
-				conversationID: item.message.conversationID,
-				parentID: item.message.parentID,
-				authorExternalID: item.message.authorPubkeyHex,
-				body: item.message.body,
-				postedAt: item.message.postedAt,
-				attachments: personalAttachmentsOf(item.message.attachments),
-			},
+			message: personalMatchOf(item.message, this.adapter.botPubkey),
 		}));
 		return { items, hasMoreBefore: inbox.hasMoreBefore };
 	}
@@ -532,15 +524,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			query,
 			authTagJSON: this.settings.authTagJSON,
 		});
-		return matches.map((match) => ({
-			id: match.id,
-			conversationID: match.conversationID,
-			parentID: match.parentID,
-			authorExternalID: match.authorPubkeyHex,
-			body: match.body,
-			postedAt: match.postedAt,
-			attachments: personalAttachmentsOf(match.attachments),
-		}));
+		return matches.map((match) => personalMatchOf(match, this.adapter.botPubkey));
 	}
 
 	async sendMessage(

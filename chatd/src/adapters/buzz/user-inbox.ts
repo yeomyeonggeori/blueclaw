@@ -4,7 +4,7 @@ import { withRelayAs } from "./relay-pool.ts";
 import { STREAM_MESSAGE_KIND, firstTagValue, threadTagsOf, type BuzzEvent } from "./types.ts";
 import { mentionsOf } from "./user-mentions.ts";
 import type { UserMessageMatch } from "./user-message-search.ts";
-import { attachmentsOf, deletionsTo, editsTo, listUserConversations } from "./user-session.ts";
+import { attachmentsOf, deletionsTo, editsTo, listUserConversations, webhookNameFieldOf } from "./user-session.ts";
 
 export type InboxReason = "mention" | "direct" | "thread_reply" | "channel";
 
@@ -240,6 +240,7 @@ function matchOf(event: BuzzEvent, body: string): UserMessageMatch {
 		body,
 		postedAt: new Date(event.created_at * 1000).toISOString(),
 		attachments: attachmentsOf(event),
+		...webhookNameFieldOf(event),
 	};
 }
 
