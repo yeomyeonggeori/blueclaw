@@ -108,6 +108,15 @@ export class NotChannelManager extends Error {
 	}
 }
 
+export class ChannelIsArchived extends Error {
+	readonly reason = "archived";
+
+	constructor(channelID: string) {
+		super(`channel ${channelID} is archived; restore it before letting webhooks into it`);
+		this.name = "ChannelIsArchived";
+	}
+}
+
 export class TargetIsChannelOwner extends Error {
 	readonly reason = "target-is-owner";
 
@@ -215,9 +224,13 @@ export async function allowWebhooksAsUser(request: {
 	webhookPubkeyHex: string;
 }): Promise<void> {
 	await withRelayAs(request.relayURL, request.userSecretHex, undefined, async (relay) => {
-		const roster = await latestRoster(relay, request.channelID);
+		const [roster, metadata] = await Promise.all([
+			latestRoster(relay, request.channelID),
+			latestMetadata(relay, request.channelID),
+		]);
 		const role = rolesOnRoster(roster).get(relay.pubkeyHex);
 		if (role !== "owner" && role !== "admin") throw new NotChannelManager(request.channelID);
+		if (metadata && isArchived(metadata)) throw new ChannelIsArchived(request.channelID);
 		if (roster?.tags.some((tag) => isWriterSeat(tag) && tag[1] === request.webhookPubkeyHex)) return;
 		await relay.publish(PUT_USER_KIND, "", [
 			["h", request.channelID],
@@ -245,12 +258,23 @@ async function asAnOwner<Result>(
 	});
 }
 
-export async function latestRoster(
-	relay: { query: (filter: object) => Promise<BuzzEvent[]> },
-	channelID: string,
-): Promise<BuzzEvent | undefined> {
-	const rosters = await relay.query({ kinds: [GROUP_MEMBERS_KIND], "#d": [channelID] });
-	return rosters.sort((first, second) => second.created_at - first.created_at)[0];
+type RelayToQuery = { query: (filter: object) => Promise<BuzzEvent[]> };
+
+export function latestRoster(relay: RelayToQuery, channelID: string): Promise<BuzzEvent | undefined> {
+	return latestOfTheChannel(relay, GROUP_MEMBERS_KIND, channelID);
+}
+
+function latestMetadata(relay: RelayToQuery, channelID: string): Promise<BuzzEvent | undefined> {
+	return latestOfTheChannel(relay, GROUP_METADATA_KIND, channelID);
+}
+
+async function latestOfTheChannel(relay: RelayToQuery, kind: number, channelID: string): Promise<BuzzEvent | undefined> {
+	const events = await relay.query({ kinds: [kind], "#d": [channelID] });
+	return events.sort((first, second) => second.created_at - first.created_at)[0];
+}
+
+function isArchived(metadata: BuzzEvent): boolean {
+	return firstTagValue(metadata, "archived") === "true";
 }
 
 export async function leaveChannelAsUser(request: {
@@ -318,7 +342,7 @@ export function openChannelsToJoin(
 	for (const [channelID, metadata] of latest) {
 		if (joinedChannelIDs.has(channelID)) continue;
 		if (carriesTag(metadata, "private") || carriesTag(metadata, "hidden")) continue;
-		if (firstTagValue(metadata, "t") === "dm" || firstTagValue(metadata, "archived") === "true") continue;
+		if (firstTagValue(metadata, "t") === "dm" || isArchived(metadata)) continue;
 		channels.push({
 			channelID,
 			name: firstTagValue(metadata, "name") ?? "",
