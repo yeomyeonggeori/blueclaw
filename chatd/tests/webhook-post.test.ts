@@ -11,6 +11,7 @@ const BOT_SECRET = "1".repeat(64);
 const WEBHOOK_SECRET = "2".repeat(64);
 const MANAGER_SECRET = "3".repeat(64);
 const MEMBER_SECRET = "4".repeat(64);
+const METADATA_KIND = 39000;
 const ROSTER_KIND = 39002;
 const PUT_USER_KIND = 9000;
 
@@ -68,6 +69,10 @@ function roster(...seats: string[][]): BuzzEvent {
 	return { id: "roster", pubkey: "0".repeat(64), created_at: 1, kind: ROSTER_KIND, tags: [["d", CHANNEL], ...seats], content: "", sig: "" };
 }
 
+function metadata(...tags: string[][]): BuzzEvent {
+	return { ...roster(), id: "metadata", kind: METADATA_KIND, tags: [["d", CHANNEL], ...tags] };
+}
+
 function message(id: string, pubkey: string, content: string, tags: string[][] = []): BuzzEvent {
 	return { id, pubkey, created_at: 100, kind: 9, tags: [["h", CHANNEL], ...tags], content, sig: "" };
 }
@@ -119,7 +124,7 @@ describe("webhook.post", () => {
 describe("letting webhooks into a channel", () => {
 	const allow = (secret: string) => chatd().ask("person.channel.webhooks.allow", { actor: { kind: "buzz-secret", secret }, conversationID: CHANNEL });
 
-	test("is done by whoever manages the channel, as a seat that writes and reads nothing", async () => {
+	test("is done by whoever manages the channel, as a seat that only writes", async () => {
 		expect((await allow(MANAGER_SECRET)).status).toBe(200);
 
 		expect(published).toMatchObject([{ by: MANAGER, kind: PUT_USER_KIND, tags: [["h", CHANNEL], ["p", WEBHOOKS], ["role", "writer"]] }]);
@@ -129,6 +134,14 @@ describe("letting webhooks into a channel", () => {
 		held = [roster(["p", MANAGER, "", "owner"], ["p", WEBHOOKS, "", "writer"])];
 
 		expect((await allow(MANAGER_SECRET)).status).toBe(200);
+		expect(published).toEqual([]);
+	});
+
+	test("is refused while the channel is archived, whether or not they are already in", async () => {
+		for (const seats of [[], [["p", WEBHOOKS, "", "writer"]]]) {
+			held = [roster(["p", MANAGER, "", "owner"], ...seats), metadata(["archived", "true"])];
+			expect(await allow(MANAGER_SECRET)).toMatchObject({ status: 409, body: { reason: "archived" } });
+		}
 		expect(published).toEqual([]);
 	});
 

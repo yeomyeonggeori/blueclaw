@@ -82,6 +82,7 @@ import {
 	type PersonalMentions,
 } from "./personal/gateway.ts";
 import {
+	ChannelIsArchived,
 	LastOwnerCannotLeave,
 	NotChannelManager,
 	NotChannelOwner,
@@ -257,7 +258,7 @@ async function answerAsPerson(
 		if (error instanceof LastOwnerCannotLeave) {
 			return jsonResponse(409, { error: error.message, reason: error.reason });
 		}
-		if (error instanceof NotChannelOwner || error instanceof NotChannelManager) {
+		if (error instanceof NotChannelOwner || error instanceof NotChannelManager || error instanceof ChannelIsArchived) {
 			return jsonResponse(409, { error: error.message, reason: error.reason });
 		}
 		if (error instanceof OwnershipPartlyHandedOver) {
