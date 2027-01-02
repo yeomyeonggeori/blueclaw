@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yeomyeonggeori/blueclaw/internal/connectors"
@@ -68,23 +69,27 @@ func TestTaskMonitorHandlerListsAllTaskRunsWithoutQuery(t *testing.T) {
 }
 
 func TestTaskMonitorHandlerOffsetSkipsNewestTaskRuns(t *testing.T) {
-	taskRunService := task.NewTaskRunService(task.NewTaskEventService())
-	taskRunService.CreateTaskRun("person-1", "conversation-1", "oldest task")
-	taskRunService.CreateTaskRun("person-1", "conversation-1", "middle task")
-	newestTaskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "newest task")
-	handler := TaskMonitorHandler{TaskRunService: taskRunService}
-	request := httptest.NewRequest(http.MethodGet, "/admin/api/task?offset=1", nil)
-	responseRecorder := httptest.NewRecorder()
+	synctest.Test(t, func(t *testing.T) {
+		taskRunService := task.NewTaskRunService(task.NewTaskEventService())
+		taskRunService.CreateTaskRun("person-1", "conversation-1", "oldest task")
+		time.Sleep(time.Second)
+		taskRunService.CreateTaskRun("person-1", "conversation-1", "middle task")
+		time.Sleep(time.Second)
+		newestTaskRun := taskRunService.CreateTaskRun("person-1", "conversation-1", "newest task")
+		handler := TaskMonitorHandler{TaskRunService: taskRunService}
+		request := httptest.NewRequest(http.MethodGet, "/admin/api/task?offset=1", nil)
+		responseRecorder := httptest.NewRecorder()
 
-	handler.HandleListTaskRun(responseRecorder, request)
+		handler.HandleListTaskRun(responseRecorder, request)
 
-	responseBody := responseRecorder.Body.String()
-	if strings.Contains(responseBody, newestTaskRun.TaskRunID) {
-		t.Fatalf("expected newest task run to be skipped by offset, got %s", responseBody)
-	}
-	if strings.Count(responseBody, `"taskRunID"`) != 2 {
-		t.Fatalf("expected two task runs after offset, got %s", responseBody)
-	}
+		responseBody := responseRecorder.Body.String()
+		if strings.Contains(responseBody, newestTaskRun.TaskRunID) {
+			t.Fatalf("expected newest task run to be skipped by offset, got %s", responseBody)
+		}
+		if strings.Count(responseBody, `"taskRunID"`) != 2 {
+			t.Fatalf("expected two task runs after offset, got %s", responseBody)
+		}
+	})
 }
 
 func TestTaskMonitorHandlerIncludeTotalReturnsCountAfterFilter(t *testing.T) {
