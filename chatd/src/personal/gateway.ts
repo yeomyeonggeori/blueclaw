@@ -108,11 +108,14 @@ export type PersonalMessage = {
 	failureCause?: string;
 	isTemporary?: boolean;
 	lastReplyAt?: string;
+	webhook?: PersonalWebhook;
 };
+
+export type PersonalWebhook = { name: string };
 
 export type PersonalMessageMatch = Pick<
 	PersonalMessage,
-	"id" | "conversationID" | "parentID" | "authorExternalID" | "body" | "postedAt" | "attachments"
+	"id" | "conversationID" | "parentID" | "authorExternalID" | "body" | "postedAt" | "attachments" | "webhook"
 >;
 
 export type PersonalInboxReason = "mention" | "direct" | "thread_reply" | "channel";

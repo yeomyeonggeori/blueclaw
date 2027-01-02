@@ -23,6 +23,7 @@ import type {
 	ReactionRequest,
 	ReplyAttachmentDocument,
 	ReplySendRequest,
+	WebhookPostRequest,
 } from "./outbound-types.ts";
 
 function requireRecord(value: unknown, context: string): Record<string, unknown> {
@@ -336,6 +337,16 @@ export function parseMessagePostRequest(value: unknown): MessagePostRequest {
 		throw new Error("message.post requires threadID, channelID, or channelName");
 	}
 	return request;
+}
+
+export function parseWebhookPostRequest(value: unknown): WebhookPostRequest {
+	const record = requireRecord(value, "webhook.post request");
+	return {
+		channelID: requireString(record, "channelID"),
+		webhookName: requireString(record, "webhookName"),
+		message: requireString(record, "message"),
+		sendID: requireString(record, "sendID"),
+	};
 }
 
 export function parseAttachmentImportRequest(value: unknown): AttachmentImportRequest {

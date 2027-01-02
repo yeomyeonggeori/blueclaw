@@ -21,7 +21,7 @@ import { reactionsTo, type UserMessageReaction } from "./user-reactions.ts";
 import { mentionTags, mentionsOf, type UserMentions } from "./user-mentions.ts";
 import { askOf, recordsAResolution, resolutionOf } from "./ask-tags.ts";
 import type { PersonalAsk, PersonalAskResolution } from "../../choice.ts";
-import { answeredMessageIDsIn, carriesReplyKind, failureTextOf } from "../../event-tags.ts";
+import { answeredMessageIDsIn, carriesReplyKind, failureTextOf, webhookNamedIn } from "../../event-tags.ts";
 import {
 	AttachmentRefused,
 	isAlreadyKept,
@@ -489,6 +489,7 @@ export type UserMessage = {
 	failureCause?: string;
 	isTemporary?: boolean;
 	lastReplyAt?: string;
+	webhookName?: string;
 };
 
 export type UserMessageAttachment = {
@@ -705,7 +706,13 @@ export function unreactedMessageOf(event: BuzzEvent, channelID: string): Omit<Us
 		...failureTextOf(event.tags),
 		...askOfEvent(event),
 		...(carriesTag(event, TEMPORARY_TAG) && { isTemporary: true }),
+		...webhookNameFieldOf(event),
 	};
+}
+
+export function webhookNameFieldOf(event: BuzzEvent): { webhookName?: string } {
+	const webhookName = webhookNamedIn(event.tags);
+	return webhookName ? { webhookName } : {};
 }
 
 function answeredFieldOf(event: BuzzEvent): { answeredMessageIDs?: string[] } {

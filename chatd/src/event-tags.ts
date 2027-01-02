@@ -4,6 +4,7 @@ const RAW_REASON = "raw";
 const WORDS_ONLY_ANSWER = "words-only";
 const ANSWERS_TAG = "answers";
 const TYPING_STOPPED_TAG = ["typing", "stopped"];
+const WEBHOOK_TAG = "webhook";
 
 export type ReplyKind = "progress" | "checkpoint" | "error";
 
@@ -30,6 +31,18 @@ export function answersTags(messageIDs: string[]): string[][] {
 
 export function answeredMessageIDsIn(tags: string[][]): string[] {
 	return tags.filter((tag) => tag[0] === ANSWERS_TAG).flatMap((tag) => tag.slice(1));
+}
+
+export function webhookTag(name: string): string[] {
+	return [WEBHOOK_TAG, name];
+}
+
+export function webhookNamedIn(tags: string[][]): string | undefined {
+	return tags.find((tag) => tag[0] === WEBHOOK_TAG)?.[1];
+}
+
+export function webhookThatWrote(event: { pubkey: string; tags: string[][] }, agentPubkeyHex: string | undefined): string | undefined {
+	return event.pubkey === agentPubkeyHex ? webhookNamedIn(event.tags) : undefined;
 }
 
 export function typingStoppedTag(): string[] {

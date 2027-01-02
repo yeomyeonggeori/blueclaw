@@ -12,10 +12,10 @@ import { mentionsOf } from "../adapters/buzz/user-mentions.ts";
 import { publisherClockAllowanceSeconds } from "../adapters/buzz/publisher-clock.ts";
 import { TYPING_INDICATOR_KIND } from "../adapters/buzz/user-typing.ts";
 import { DELETE_MESSAGE_KIND, EVENT_DELETION_KIND, REACTION_KIND, isAbout } from "../adapters/buzz/deletions.ts";
-import { saysTypingStopped } from "../event-tags.ts";
+import { saysTypingStopped, webhookThatWrote } from "../event-tags.ts";
 import { arrivalPreviewOf, type AttachmentKind } from "./arrival-preview.ts";
 import type { PersonalMessage } from "./gateway.ts";
-import { personalMessageOf } from "./personal-message.ts";
+import { personalMessageOf, webhookFieldOf } from "./personal-message.ts";
 
 const STREAM_MESSAGE_KIND = 9;
 const MEMBER_ADDED_NOTIFICATION_KIND = 44100;
@@ -36,6 +36,7 @@ export type Arrival = {
 	messageID: string;
 	authorExternalID: string;
 	authorIsTheAgent?: true;
+	authorName?: string;
 	recipientExternalIDs: string[];
 	preview: string;
 	attachmentKinds: AttachmentKind[];
@@ -357,7 +358,7 @@ export class BuzzArrivalWatch {
 			recipientExternalIDs: watcher.participantsByChannel.get(channelID) ?? [],
 			...arrivalPreviewOf(event),
 			...(watcher.listingsApplied === watcher.listingsStarted
-				? { message: personalMessageOf({ ...unreactedMessageOf(event, channelID), reactions: [] }) }
+				? { message: this.carriedMessageOf(event, channelID) }
 				: {}),
 		};
 		void this.dependencies
@@ -390,9 +391,16 @@ export class BuzzArrivalWatch {
 			.catch((reason) => reportWatchFailure(`edit of ${messageID} in ${channelID}`, reason));
 	}
 
-	private authorshipOf(event: BuzzEvent): { authorIsTheAgent?: true } {
+	private carriedMessageOf(event: BuzzEvent, channelID: string): PersonalMessage {
+		const message = { ...unreactedMessageOf(event, channelID), reactions: [] };
+		return { ...personalMessageOf(message), ...webhookFieldOf(message, this.dependencies.agentExternalID) };
+	}
+
+	private authorshipOf(event: BuzzEvent): { authorIsTheAgent?: true; authorName?: string } {
 		const agentExternalID = this.dependencies.agentExternalID;
-		return agentExternalID && event.pubkey === agentExternalID ? { authorIsTheAgent: true } : {};
+		if (!agentExternalID || event.pubkey !== agentExternalID) return {};
+		const authorName = webhookThatWrote(event, agentExternalID);
+		return authorName ? { authorName } : { authorIsTheAgent: true };
 	}
 
 	private remember(eventID: string): void {

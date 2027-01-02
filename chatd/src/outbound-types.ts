@@ -228,7 +228,7 @@ export interface MessageSearchRequest {
 
 export type MessageDetails = Pick<
 	PersonalMessage,
-	"editedAt" | "mentions" | "reactions" | "attachments" | "ask" | "answeredMessageIDs" | "isCheckpoint" | "isFailure" | "lastReplyAt"
+	"editedAt" | "mentions" | "reactions" | "attachments" | "ask" | "answeredMessageIDs" | "isCheckpoint" | "isFailure" | "lastReplyAt" | "webhook"
 >;
 
 export interface MessageSearchCandidateDocument extends MessageDetails {
@@ -321,6 +321,15 @@ export interface MessagePostResponse {
 	messageID: string;
 	channelID?: string;
 }
+
+export interface WebhookPostRequest {
+	channelID: string;
+	webhookName: string;
+	message: string;
+	sendID: string;
+}
+
+export type WebhookPostResponse = { messageID: string } | { refusal: "archived" | "missing" };
 
 export interface IdentityResolveRequest {
 	senderID: string;

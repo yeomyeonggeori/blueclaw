@@ -302,6 +302,23 @@ describe("watching a person's conversations for arriving messages", () => {
 		expect(told[1]).not.toHaveProperty("authorIsTheAgent");
 	});
 
+	test("a message a webhook wrote arrives under the webhook's name", async () => {
+		const { watch, relays, told, now } = harness(new Map([[aliceSecret, [group("channel-1", ["alice", "agent"])]]]), undefined, "agent");
+		await watch.watch(aliceSecret, arrivalsURL);
+		const posted = (id: string, author: string): BuzzEvent => {
+			const event = message(id, "channel-1", author, now());
+			return { ...event, tags: [...event.tags, ["webhook", "배포 알림"]] };
+		};
+
+		deliverTo(openedRelay(relays, aliceSecret), "channel-1", posted("m-webhook", "agent"));
+		deliverTo(openedRelay(relays, aliceSecret), "channel-1", posted("m-forged", "bob"));
+
+		expect(told[0]).toMatchObject({ messageID: "m-webhook", authorName: "배포 알림", message: { webhook: { name: "배포 알림" } } });
+		expect(told[0]).not.toHaveProperty("authorIsTheAgent");
+		expect(told[1]).not.toHaveProperty("authorName");
+		expect(told[1]?.message).not.toHaveProperty("webhook");
+	});
+
 	test("an edit tells the people it calls on again, under the message it changed", async () => {
 		const room = group("channel-1", ["alice", "bob", "carol"]);
 		const { watch, relays, told, now } = harness(new Map([[aliceSecret, [room]]]));

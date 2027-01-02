@@ -49,6 +49,7 @@ import {
 	parseProgressRequest,
 	parseReactionRequest,
 	parseReplySendRequest,
+	parseWebhookPostRequest,
 } from "./outbound-parse.ts";
 import {
 	MessageChangeRefused,
@@ -88,7 +89,7 @@ import {
 	TargetIsChannelOwner,
 } from "./adapters/buzz/user-channels.ts";
 import { askKindOf, askTags } from "./adapters/buzz/ask-tags.ts";
-import { answersTags, rawFailureTag, replyKindTag, wordsOnlyAnswerTag } from "./event-tags.ts";
+import { answersTags, rawFailureTag, replyKindTag, webhookTag, webhookThatWrote, wordsOnlyAnswerTag } from "./event-tags.ts";
 import type {
 	AgentPartDocument,
 	AskInteractionDocument,
@@ -115,6 +116,7 @@ import type {
 	ReplyAttachmentDocument,
 	ReplySendRequest,
 	ReplySendResponse,
+	WebhookPostResponse,
 } from "./outbound-types.ts";
 
 type PlatformChatAdapter = MattermostAdapter | BuzzAdapter;
@@ -150,6 +152,7 @@ const capabilityHandlers: Record<string, CapabilityHandler> = {
 	"message.search": handleMessageSearch,
 	"message_delete": handleMessageDelete,
 	"message.replies": handleMessageReplies,
+	"webhook.post": handleWebhookPost,
 	"interaction.resolve": handleInteractionResolve,
 	"card.compile": handleCardCompile,
 };
@@ -692,6 +695,9 @@ async function handleMessageEdit(
 		return { dispatchID: result.id };
 	}
 	return await withTheMessageToChange(adapter, configuration, requestDocument, async (target) => {
+		if (webhookThatWrote(target.event, adapter.botPubkey)) {
+			throw new MessageChangeRefused(`message ${target.event.id} came in through a webhook, and nobody here edits what an outside service wrote`);
+		}
 		const result = await adapter.editMessage(target.threadID, target.event.id, message, {
 			signerSecretHex: target.signerSecretHex,
 			keptAttachments: requestDocument.keptAttachments,
@@ -714,15 +720,16 @@ async function handleMessageDelete(
 	}
 	const keyring = signingKeyring(configuration.admindBaseURL);
 	return await withTheMessageToChange(adapter, configuration, requestDocument, async (target) => {
+		const isAskedByAChannelAdministrator = () =>
+			isElevatedIn(adapter, target.channelID, (requestDocument.requesterPubkeyHex ?? "").trim().toLowerCase(), true);
+		if (webhookThatWrote(target.event, adapter.botPubkey) && !(await isAskedByAChannelAdministrator())) {
+			throw new MessageChangeRefused(`message ${target.event.id} came in through a webhook, and only an owner or an admin of its channel deletes it`);
+		}
 		await deleteThread({
 			relay: target.relay,
 			channelID: target.channelID,
 			rootEventId: target.event.id,
-			mayClearReplies: async () => {
-				if (target.event.pubkey !== adapter.botPubkey) return true;
-				const requesterPubkeyHex = (requestDocument.requesterPubkeyHex ?? "").trim().toLowerCase();
-				return isElevatedIn(adapter, target.channelID, requesterPubkeyHex, true);
-			},
+			mayClearReplies: async () => target.event.pubkey !== adapter.botPubkey || isAskedByAChannelAdministrator(),
 			deleteRoot: () => adapter.deleteMessage(target.threadID, target.event.id, target.signerSecretHex),
 			deleteReply: async (reply) =>
 				adapter.deleteMessage(
@@ -1023,9 +1030,7 @@ async function messageSearchCandidateDocuments(
 	const actorPubkeyHex = (requesterPubkeyHex ?? "").trim();
 	const documents: MessageSearchCandidateDocument[] = [];
 	for (const candidate of candidates) {
-		const editable =
-			candidate.authorPubkeyHex === adapter.botPubkey ||
-			(actorPubkeyHex !== "" && candidate.authorPubkeyHex === actorPubkeyHex);
+		const editable = candidate.authoredByAssistant || (actorPubkeyHex !== "" && candidate.authorPubkeyHex === actorPubkeyHex);
 		const deletable = editable || (await isElevatedIn(adapter, candidate.channelID, actorPubkeyHex));
 		const { message, ...found } = candidate;
 		documents.push({ ...found, editable, deletable, ...messageDetailsOf(message, adapter.botPubkey) });
@@ -1034,7 +1039,7 @@ async function messageSearchCandidateDocuments(
 }
 
 function messageDetailsOf(message: UserMessage, agentPubkeyHex: string | undefined): MessageDetails {
-	const { mentions, reactions, attachments, ask, answeredMessageIDs, isCheckpoint, isFailure } = personalMessageOf(message, agentPubkeyHex);
+	const { mentions, reactions, attachments, ask, answeredMessageIDs, isCheckpoint, isFailure, webhook } = personalMessageOf(message, agentPubkeyHex);
 	return {
 		editedAt: message.editedAt,
 		mentions,
@@ -1044,6 +1049,7 @@ function messageDetailsOf(message: UserMessage, agentPubkeyHex: string | undefin
 		answeredMessageIDs,
 		isCheckpoint,
 		isFailure,
+		webhook,
 	};
 }
 
@@ -1201,6 +1207,21 @@ async function handleMessagePost(
 			? await adapter.postChannelMessage(channelID, message, keptAttachments, tags)
 			: await adapter.postChannelMessage(channelID, message);
 	return { messageID: posted.id, channelID };
+}
+
+async function handleWebhookPost(
+	adapter: PlatformChatAdapter,
+	_configuration: ChatdConfiguration,
+	requestBody: unknown,
+): Promise<WebhookPostResponse> {
+	const { channelID, webhookName, message, sendID } = parseWebhookPostRequest(requestBody);
+	if (!(adapter instanceof BuzzAdapter)) {
+		throw new MalformedRequest(`platform ${adapter.name} does not serve webhook.post`);
+	}
+	const standing = await adapter.channelStanding(channelID);
+	if (standing !== "open") return { refusal: standing };
+	const posted = await adapter.postChannelMessage(channelID, message, [], [webhookTag(webhookName), ...sendTags(sendID)]);
+	return { messageID: posted.id };
 }
 
 function calledOn(mentions: PersonalMentions | undefined): UserMentions | undefined {
