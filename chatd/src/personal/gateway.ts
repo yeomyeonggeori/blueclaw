@@ -252,6 +252,7 @@ export interface PersonalGateway {
 		externalID: string,
 	): Promise<{ newToChannel: boolean }>;
 	changeChannel(actor: ActorCredential, conversationID: string, change: PersonalChannelChange): Promise<{ name?: string }>;
+	allowWebhooks(actor: ActorCredential, conversationID: string): Promise<void>;
 	deleteChannel(actor: ActorCredential, conversationID: string): Promise<void>;
 	markReadThrough(actor: ActorCredential, conversationID: string, messageID: string, threadRootID?: string): Promise<void>;
 	markConversationsRead(actor: ActorCredential, conversationIDs?: readonly string[]): Promise<string[]>;

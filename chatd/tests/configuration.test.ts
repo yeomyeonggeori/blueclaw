@@ -49,6 +49,14 @@ test("chatd keeps the connectors route when no relay door is named", () => {
 	expect(configuration.relayInboundURL).toBeUndefined();
 });
 
+test("the key webhooks sign with is optional, and refused when it is no key", () => {
+	const buzz = { CHATD_BOT_USER_NAME: "internkim", CHATD_BUZZ_RELAY_URL: "ws://127.0.0.1:3000", CHATD_BUZZ_PRIVATE_KEY: "1".repeat(64) };
+
+	expect(loadConfiguration(buzz).buzz?.webhookPrivateKeyHex).toBeUndefined();
+	expect(loadConfiguration({ ...buzz, CHATD_BUZZ_WEBHOOK_PRIVATE_KEY: "A".repeat(64) }).buzz?.webhookPrivateKeyHex).toBe("a".repeat(64));
+	expect(() => loadConfiguration({ ...buzz, CHATD_BUZZ_WEBHOOK_PRIVATE_KEY: "short" })).toThrow("CHATD_BUZZ_WEBHOOK_PRIVATE_KEY must be 64 hex characters");
+});
+
 test("chatd holds the agent's messages for the file journal at the socket it is given, and for none when given none", () => {
   const buzz = { CHATD_BOT_USER_NAME: "internkim", CHATD_BUZZ_RELAY_URL: "ws://127.0.0.1:3000", CHATD_BUZZ_PRIVATE_KEY: "1".repeat(64) };
 

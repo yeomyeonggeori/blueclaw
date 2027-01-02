@@ -11,7 +11,7 @@ import {
 	threadTagsOf,
 	type BuzzEvent,
 } from "./types.ts";
-import { rolesOnRoster } from "./user-channels.ts";
+import { isWriterSeat, rolesOnRoster } from "./user-channels.ts";
 import { readChannelWindowAsUser } from "./channel-window.ts";
 import { sentOnce } from "./sent-once.ts";
 import { threadEventsOf } from "./thread-events.ts";
@@ -768,7 +768,7 @@ export function participantsOf(metadata: BuzzEvent | undefined, roster: BuzzEven
 
 function pubkeysNamedOn(event: BuzzEvent | undefined): string[] {
 	return (event?.tags ?? [])
-		.filter((tag) => tag[0] === "p" && typeof tag[1] === "string")
+		.filter((tag) => tag[0] === "p" && typeof tag[1] === "string" && !isWriterSeat(tag))
 		.map((tag) => tag[1] as string);
 }
 

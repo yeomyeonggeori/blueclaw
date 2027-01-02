@@ -1,8 +1,9 @@
 import type { UserMessageMatch } from "../adapters/buzz/user-message-search.ts";
 import type { UserMessage, UserMessageAttachment } from "../adapters/buzz/user-session.ts";
+import type { HostKeys } from "../event-tags.ts";
 import type { PersonalAttachment, PersonalMessage, PersonalMessageMatch, PersonalWebhook } from "./gateway.ts";
 
-export function personalMessageOf(message: UserMessage, agentExternalID?: string): PersonalMessage {
+export function personalMessageOf(message: UserMessage, hostKeys: HostKeys = {}): PersonalMessage {
 	return {
 		id: message.id,
 		conversationID: message.conversationID,
@@ -17,7 +18,7 @@ export function personalMessageOf(message: UserMessage, agentExternalID?: string
 			byExternalIDs: reaction.byPubkeyHexes,
 		})),
 		attachments: personalAttachmentsOf(message.attachments),
-		...(message.ask && message.authorPubkeyHex === agentExternalID && { ask: message.ask }),
+		...(message.ask && message.authorPubkeyHex === hostKeys.agentPubkeyHex && { ask: message.ask }),
 		...(message.answeredMessageIDs && { answeredMessageIDs: message.answeredMessageIDs }),
 		...(message.isCheckpoint && { isCheckpoint: true }),
 		...(message.isFailure && { isFailure: true }),
@@ -26,11 +27,11 @@ export function personalMessageOf(message: UserMessage, agentExternalID?: string
 		...(message.failureCause && { failureCause: message.failureCause }),
 		...(message.isTemporary && { isTemporary: true }),
 		...(message.lastReplyAt && { lastReplyAt: message.lastReplyAt }),
-		...webhookFieldOf(message, agentExternalID),
+		...webhookFieldOf(message, hostKeys),
 	};
 }
 
-export function personalMatchOf(match: UserMessageMatch, agentExternalID: string): PersonalMessageMatch {
+export function personalMatchOf(match: UserMessageMatch, hostKeys: HostKeys): PersonalMessageMatch {
 	return {
 		id: match.id,
 		conversationID: match.conversationID,
@@ -39,15 +40,15 @@ export function personalMatchOf(match: UserMessageMatch, agentExternalID: string
 		body: match.body,
 		postedAt: match.postedAt,
 		attachments: personalAttachmentsOf(match.attachments),
-		...webhookFieldOf(match, agentExternalID),
+		...webhookFieldOf(match, hostKeys),
 	};
 }
 
-export function webhookFieldOf(
+function webhookFieldOf(
 	message: Pick<UserMessage, "authorPubkeyHex" | "webhookName">,
-	agentExternalID: string | undefined,
+	{ webhookPubkeyHex }: HostKeys,
 ): { webhook?: PersonalWebhook } {
-	if (!message.webhookName || message.authorPubkeyHex !== agentExternalID) return {};
+	if (!message.webhookName || message.authorPubkeyHex !== webhookPubkeyHex) return {};
 	return { webhook: { name: message.webhookName } };
 }
 

@@ -41,8 +41,10 @@ export function webhookNamedIn(tags: string[][]): string | undefined {
 	return tags.find((tag) => tag[0] === WEBHOOK_TAG)?.[1];
 }
 
-export function webhookThatWrote(event: { pubkey: string; tags: string[][] }, agentPubkeyHex: string | undefined): string | undefined {
-	return event.pubkey === agentPubkeyHex ? webhookNamedIn(event.tags) : undefined;
+export type HostKeys = { agentPubkeyHex?: string; webhookPubkeyHex?: string };
+
+export function webhookThatWrote(event: { pubkey: string; tags: string[][] }, { webhookPubkeyHex }: HostKeys): string | undefined {
+	return event.pubkey === webhookPubkeyHex ? webhookNamedIn(event.tags) : undefined;
 }
 
 export function typingStoppedTag(): string[] {

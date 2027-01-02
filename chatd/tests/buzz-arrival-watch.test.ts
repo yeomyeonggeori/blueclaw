@@ -15,6 +15,7 @@ import { RelayLoginRefused } from "../src/adapters/buzz/relay-connection.ts";
 import type { BuzzEvent } from "../src/adapters/buzz/types.ts";
 import { channelMessagePageOf, pubkeyFromSecret, type UserConversation } from "../src/adapters/buzz/user-session.ts";
 import { personalMessageOf } from "../src/personal/personal-message.ts";
+import type { HostKeys } from "../src/event-tags.ts";
 import { publisherClockAllowanceSeconds } from "../src/adapters/buzz/publisher-clock.ts";
 
 const aliceSecret = "1".repeat(64);
@@ -106,7 +107,7 @@ function deliverTo(relay: FakeRelay, channelID: string, event: BuzzEvent): void 
 function harness(
 	conversationsBySecret: Map<string, UserConversation[]>,
 	listing: () => Promise<void> = async () => {},
-	agentExternalID?: string,
+	hostKeys?: HostKeys,
 ) {
 	const relays = new Map<string, FakeRelay>();
 	const told: Arrival[] = [];
@@ -141,7 +142,7 @@ function harness(
 			changed.push(change);
 		},
 		now: () => now,
-		agentExternalID,
+		hostKeys,
 	});
 	return {
 		watch,
@@ -287,7 +288,7 @@ describe("watching a person's conversations for arriving messages", () => {
 		const { watch, relays, told, now } = harness(
 			new Map([[aliceSecret, [conversation("dm-agent", ["alice", "agent-key"]), conversation("dm-1", ["alice", "bob"])]]]),
 			async () => {},
-			"agent-key",
+			{ agentPubkeyHex: "agent-key" },
 		);
 		await watch.watch(aliceSecret, arrivalsURL);
 		const relay = openedRelay(relays, aliceSecret);
@@ -303,14 +304,14 @@ describe("watching a person's conversations for arriving messages", () => {
 	});
 
 	test("a message a webhook wrote arrives under the webhook's name", async () => {
-		const { watch, relays, told, now } = harness(new Map([[aliceSecret, [group("channel-1", ["alice", "agent"])]]]), undefined, "agent");
+		const { watch, relays, told, now } = harness(new Map([[aliceSecret, [group("channel-1", ["alice", "agent"])]]]), undefined, { agentPubkeyHex: "agent", webhookPubkeyHex: "webhooks" });
 		await watch.watch(aliceSecret, arrivalsURL);
 		const posted = (id: string, author: string): BuzzEvent => {
 			const event = message(id, "channel-1", author, now());
 			return { ...event, tags: [...event.tags, ["webhook", "배포 알림"]] };
 		};
 
-		deliverTo(openedRelay(relays, aliceSecret), "channel-1", posted("m-webhook", "agent"));
+		deliverTo(openedRelay(relays, aliceSecret), "channel-1", posted("m-webhook", "webhooks"));
 		deliverTo(openedRelay(relays, aliceSecret), "channel-1", posted("m-forged", "bob"));
 
 		expect(told[0]).toMatchObject({ messageID: "m-webhook", authorName: "배포 알림", message: { webhook: { name: "배포 알림" } } });

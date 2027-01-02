@@ -12,10 +12,10 @@ import { mentionsOf } from "../adapters/buzz/user-mentions.ts";
 import { publisherClockAllowanceSeconds } from "../adapters/buzz/publisher-clock.ts";
 import { TYPING_INDICATOR_KIND } from "../adapters/buzz/user-typing.ts";
 import { DELETE_MESSAGE_KIND, EVENT_DELETION_KIND, REACTION_KIND, isAbout } from "../adapters/buzz/deletions.ts";
-import { saysTypingStopped, webhookThatWrote } from "../event-tags.ts";
+import { saysTypingStopped, webhookThatWrote, type HostKeys } from "../event-tags.ts";
 import { arrivalPreviewOf, type AttachmentKind } from "./arrival-preview.ts";
 import type { PersonalMessage } from "./gateway.ts";
-import { personalMessageOf, webhookFieldOf } from "./personal-message.ts";
+import { personalMessageOf } from "./personal-message.ts";
 
 const STREAM_MESSAGE_KIND = 9;
 const MEMBER_ADDED_NOTIFICATION_KIND = 44100;
@@ -84,7 +84,7 @@ export type ArrivalWatchDependencies = {
 	tellAttachments: (attachmentsURL: string, naming: AttachmentNaming) => Promise<void>;
 	tellChange: (changesURL: string, change: Change) => Promise<void>;
 	now: () => number;
-	agentExternalID?: string;
+	hostKeys?: HostKeys;
 };
 
 type Watcher = {
@@ -103,7 +103,7 @@ type Watcher = {
 export function createBuzzArrivalWatch(
 	relayURL: string,
 	authTagJSON: string | undefined,
-	agentExternalID: string,
+	hostKeys: HostKeys,
 ): BuzzArrivalWatch {
 	return new BuzzArrivalWatch({
 		openRelay: (userSecretHex) => createBuzzRelayClient(relayURL, userSecretHex, authTagJSON),
@@ -114,7 +114,7 @@ export function createBuzzArrivalWatch(
 		tellAttachments: postToTheRelay,
 		tellChange: postToTheRelay,
 		now: () => Date.now(),
-		agentExternalID,
+		hostKeys,
 	});
 }
 
@@ -358,7 +358,7 @@ export class BuzzArrivalWatch {
 			recipientExternalIDs: watcher.participantsByChannel.get(channelID) ?? [],
 			...arrivalPreviewOf(event),
 			...(watcher.listingsApplied === watcher.listingsStarted
-				? { message: this.carriedMessageOf(event, channelID) }
+				? { message: personalMessageOf({ ...unreactedMessageOf(event, channelID), reactions: [] }, { webhookPubkeyHex: this.dependencies.hostKeys?.webhookPubkeyHex }) }
 				: {}),
 		};
 		void this.dependencies
@@ -391,16 +391,11 @@ export class BuzzArrivalWatch {
 			.catch((reason) => reportWatchFailure(`edit of ${messageID} in ${channelID}`, reason));
 	}
 
-	private carriedMessageOf(event: BuzzEvent, channelID: string): PersonalMessage {
-		const message = { ...unreactedMessageOf(event, channelID), reactions: [] };
-		return { ...personalMessageOf(message), ...webhookFieldOf(message, this.dependencies.agentExternalID) };
-	}
-
 	private authorshipOf(event: BuzzEvent): { authorIsTheAgent?: true; authorName?: string } {
-		const agentExternalID = this.dependencies.agentExternalID;
-		if (!agentExternalID || event.pubkey !== agentExternalID) return {};
-		const authorName = webhookThatWrote(event, agentExternalID);
-		return authorName ? { authorName } : { authorIsTheAgent: true };
+		const { hostKeys = {} } = this.dependencies;
+		if (event.pubkey === hostKeys.agentPubkeyHex) return { authorIsTheAgent: true };
+		const authorName = webhookThatWrote(event, hostKeys);
+		return authorName ? { authorName } : {};
 	}
 
 	private remember(eventID: string): void {

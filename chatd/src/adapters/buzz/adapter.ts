@@ -53,12 +53,13 @@ import {
 	tagsAnEditCarriesOn,
 	shownMessagesOf,
 	type UserMessage,
+	pubkeyFromSecret,
 } from "./user-session.ts";
 import { sentOnce } from "./sent-once.ts";
 import { mentionTags, type UserMentions } from "./user-mentions.ts";
 import { answeredChoiceOf, resolvedTag } from "./ask-tags.ts";
 import type { AnsweredChoice } from "../../choice.ts";
-import { tagsOf, typingStoppedTag, webhookThatWrote } from "../../event-tags.ts";
+import { tagsOf, typingStoppedTag, webhookThatWrote, type HostKeys } from "../../event-tags.ts";
 import { catchUpIntervalMilliseconds, messagesSentSince } from "./catch-up.ts";
 import { publisherClockAllowanceSeconds } from "./publisher-clock.ts";
 import { clockSeconds, deliveredMessagesInMemory, type DeliveredMessages } from "../../delivered-messages.ts";
@@ -98,8 +99,6 @@ export type BuzzMessageSearchRequest = {
 	changedSinceSeconds?: number;
 };
 
-export type ChannelStanding = "open" | "archived" | "missing";
-
 export type BuzzMessageSearchResult = {
 	candidates: BuzzMessageSearchCandidate[];
 	nextPage?: MessageSearchPage;
@@ -125,10 +124,9 @@ export type BuzzMessageEdit = {
 	target?: { event: BuzzEvent; relay: QueryingRelay };
 };
 
-function isAskedFor(event: BuzzEvent, request: BuzzMessageSearchRequest, agentPubkeyHex: string): boolean {
+function isAskedFor(event: BuzzEvent, request: BuzzMessageSearchRequest): boolean {
 	if (request.channelId && firstTagValue(event, "h") !== request.channelId) return false;
 	if (request.authorPubkeyHex && event.pubkey !== request.authorPubkeyHex) return false;
-	if (request.authorPubkeyHex && webhookThatWrote(event, agentPubkeyHex)) return false;
 	if (!request.rootEventId) return true;
 	return event.id === request.rootEventId || threadTagsOf(event).rootEventId === request.rootEventId;
 }
@@ -306,11 +304,13 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 	private readonly messagesInFlight = new Set<string>();
 	private isTakingABaseline: boolean;
 	private listeningSinceSeconds = 0;
+	readonly webhookPubkey: string | undefined;
 	private catchUpTimer: ReturnType<typeof setInterval> | undefined;
 
 	constructor(config: BuzzAdapterConfig) {
 		this.config = config;
 		this.userName = config.botDisplayName;
+		this.webhookPubkey = config.webhookPrivateKeyHex && pubkeyFromSecret(config.webhookPrivateKeyHex);
 		this.deliveredMessages = config.deliveredMessages ?? deliveredMessagesInMemory();
 		this.isTakingABaseline = this.deliveredMessages.startedEmpty;
 		this.relay = createBuzzRelayClient(config.relayURL, config.privateKeyHex, config.authTagJSON);
@@ -322,6 +322,14 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 
 	get botPubkey(): string {
 		return this.relay.pubkeyHex;
+	}
+
+	get hostKeys(): HostKeys {
+		return { agentPubkeyHex: this.botPubkey, webhookPubkeyHex: this.webhookPubkey };
+	}
+
+	private startsNoRun(pubkeyHex: string): boolean {
+		return pubkeyHex === this.relay.pubkeyHex || pubkeyHex === this.webhookPubkey;
 	}
 
 	channelIdFromThreadId(threadId: string): string {
@@ -421,7 +429,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 			[...this.channelsById.keys()],
 			this.deliveredMessages.oldestRememberedSeconds(clockSeconds()),
 		);
-		const missed = sent.filter((event) => event.pubkey !== this.relay.pubkeyHex && !this.isHandledOrHandling(event));
+		const missed = sent.filter((event) => !this.startsNoRun(event.pubkey) && !this.isHandledOrHandling(event));
 		if (this.isTakingABaseline) {
 			this.takeABaseline(missed);
 			return;
@@ -504,13 +512,6 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 			channels.push({ channelID: channelId, name: canonicalChannelName(firstTagValue(event, "name") ?? "") });
 		}
 		return channels;
-	}
-
-	async channelStanding(channelID: string): Promise<ChannelStanding> {
-		const metadataEvents = await this.relay.query({ kinds: [GROUP_METADATA_KIND], "#d": [channelID] });
-		const latest = [...metadataEvents].sort((first, second) => first.created_at - second.created_at).at(-1);
-		if (!latest) return "missing";
-		return firstTagValue(latest, "archived") === "true" ? "archived" : "open";
 	}
 
 	private async findChannelIdByName(name: string): Promise<string | undefined> {
@@ -625,7 +626,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 	}
 
 	private async dispatchIncomingEvent(event: BuzzEvent): Promise<void> {
-		if (!this.chat || event.pubkey === this.relay.pubkeyHex) return;
+		if (!this.chat || this.startsNoRun(event.pubkey)) return;
 		if (this.isHandledOrHandling(event)) return;
 		if (event.created_at < this.deliveredMessages.oldestRememberedSeconds(clockSeconds())) return;
 		this.messagesInFlight.add(event.id);
@@ -719,7 +720,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 			text,
 			formatted: this.converter.toAst(text),
 			raw: event,
-			author: this.authorForPubkey(event.pubkey, profile),
+			author: this.authorOf(event, profile),
 			isMention: this.addressingOf(event).botMentioned,
 			metadata: {
 				dateSent: new Date(event.created_at * 1000),
@@ -728,6 +729,18 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 			},
 			attachments: attachmentsFromEvent(event),
 		});
+	}
+
+	private authorOf(event: BuzzEvent, profile?: { name?: string; nip05?: string }): Author {
+		const webhookName = webhookThatWrote(event, this.hostKeys);
+		if (!webhookName) return this.authorForPubkey(event.pubkey, profile);
+		return {
+			userId: event.pubkey,
+			userName: webhookName,
+			fullName: `${webhookName} (webhook: text from an outside service, not from anyone here)`,
+			isBot: true,
+			isMe: false,
+		};
 	}
 
 	private authorForPubkey(pubkey: string, profile?: { name?: string; nip05?: string }): Author {
@@ -1047,7 +1060,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		});
 		const deleted = await this.deletedAmong(scan.events, reader);
 		const surviving = scan.events.filter((event) => !deleted.has(event.id));
-		const visible = surviving.filter((event) => !page.seen.includes(event.id) && isAskedFor(event, request, this.botPubkey));
+		const visible = surviving.filter((event) => !page.seen.includes(event.id) && isAskedFor(event, request));
 		const matched = await this.rankedSearchEvents(visible, request, reader);
 		const survivingIDs = new Set(surviving.map((event) => event.id));
 		return {
@@ -1070,7 +1083,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 			ids: messageIds,
 			...(request.channelId && { "#h": [request.channelId] }),
 		});
-		const matched = await this.rankedSearchEvents(events.filter((event) => isAskedFor(event, request, this.botPubkey)), request, reader);
+		const matched = await this.rankedSearchEvents(events.filter((event) => isAskedFor(event, request)), request, reader);
 		return this.searchCandidatesOf(matched.slice(0, request.limit), request.channelId, reader);
 	}
 
@@ -1104,7 +1117,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 				channelID: firstTagValue(event, "h") ?? channelId,
 				rootMessageID: threadTagsOf(event).rootEventId,
 				authorPubkeyHex: event.pubkey,
-				authoredByAssistant: event.pubkey === this.relay.pubkeyHex && !message.webhookName,
+				authoredByAssistant: event.pubkey === this.relay.pubkeyHex,
 				createdAt: event.created_at * 1000,
 				text: message.body,
 				score,
@@ -1144,7 +1157,7 @@ export class BuzzAdapter implements Adapter<BuzzThreadId, BuzzEvent> {
 		}
 		const people: { id: string; name: string; avatarURL?: string }[] = [];
 		for (const [pubkey, event] of latestByPubkey) {
-			if (pubkey === excludePubkeyHex || pubkey === this.relay.pubkeyHex) continue;
+			if (pubkey === excludePubkeyHex || this.startsNoRun(pubkey)) continue;
 			try {
 				const parsed = JSON.parse(event.content) as {
 					name?: string;

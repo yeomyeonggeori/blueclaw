@@ -45,6 +45,7 @@ import {
 import {
 	addChannelMembersAsUser,
 	addChannelOwnerAsUser,
+	allowWebhooksAsUser,
 	changeChannelAsUser,
 	createChannelAsUser,
 	deleteChannelAsUser,
@@ -86,6 +87,7 @@ import {
 } from "./gateway.ts";
 import { createBuzzArrivalWatch, type BuzzArrivalWatch } from "./buzz-arrival-watch.ts";
 import { personalMatchOf, personalMessageOf } from "./personal-message.ts";
+import type { HostKeys } from "../event-tags.ts";
 
 export type BuzzPersonalSettings = {
 	relayURL: string;
@@ -126,9 +128,9 @@ function unreadCountOf(activity: ActivityRow): PersonalReadCount {
 	return { status: hasMore ? "at_least" : "exact", value: Math.max(ids.length, fewest) };
 }
 
-function personalPageOf(page: UserMessagePage, readAt: string, agentExternalID?: string): PersonalMessagePage {
+function personalPageOf(page: UserMessagePage, readAt: string, hostKeys: HostKeys): PersonalMessagePage {
 	return {
-		messages: page.messages.map((message) => personalMessageOf(message, agentExternalID)),
+		messages: page.messages.map((message) => personalMessageOf(message, hostKeys)),
 		hasMoreBefore: page.hasMoreBefore,
 		readAt,
 	};
@@ -143,7 +145,11 @@ class BuzzPersonalGateway implements PersonalGateway {
 		private readonly adapter: BuzzAdapter,
 		private readonly settings: BuzzPersonalSettings,
 	) {
-		this.arrivals = createBuzzArrivalWatch(settings.relayURL, settings.authTagJSON, adapter.botPubkey);
+		this.arrivals = createBuzzArrivalWatch(settings.relayURL, settings.authTagJSON, adapter.hostKeys);
+	}
+
+	private hostKeysNaming(agentExternalID: string | undefined): HostKeys {
+		return { ...this.adapter.hostKeys, agentPubkeyHex: agentExternalID };
 	}
 
 	async watchArrivals(
@@ -375,6 +381,13 @@ class BuzzPersonalGateway implements PersonalGateway {
 		return changeChannelAsUser({ relayURL: this.settings.relayURL, userSecretHex: actor.secret, channelID: conversationID, change });
 	}
 
+	async allowWebhooks(actor: ActorCredential, conversationID: string): Promise<void> {
+		this.require(actor);
+		const { webhookPubkey } = this.adapter;
+		if (!webhookPubkey) throw new UnsupportedByPlatform(this.platform, "take webhooks before it holds a key for them");
+		await allowWebhooksAsUser({ relayURL: this.settings.relayURL, userSecretHex: actor.secret, channelID: conversationID, webhookPubkeyHex: webhookPubkey });
+	}
+
 	async deleteChannel(actor: ActorCredential, conversationID: string): Promise<void> {
 		this.require(actor);
 		await deleteChannelAsUser({ relayURL: this.settings.relayURL, userSecretHex: actor.secret, channelID: conversationID });
@@ -414,7 +427,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 		const items = inbox.items.map((item) => ({
 			reason: item.reason,
 			isUnread: item.isUnread,
-			message: personalMatchOf(item.message, this.adapter.botPubkey),
+			message: personalMatchOf(item.message, this.adapter.hostKeys),
 		}));
 		return { items, hasMoreBefore: inbox.hasMoreBefore };
 	}
@@ -435,7 +448,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			before,
 			authTagJSON: this.settings.authTagJSON,
 		});
-		return personalPageOf(page, readAt, agentExternalID);
+		return personalPageOf(page, readAt, this.hostKeysNaming(agentExternalID));
 	}
 
 	async listThreadRoots(actor: ActorCredential, conversationID: string, agentExternalID?: string): Promise<PersonalMessagePage> {
@@ -448,7 +461,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			limit: threadRootsReadAtOnce,
 			authTagJSON: this.settings.authTagJSON,
 		});
-		return personalPageOf(page, readAt, agentExternalID);
+		return personalPageOf(page, readAt, this.hostKeysNaming(agentExternalID));
 	}
 
 	async listThread(
@@ -467,7 +480,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			limit: threadMessagesReadAtOnce,
 			authTagJSON: this.settings.authTagJSON,
 		});
-		return personalPageOf(page, readAt, agentExternalID);
+		return personalPageOf(page, readAt, this.hostKeysNaming(agentExternalID));
 	}
 
 	async listMessageChanges(
@@ -487,7 +500,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			authTagJSON: this.settings.authTagJSON,
 		});
 		return {
-			messages: changes.messages.map((message) => personalMessageOf(message, agentExternalID)),
+			messages: changes.messages.map((message) => personalMessageOf(message, this.hostKeysNaming(agentExternalID))),
 			withdrawnIDs: changes.withdrawnIDs,
 			hasMoreSince: changes.hasMoreSince,
 			readAt,
@@ -507,7 +520,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			authTagJSON: this.settings.authTagJSON,
 		});
 		if (!read) return undefined;
-		const message = personalMessageOf(read, agentExternalID);
+		const message = personalMessageOf(read, this.hostKeysNaming(agentExternalID));
 		return message.ask ? { ...message, ask: withWhatEachOptionSends(message.ask) } : message;
 	}
 
@@ -524,7 +537,7 @@ class BuzzPersonalGateway implements PersonalGateway {
 			query,
 			authTagJSON: this.settings.authTagJSON,
 		});
-		return matches.map((match) => personalMatchOf(match, this.adapter.botPubkey));
+		return matches.map((match) => personalMatchOf(match, this.adapter.hostKeys));
 	}
 
 	async sendMessage(

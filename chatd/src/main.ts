@@ -63,6 +63,7 @@ if (configuration.buzz) {
     deliveredMessages: deliveredMessagesOf(configuration.stateDirectory),
     relayURL: configuration.buzz.relayURL,
     privateKeyHex: configuration.buzz.privateKeyHex,
+    webhookPrivateKeyHex: configuration.buzz.webhookPrivateKeyHex,
     botDisplayName: configuration.botUserName,
     accountLinksPath: configuration.buzz.accountLinksPath,
     authTagJSON: configuration.buzz.authTagJSON,
