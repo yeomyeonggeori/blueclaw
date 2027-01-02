@@ -28,6 +28,7 @@ export type BuzzChannel = {
 export type BuzzAdapterConfig = {
 	relayURL: string;
 	privateKeyHex: string;
+	webhookPrivateKeyHex?: string;
 	botDisplayName: string;
 	accountLinksPath?: string;
 	authTagJSON?: string;

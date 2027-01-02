@@ -75,6 +75,12 @@ export class LastOwnerCannotLeave extends Error {
 
 export type UserChannelRole = "owner" | "admin" | "member";
 
+const writerRole = "writer";
+
+export function isWriterSeat(tag: string[]): boolean {
+	return tag[0] === "p" && tag[3] === writerRole;
+}
+
 export class OwnershipPartlyHandedOver extends Error {
 	readonly reason = "still-an-owner";
 
@@ -114,7 +120,7 @@ export class TargetIsChannelOwner extends Error {
 export function rolesOnRoster(roster: BuzzEvent | undefined): Map<string, UserChannelRole> {
 	const roles = new Map<string, UserChannelRole>();
 	for (const tag of roster?.tags ?? []) {
-		if (tag[0] !== "p" || typeof tag[1] !== "string") continue;
+		if (tag[0] !== "p" || typeof tag[1] !== "string" || isWriterSeat(tag)) continue;
 		roles.set(tag[1], tag[3] === "owner" || tag[3] === "admin" ? tag[3] : "member");
 	}
 	return roles;
@@ -199,6 +205,25 @@ export async function changeChannelAsUser(request: {
 		if (role !== "owner" && role !== "admin") throw new NotChannelManager(request.channelID);
 		await relay.publish(EDIT_METADATA_KIND, "", channelChangeTags(request.channelID, request.change));
 		return request.change.name === undefined ? {} : { name: canonicalChannelName(request.change.name) };
+	});
+}
+
+export async function allowWebhooksAsUser(request: {
+	relayURL: string;
+	userSecretHex: string;
+	channelID: string;
+	webhookPubkeyHex: string;
+}): Promise<void> {
+	await withRelayAs(request.relayURL, request.userSecretHex, undefined, async (relay) => {
+		const roster = await latestRoster(relay, request.channelID);
+		const role = rolesOnRoster(roster).get(relay.pubkeyHex);
+		if (role !== "owner" && role !== "admin") throw new NotChannelManager(request.channelID);
+		if (roster?.tags.some((tag) => isWriterSeat(tag) && tag[1] === request.webhookPubkeyHex)) return;
+		await relay.publish(PUT_USER_KIND, "", [
+			["h", request.channelID],
+			["p", request.webhookPubkeyHex],
+			["role", writerRole],
+		]);
 	});
 }
 

@@ -327,9 +327,10 @@ export interface WebhookPostRequest {
 	webhookName: string;
 	message: string;
 	sendID: string;
+	sentAtSeconds: number;
 }
 
-export type WebhookPostResponse = { messageID: string } | { refusal: "archived" | "missing" };
+export type WebhookPostResponse = { messageID: string } | { refusal: "archived" | "refused" };
 
 export interface IdentityResolveRequest {
 	senderID: string;

@@ -346,7 +346,14 @@ export function parseWebhookPostRequest(value: unknown): WebhookPostRequest {
 		webhookName: requireString(record, "webhookName"),
 		message: requireString(record, "message"),
 		sendID: requireString(record, "sendID"),
+		sentAtSeconds: requireWholeNumber(record, "sentAtSeconds"),
 	};
+}
+
+function requireWholeNumber(record: Record<string, unknown>, key: string): number {
+	const value = record[key];
+	if (typeof value !== "number" || !Number.isSafeInteger(value)) throw new MalformedRequest(`${key} must be a whole number`);
+	return value;
 }
 
 export function parseAttachmentImportRequest(value: unknown): AttachmentImportRequest {

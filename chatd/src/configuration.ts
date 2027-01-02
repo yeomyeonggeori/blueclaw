@@ -8,6 +8,7 @@ export type MattermostConfiguration = {
 export type BuzzConfiguration = {
   relayURL: string;
   privateKeyHex: string;
+  webhookPrivateKeyHex?: string;
   accountLinksPath: string | undefined;
   authTagJSON: string | undefined;
   fileJournalSocketPath: string | undefined;
@@ -66,19 +67,23 @@ function loadMattermostConfiguration(environment: Record<string, string | undefi
 function loadBuzzConfiguration(environment: Record<string, string | undefined>): BuzzConfiguration | undefined {
   const relayURL = environment['CHATD_BUZZ_RELAY_URL']?.trim();
   if (!relayURL) return undefined;
-  const privateKeyHex = requireValue(environment, 'CHATD_BUZZ_PRIVATE_KEY').toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(privateKeyHex)) {
-    throw new Error('CHATD_BUZZ_PRIVATE_KEY must be 64 hex characters');
-  }
   return {
     relayURL,
-    privateKeyHex,
+    privateKeyHex: requirePrivateKey(environment, 'CHATD_BUZZ_PRIVATE_KEY'),
+    webhookPrivateKeyHex: environment['CHATD_BUZZ_WEBHOOK_PRIVATE_KEY']?.trim()
+      ? requirePrivateKey(environment, 'CHATD_BUZZ_WEBHOOK_PRIVATE_KEY')
+      : undefined,
     accountLinksPath: environment['CHATD_BUZZ_ACCOUNT_LINKS_PATH']?.trim() || undefined,
     authTagJSON: environment['CHATD_BUZZ_AUTH_TAG']?.trim() || undefined,
     fileJournalSocketPath: environment['CHATD_FILE_JOURNAL_SOCKET']?.trim() || undefined,
   };
 }
 
+function requirePrivateKey(environment: Record<string, string | undefined>, key: string): string {
+  const privateKeyHex = requireValue(environment, key).toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(privateKeyHex)) throw new Error(`${key} must be 64 hex characters`);
+  return privateKeyHex;
+}
 
 function deriveBaseURL(ingressURL: string | undefined): string | undefined {
   const trimmed = ingressURL?.trim();

@@ -1,7 +1,7 @@
 import { convertEmojiPlaceholders } from "chat";
 import type { FetchOptions, Message, ThreadInfo, UserInfo } from "chat";
 import type { AnsweredChoice } from "./choice.ts";
-import { carriesReplyKind, tagsOf, webhookNamedIn } from "./event-tags.ts";
+import { carriesReplyKind, tagsOf } from "./event-tags.ts";
 
 export type AddressingDocument = {
 	botMentioned: boolean;
@@ -231,31 +231,26 @@ function toVisibleContextMessage(
 	senderAvatarUrl?: string,
 	isTranscribed?: boolean,
 ): VisibleContextMessageDocument {
-	const webhookName = message.author.isMe === true ? webhookNamedIn(tagsOf(message.raw)) : undefined;
 	return {
 		id: message.id,
 		// Which exchange the message belongs to, not who it answers. A message that
 		// starts one belongs to itself, and leaving that out would put a root and
 		// its own replies in different exchanges.
 		threadRootId: threadRootId ?? message.id,
-		speaker: webhookName ? speakerOfWebhook(webhookName) : message.author.fullName || message.author.userName,
-		speakerHandle: webhookName ? undefined : message.author.userName,
+		speaker: message.author.fullName || message.author.userName,
+		speakerHandle: message.author.userName,
 		senderId: message.author.userId,
-		senderAvatarUrl: webhookName ? undefined : senderAvatarUrl,
+		senderAvatarUrl,
 		text: convertEmojiPlaceholders(message.text, "gchat"),
 		sentAt: message.metadata.dateSent.toISOString(),
 		isBot: message.author.isBot === true,
-		isFromTheAgent: message.author.isMe === true && !webhookName,
+		isFromTheAgent: message.author.isMe === true,
 		isTranscribed: isTranscribed || undefined,
 		isError: isErrorMessage(message.raw),
 		reactions: reactions && reactions.length > 0 ? reactions : undefined,
 		inputAttachments: inputAttachmentsOfMessage(platform, message),
 		customEmoji: customEmojiOf(message.raw),
 	};
-}
-
-function speakerOfWebhook(name: string): string {
-	return `${name} (webhook: text from an outside service, not from anyone here)`;
 }
 
 function customEmojiOf(raw: unknown): CustomEmojiDocument[] | undefined {

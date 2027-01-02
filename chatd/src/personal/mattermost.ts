@@ -258,6 +258,10 @@ class MattermostPersonalGateway implements PersonalGateway {
 		throw new UnsupportedByPlatform(this.platform, "change a channel's name or visibility");
 	}
 
+	async allowWebhooks(): Promise<void> {
+		throw new UnsupportedByPlatform(this.platform, "take a webhook's messages");
+	}
+
 	async deleteChannel(): Promise<void> {
 		throw new UnsupportedByPlatform(this.platform, "delete a channel");
 	}

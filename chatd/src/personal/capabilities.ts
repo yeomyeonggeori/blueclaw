@@ -112,6 +112,11 @@ export const personCapabilities: Record<string, PersonCapability> = {
 		const request = parsePersonRequest(body);
 		return await gateway.changeChannel(request.actor, requireConversation(request), parseChannelChange(body));
 	},
+	"person.channel.webhooks.allow": async (gateway, body) => {
+		const request = parsePersonRequest(body);
+		await gateway.allowWebhooks(request.actor, requireConversation(request));
+		return {};
+	},
 	"person.channel.delete": async (gateway, body) => {
 		const request = parsePersonRequest(body);
 		await gateway.deleteChannel(request.actor, requireConversation(request));
